@@ -38,6 +38,20 @@ namespace Tapzy.GameKit
             "Bolt", "Pixel", "Nova", "Dash", "Echo", "Turbo", "Ziggy", "Mango", "Rocket", "Pepper", "Comet", "Biscuit"
         };
 
+        /// <summary>
+        /// Opponents for a bot level chosen on the mode screen. The level sets where in
+        /// <paramref name="minSkill"/>..<paramref name="maxSkill"/> the bots play: Easy at the bottom,
+        /// Hard at the top, Medium in the middle, each with a little spread so bots differ.
+        /// </summary>
+        public static Bot[] ForLevel(System.Random rng, int count, Tapzy.Contract.BotLevel level, float minSkill = 0.2f, float maxSkill = 0.9f)
+        {
+            var centre = level == Tapzy.Contract.BotLevel.Easy ? 0.1f : level == Tapzy.Contract.BotLevel.Hard ? 0.9f : 0.5f;
+            var span = maxSkill - minSkill;
+            var lo = minSkill + span * Mathf.Clamp01(centre - 0.1f);
+            var hi = minSkill + span * Mathf.Clamp01(centre + 0.1f);
+            return Pick(rng, count, lo, hi);
+        }
+
         /// <summary>Picks <paramref name="count"/> opponents with different names and a spread of skill.</summary>
         public static Bot[] Pick(System.Random rng, int count, float minSkill = 0.35f, float maxSkill = 0.9f)
         {

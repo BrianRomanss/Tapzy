@@ -18,7 +18,7 @@ namespace Tapzy.Games.Carrom
     ///
     /// Score: 30 per own coin, 80 for the queen, 300 for winning, minus 20 per foul.
     /// </summary>
-    [MiniGame("carrom", "Carrom", Kind = "Board", Colour = "B07CFF", Order = 13,
+    [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "C8873A", Order = 5, DiamondLimit = 5,
         MaxScorePerSecond = 3f, ScoreBase = 600f, MinDuration = 20f, MissionScore = 200)]
     public class CarromGame : MiniGameBase
     {
@@ -95,7 +95,7 @@ namespace Tapzy.Games.Carrom
 
         protected override void OnStart()
         {
-            bot = Bots.Pick(Rng, 1, 0.25f, 0.7f)[0]; // the strongest bots clear the board before the player gets going
+            bot = Bots.ForLevel(Rng, 1, Mode.level, 0.25f, 0.7f)[0]; // even Hard stays beatable: a perfect bot would clear the board first
             BuildBoard();
 
             // queen in the middle, a ring of six around it, six more outside, colours alternating
@@ -229,13 +229,7 @@ namespace Tapzy.Games.Carrom
                 case Phase.Over:
                     if (timer <= 0f)
                     {
-                        EndRound();
-                        if (won)
-                        {
-                            // EndRound treats every ending as a failure; a win should not look like one
-                            Shake(0f, 0.01f);
-                            Flash(Theme.Good, 0.3f);
-                        }
+                        EndRound(won);
                     }
                     break;
             }

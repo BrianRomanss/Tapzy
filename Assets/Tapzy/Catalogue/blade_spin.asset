@@ -16,9 +16,18 @@ MonoBehaviour:
   title: Blade Spin
   kind: Arcade
   sceneName: Game_BladeSpin
-  tileColour: {r: 0.6901961, g: 0.4862745, b: 1, a: 1}
+  tileColour: {r: 0.54509807, g: 0.3529412, b: 0.16862746, a: 1}
   icon: {fileID: 0}
-  order: 5
+  order: 3
+  diamondLimit: 4
+  target1: 0
+  target2: 0
+  winMedium: 1
+  winHard: 2
+  winOnline: 2
+  botLevels: 1
+  passAndPlay: 0
+  maxBots: 1
   maxScorePerSecond: 6
   scoreBase: 10
   minDuration: 2

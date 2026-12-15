@@ -16,9 +16,18 @@ MonoBehaviour:
   title: Snakes & Ladders
   kind: Board
   sceneName: Game_SnakesLadders
-  tileColour: {r: 0.3019608, g: 0.84705883, b: 0.627451, a: 1}
+  tileColour: {r: 0.23921569, g: 0.8627451, b: 0.5176471, a: 1}
   icon: {fileID: 0}
-  order: 15
+  order: 8
+  diamondLimit: 3
+  target1: 0
+  target2: 0
+  winMedium: 1
+  winHard: 1
+  winOnline: 2
+  botLevels: 0
+  passAndPlay: 0
+  maxBots: 3
   maxScorePerSecond: 20
   scoreBase: 600
   minDuration: 8

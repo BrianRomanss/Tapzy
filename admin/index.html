@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tapzy · Redemptions</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --ok: #1a7f37; --bad: #c62828; }
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; padding: 24px; max-width: 1100px; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; flex: 1; }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: none; cursor: pointer; }
+  button.ok { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button.bad { color: var(--bad); border-color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  td small { color: var(--muted); display: block; }
+  input { font: inherit; padding: 6px 8px; width: 170px; border: 1px solid var(--line); border-radius: 6px; background: none; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  #status { color: var(--muted); }
+  .warn { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tapzy gift card requests</h1>
+  <span id="who"></span>
+  <button id="refresh" hidden>Refresh</button>
+  <button id="signin">Sign in with Google</button>
+</header>
+<p id="status">Sign in with an admin Google account (listed in ADMIN_EMAILS on the server).</p>
+<table id="list" hidden>
+  <thead><tr><th>Requested</th><th>Player</th><th>Card</th><th>Account</th><th>Code / action</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
+
+// Firebase Hosting serves this project's web config here, so nothing needs pasting in.
+const config = await (await fetch("/__/firebase/init.json")).json();
+const app = initializeApp(config);
+const auth = getAuth(app);
+const api = httpsCallable(getFunctions(app, "asia-south1"), "api");
+
+const $ = (id) => document.getElementById(id);
+const status = (text) => ($("status").textContent = text);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+$("signin").onclick = () => (auth.currentUser ? signOut(auth) : signInWithPopup(auth, new GoogleAuthProvider()));
+$("refresh").onclick = load;
+
+onAuthStateChanged(auth, (user) => {
+  $("who").textContent = user ? user.email : "";
+  $("signin").textContent = user ? "Sign out" : "Sign in with Google";
+  $("refresh").hidden = !user;
+  if (user) load();
+  else { $("list").hidden = true; status("Sign in with an admin Google account (listed in ADMIN_EMAILS on the server)."); }
+});
+
+async function load() {
+  status("Loading…");
+  try {
+    const { data } = await api({ op: "adminListRedemptions" });
+    render(data.items);
+  } catch (e) {
+    $("list").hidden = true;
+    status(e.code === "functions/permission-denied" ? "This Google account is not an admin." : "Could not load: " + e.message);
+  }
+}
+
+function render(items) {
+  const body = $("list").querySelector("tbody");
+  body.innerHTML = "";
+  $("list").hidden = items.length === 0;
+  status(items.length === 0 ? "No requests waiting. 🎉" : `${items.length} waiting for review. Oldest first.`);
+  for (const r of items) {
+    const tr = document.createElement("tr");
+    const young = r.accountAgeDays < 30;
+    tr.innerHTML = `
+      <td>${esc(new Date(r.createdAt).toLocaleString())}</td>
+      <td>${esc(r.displayName)}<small>${esc(r.uid)}</small></td>
+      <td>₹${esc(r.rupees)} ${esc(r.brand)}<small>${esc(r.price)} coins · ${esc(r.balanceAfter)} left</small></td>
+      <td>${esc(r.phone || r.email || r.account)}<small class="${young ? "warn" : ""}">account ${esc(r.accountAgeDays)} days old</small></td>
+      <td class="actions">
+        <input placeholder="Gift card code" aria-label="Gift card code">
+        <button class="ok">Approve</button>
+        <button class="bad">Reject</button>
+      </td>`;
+    const [input] = tr.getElementsByTagName("input");
+    const [approve, reject] = tr.getElementsByTagName("button");
+    const resolve = async (yes) => {
+      const code = input.value.trim();
+      if (yes && !code) { input.focus(); return; }
+      let note = "";
+      if (!yes) {
+        note = prompt("Reason shown to the player (optional). Their coins are refunded.", "") ;
+        if (note === null) return;
+      }
+      approve.disabled = reject.disabled = true;
+      try {
+        await api({ op: "adminResolve", args: { id: r.id, approve: yes, code, note } });
+        tr.remove();
+        status(yes ? "Code sent to the player." : "Rejected and refunded.");
+      } catch (e) {
+        approve.disabled = reject.disabled = false;
+        alert("Failed: " + e.message);
+      }
+    };
+    approve.onclick = () => resolve(true);
+    reject.onclick = () => resolve(false);
+    body.appendChild(tr);
+  }
+}
+</script>
+</body>
+</html>

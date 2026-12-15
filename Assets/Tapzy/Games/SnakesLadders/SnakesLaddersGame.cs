@@ -14,7 +14,7 @@ namespace Tapzy.Games.SnakesLadders
     ///
     /// Score: 5 per square gained (ladders included), 300 for winning plus 5 per square of lead.
     /// </summary>
-    [MiniGame("snakes_ladders", "Snakes & Ladders", Kind = "Board", Colour = "4DD8A0", Order = 15,
+    [MiniGame("snakes_ladders", "Snakes & Ladders", Kind = "Board", Colour = "3DDC84", Order = 8, DiamondLimit = 3, WinMedium = 1, WinHard = 1, WinOnline = 2, BotLevels = false, MaxBots = 3,
         MaxScorePerSecond = 20f, ScoreBase = 600f, MinDuration = 8f, MissionScore = 200)]
     public class SnakesLaddersGame : MiniGameBase
     {
@@ -65,7 +65,7 @@ namespace Tapzy.Games.SnakesLadders
 
         protected override void OnStart()
         {
-            bots = Bots.Pick(Rng, Players - 1);
+            bots = Bots.ForLevel(Rng, Players - 1, Mode.level);
             colours[0] = Theme.Palette[1];
             colours[1] = Theme.Palette[0];
             colours[2] = Theme.Palette[3];
@@ -319,13 +319,7 @@ namespace Tapzy.Games.SnakesLadders
                 case Phase.Over:
                     if (timer <= 0f)
                     {
-                        EndRound();
-                        if (won)
-                        {
-                            // EndRound treats every ending as a failure; a win should not look like one
-                            Shake(0f, 0.01f);
-                            Flash(Theme.Good, 0.3f);
-                        }
+                        EndRound(won);
                     }
                     break;
             }

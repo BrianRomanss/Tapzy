@@ -107,3 +107,8 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Art pipeline scratch: Gemini candidates and other games' screenshots used only as layout guides
+/ArtPrompts/out/
+/ArtPrompts/genre_refs/
+__pycache__/

@@ -16,7 +16,7 @@ namespace Tapzy.Games.Ludo
     ///
     /// Score: 1 per square moved, 50 per capture, 100 per token home, 300 for winning.
     /// </summary>
-    [MiniGame("ludo", "Ludo Dash", Kind = "Board", Colour = "3DE0FF", Order = 8,
+    [MiniGame("ludo", "Tapzy Ludo", Kind = "Board", Colour = "F2F2F7", Order = 7, DiamondLimit = 4, WinMedium = 2, WinHard = 2, WinOnline = 2, MaxBots = 3,
         MaxScorePerSecond = 20f, ScoreBase = 600f, MinDuration = 20f, MissionScore = 200)]
     public class LudoGame : MiniGameBase
     {
@@ -132,7 +132,7 @@ namespace Tapzy.Games.Ludo
 
         protected override void OnStart()
         {
-            bots = Bots.Pick(Rng, Players - 1);
+            bots = Bots.ForLevel(Rng, Players - 1, Mode.level);
             names[0] = "YOU";
             for (var i = 1; i < Players; i++) names[i] = bots[i - 1].Label;
 
@@ -289,13 +289,7 @@ namespace Tapzy.Games.Ludo
                 case Phase.Over:
                     if (timer <= 0f)
                     {
-                        EndRound();
-                        if (won)
-                        {
-                            // EndRound treats every ending as a failure; a win should not look like one
-                            Shake(0f, 0.01f);
-                            Flash(Theme.Good, 0.3f);
-                        }
+                        EndRound(won);
                     }
                     break;
             }

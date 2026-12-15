@@ -2,6 +2,7 @@
     "name": "Tapzy.Games.BubbleBurst",
     "rootNamespace": "Tapzy.Games.BubbleBurst",
     "references": [
+        "Tapzy.Contract",
         "Tapzy.GameKit",
         "Tapzy.UI",
         "UnityEngine.UI"

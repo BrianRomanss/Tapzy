@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace Tapzy.Games.BubbleBurst
 {
     /// <summary>Aim and fire bubbles; match three or more to pop them, drop whatever hangs loose.</summary>
-    [MiniGame("bubble_burst", "Bubble Burst", Kind = "Puzzle", Colour = "3DDC97", Order = 4,
+    [MiniGame("bubble_burst", "Bubble Pop", Kind = "Arcade", Colour = "B04AE0", Order = 2, DiamondLimit = 5, Target1 = 600, Target2 = 1500,
         MaxScorePerSecond = 200f, ScoreBase = 1500f, MinDuration = 5f, MissionScore = 600)]
     public class BubbleBurstGame : MiniGameBase
     {

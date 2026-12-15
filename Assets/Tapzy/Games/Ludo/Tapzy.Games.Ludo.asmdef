@@ -2,6 +2,7 @@
     "name": "Tapzy.Games.Ludo",
     "rootNamespace": "Tapzy.Games.Ludo",
     "references": [
+        "Tapzy.Contract",
         "Tapzy.GameKit",
         "Tapzy.UI",
         "UnityEngine.UI"

@@ -13,6 +13,22 @@ namespace Tapzy.Core
         public Sprite icon;
         public int order;
 
+        /// <summary>Board games have bots, pass-and-play and later online matches; the rest are solo.</summary>
+        public bool IsBoard => kind == "Board";
+
+        [Header("Diamonds (GDD v2: wins pay diamonds up to this daily limit)")]
+        public int diamondLimit = 3;
+        /// <summary>Solo score targets for 1 and 2 diamonds; 0 when the win is not a score.</summary>
+        public int target1;
+        public int target2;
+        /// <summary>Board games: diamonds per win against a Medium bot, a Hard bot, online. Easy pays none.</summary>
+        public int winMedium = 1;
+        public int winHard = 2;
+        public int winOnline = 2;
+        public bool botLevels = true;
+        public bool passAndPlay;
+        public int maxBots = 1;
+
         [Header("Score validation (the server owns these once the backend is live)")]
         public float maxScorePerSecond = 100f;
         public float scoreBase;

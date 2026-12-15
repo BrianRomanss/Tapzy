@@ -2,6 +2,7 @@
     "name": "Tapzy.Games.BlockFit",
     "rootNamespace": "Tapzy.Games.BlockFit",
     "references": [
+        "Tapzy.Contract",
         "Tapzy.GameKit",
         "Tapzy.UI",
         "UnityEngine.UI"

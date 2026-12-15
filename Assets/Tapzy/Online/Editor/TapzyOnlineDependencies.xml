@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android libraries for Google sign-in (Credential Manager). The External Dependency Manager
+  that comes with the Firebase SDK reads this file and adds them to the Gradle build
+  (Assets > External Dependency Manager > Android Resolver > Resolve).
+-->
+<dependencies>
+  <androidPackages>
+    <androidPackage spec="androidx.credentials:credentials:1.5.0" />
+    <androidPackage spec="androidx.credentials:credentials-play-services-auth:1.5.0" />
+    <androidPackage spec="com.google.android.libraries.identity.googleid:googleid:1.1.1" />
+  </androidPackages>
+</dependencies>

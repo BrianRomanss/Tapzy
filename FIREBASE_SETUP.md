@@ -1,0 +1,133 @@
+# Tapzy online setup (Firebase, Android)
+
+Takes about an hour the first time. Until step 7, the game keeps running on the offline
+backend, so nothing breaks while you work through this.
+
+## What is where
+
+| Path | What it is |
+|---|---|
+| `functions/` | The server: one Cloud Function (`api`) holding the coin rules, plus a weekly prize job |
+| `functions/src/rules.ts` | The economy (daily cap, missions, streaks, score checks); a port of `LocalBackend.cs` |
+| `functions/src/catalogue.json` | The server's copy of the games list. Re-export with **Tapzy > Online > Export Catalogue For Server** after changing games |
+| `firestore.rules` | Locks the database so only the server can touch it |
+| `admin/index.html` | Page for approving or rejecting gift card requests |
+| `Assets/Tapzy/Online/` | The Unity side: `FirebaseBackend`, Google sign-in. Only compiled when `TAPZY_FIREBASE` is on |
+
+## 1. Create the Firebase project
+
+1. Go to https://console.firebase.google.com and click **Create project**.
+2. Upgrade it to the **Blaze** plan (bottom-left, *Upgrade*). Cloud Functions and phone SMS require Blaze.
+3. In Google Cloud Billing, set a **budget alert** (for example ₹1,000 a month). It sends you an email; it does not stop billing.
+
+## 2. Database
+
+**Build > Firestore Database > Create database**
+- Location: **asia-south1 (Mumbai)**. This cannot be changed later.
+- Start in **production mode**. The rules file you deploy in step 8 keeps it locked.
+
+## 3. Sign-in methods
+
+**Build > Authentication > Get started > Sign-in method**, then turn on:
+- **Anonymous** (guests)
+- **Google**: choose a support email
+- **Phone**
+
+Then go to **Authentication > Settings > SMS region policy**, choose **Allow**, and select only **India**.
+This blocks bots from running up SMS bills to foreign numbers.
+
+## 4. Add the Android app
+
+1. **Project settings > Your apps > Add app > Android**.
+2. Package name: the one in Unity under **Player Settings > Android > Identification** (for example `com.chuchugames.tapzy`).
+3. Add the **SHA-1 and SHA-256** fingerprints. Without them, Google and phone sign-in fail on Android.
+   - Debug builds (Unity's debug keystore):
+     ```
+     keytool -list -v -keystore "%USERPROFILE%\.android\debug.keystore" -alias androiddebugkey -storepass android
+     ```
+   - Your release keystore:
+     ```
+     keytool -list -v -keystore path\to\your.keystore -alias youralias
+     ```
+   - When you publish on Google Play, also add the **App signing key** SHA-1 and SHA-256 from
+     Play Console > *Test and release > App integrity*.
+4. Download **google-services.json** and put it in `Assets/` (as `Assets/google-services.json`).
+   If you add fingerprints or sign-in methods later, download it again.
+
+## 5. Install the Firebase Unity SDK
+
+1. Download the Firebase Unity SDK from https://firebase.google.com/download/unity
+2. Import **only** `FirebaseAuth.unitypackage` (Assets > Import Package > Custom Package). It brings
+   Firebase App with it. You don't need Firestore or Functions packages: the game talks to the server over HTTPS.
+3. Run **Assets > External Dependency Manager > Android Resolver > Force Resolve**.
+   This also adds the Google sign-in libraries listed in `Assets/Tapzy/Online/Editor/TapzyOnlineDependencies.xml`.
+
+## 6. Android player settings
+
+- **Minimum API Level**: 23 or higher. **Target API Level**: the highest installed.
+- If you turn on **Minify** (Publishing Settings), add `Assets/Plugins/Android/proguard-user.txt` with:
+  ```
+  -keep class androidx.credentials.** { *; }
+  -keep class com.google.android.libraries.identity.googleid.** { *; }
+  -keep class com.google.firebase.** { *; }
+  ```
+
+## 7. Turn the server on in Unity
+
+**Tapzy > Online > Use Firebase Server**. To go back offline: **Tapzy > Online > Use Offline Backend**.
+
+In the editor's Play mode the game also uses the server, signed in as a guest. Google and phone
+sign-in work only on a real Android phone. The smoke tests need the offline backend: set
+`OnlineConfig.UseServerInEditor = false` in `Assets/Tapzy/Online/OnlineConfig.cs` before running them.
+
+## 8. Deploy the server
+
+1. Install Node.js 22 LTS from https://nodejs.org
+2. In a terminal, from the project folder:
+   ```
+   npm install -g firebase-tools
+   firebase login
+   firebase use --add          (pick your project, alias "default")
+   cd functions
+   npm install
+   npm test                    (runs the economy tests)
+   cd ..
+   firebase deploy
+   ```
+3. The first deploy asks for **ADMIN_EMAILS**: enter the Google account(s) allowed to review
+   redemptions, comma separated. To change them later, edit `functions/.env.<project-id>` and deploy again.
+4. `firebase deploy` uploads the function, the database rules and indexes, and the admin page.
+   The indexes take a few minutes to build after the first deploy.
+
+## 9. Test on a phone
+
+1. Build and run on an Android phone. Playing a round should show coins, and the player
+   appears in Firestore under `players/`.
+2. **Profile > Sign in with Google or phone**: try both.
+   - For phone testing without paying for SMS, add a test number under **Authentication > Sign-in method > Phone > Phone numbers for testing** (for example +91 9999999999 with code 123456).
+3. Redemption needs an account that is 14 days old. To test sooner, in the Firestore console
+   change that player's `createdDay` to an older date (for example `2026-01-01`).
+
+## 10. Reviewing gift card requests
+
+Open `https://<your-project-id>.web.app` and sign in with an admin Google account.
+- **Approve**: buy the gift card, paste its code, and click Approve. The player sees the code under Redeem.
+- **Reject**: the coins go back to the player, along with the reason you give.
+
+Coins are taken from the player's balance when they make the request, so they can't spend the
+same coins twice.
+
+## How the safety rules work
+
+- The app never writes coins. Every change goes through the `api` function, and `firestore.rules` blocks all direct access.
+- Each round needs a seed from the server, can be submitted only once, cannot claim to last
+  longer than the time that really passed, and its score must fit the game's limits.
+- Days roll over at midnight India time on the server's clock, so changing the phone's date does nothing.
+- If someone signs in with a Google account or number that already has a Tapzy account (for
+  example after reinstalling), the game switches to that account and the guest progress on the
+  phone is dropped. Coins from different accounts are never merged.
+
+## Later improvements
+
+- **App Check (Play Integrity)**: makes the server reject requests that don't come from your real app. Add it before launch.
+- **Gift card API**: replace pasting codes by hand with a provider's API (for example Xoxoday/Plum or Amazon Incentives).

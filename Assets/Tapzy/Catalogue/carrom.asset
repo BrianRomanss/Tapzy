@@ -13,12 +13,21 @@ MonoBehaviour:
   m_Name: carrom
   m_EditorClassIdentifier: 
   id: carrom
-  title: Carrom
+  title: Tapzy Carrom
   kind: Board
   sceneName: Game_Carrom
-  tileColour: {r: 0.6901961, g: 0.4862745, b: 1, a: 1}
+  tileColour: {r: 0.78431374, g: 0.5294118, b: 0.22745098, a: 1}
   icon: {fileID: 0}
-  order: 13
+  order: 5
+  diamondLimit: 5
+  target1: 0
+  target2: 0
+  winMedium: 1
+  winHard: 2
+  winOnline: 2
+  botLevels: 1
+  passAndPlay: 0
+  maxBots: 1
   maxScorePerSecond: 3
   scoreBase: 600
   minDuration: 20

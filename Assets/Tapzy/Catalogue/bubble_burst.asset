@@ -13,12 +13,21 @@ MonoBehaviour:
   m_Name: bubble_burst
   m_EditorClassIdentifier: 
   id: bubble_burst
-  title: Bubble Burst
-  kind: Puzzle
+  title: Bubble Pop
+  kind: Arcade
   sceneName: Game_BubbleBurst
-  tileColour: {r: 0.23921569, g: 0.8627451, b: 0.5921569, a: 1}
+  tileColour: {r: 0.6901961, g: 0.2901961, b: 0.8784314, a: 1}
   icon: {fileID: 0}
-  order: 4
+  order: 2
+  diamondLimit: 5
+  target1: 600
+  target2: 1500
+  winMedium: 1
+  winHard: 2
+  winOnline: 2
+  botLevels: 1
+  passAndPlay: 0
+  maxBots: 1
   maxScorePerSecond: 200
   scoreBase: 1500
   minDuration: 5

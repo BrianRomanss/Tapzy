@@ -131,7 +131,7 @@ namespace Tapzy.UI
         }
 
         public static Text Label(Transform parent, string text, int size, Color color, Vector2 pos, Vector2 box,
-            TextAnchor align = TextAnchor.MiddleCenter, Vector2? anchor = null, bool bold = false)
+            TextAnchor align = TextAnchor.MiddleCenter, Vector2? anchor = null, bool bold = false, bool outline = true)
         {
             var rt = NewRect(parent, "Label");
             Place(rt, pos, box, anchor);
@@ -142,13 +142,13 @@ namespace Tapzy.UI
             t.color = color;
             t.alignment = align;
             t.fontStyle = bold && Font == BodyFont ? FontStyle.Bold : FontStyle.Normal;
-            if (bold && color.Luminance() > 0.5f)
+            if (outline && bold && color.Luminance() > 0.5f)
             {
                 // light display text always carries a black outline
-                var outline = rt.gameObject.AddComponent<Outline>();
+                var rim = rt.gameObject.AddComponent<Outline>();
                 var d = Mathf.Clamp(size * 0.05f, 1.5f, 5f);
-                outline.effectColor = Theme.Outline;
-                outline.effectDistance = new Vector2(d, -d);
+                rim.effectColor = Theme.Outline;
+                rim.effectDistance = new Vector2(d, -d);
             }
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;

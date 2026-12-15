@@ -19,7 +19,7 @@ namespace Tapzy.Games.Pool
     ///
     /// Score: 40 per own ball, 300 for winning, minus 20 per foul.
     /// </summary>
-    [MiniGame("pool", "Pool", Kind = "Sports", Colour = "1FCB8A", Order = 14,
+    [MiniGame("pool", "Tapzy Pool", Kind = "Board", Colour = "1E9E6A", Order = 6, DiamondLimit = 5,
         MaxScorePerSecond = 3f, ScoreBase = 600f, MinDuration = 15f, MissionScore = 200)]
     public class PoolGame : MiniGameBase
     {
@@ -91,7 +91,7 @@ namespace Tapzy.Games.Pool
 
         protected override void OnStart()
         {
-            bot = Bots.Pick(Rng, 1, 0.25f, 0.8f)[0];
+            bot = Bots.ForLevel(Rng, 1, Mode.level, 0.25f, 0.8f)[0];
             BuildTable();
 
             // a diamond of nine at the far end: black in the middle, colours mixed around it
@@ -225,13 +225,7 @@ namespace Tapzy.Games.Pool
                 case Phase.Over:
                     if (timer <= 0f)
                     {
-                        EndRound();
-                        if (won)
-                        {
-                            // EndRound treats every ending as a failure; a win should not look like one
-                            Shake(0f, 0.01f);
-                            Flash(Theme.Good, 0.3f);
-                        }
+                        EndRound(won);
                     }
                     break;
             }

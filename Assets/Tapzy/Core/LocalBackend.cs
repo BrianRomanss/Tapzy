@@ -8,10 +8,11 @@ using UnityEngine;
 namespace Tapzy.Core
 {
     /// <summary>
-    /// Stand-in for the server (milestones 1 and 2). It applies the real economy rules but saves
-    /// to the device and trusts the device clock, so it can be cheated by editing the save file.
-    /// That is expected: milestone 3 replaces this class with the Firebase backend and nothing
-    /// else changes. Redemption is deliberately not available here.
+    /// Stand-in for the server until milestone 6. It applies the real GDD v2 rules (three
+    /// currencies, per-game diamond limits, calendar, spin, missions, skins) but saves to the
+    /// device and trusts the device clock, so it can be cheated by editing the save file or the
+    /// clock. That is expected: the Firebase backend replaces this class and nothing else changes.
+    /// Redemption is deliberately not available here.
     /// </summary>
     public class LocalBackend : IBackend
     {
@@ -22,23 +23,53 @@ namespace Tapzy.Core
             public string displayName;
             public string createdDay;
             public int sessions;
-            public int balance;
 
+            public int coins;
+            public int diamonds;
+            public int embers;
+
+            // today
             public string day;
-            public int earnedToday;
-            public int roundsToday;
-            public List<string> gamesToday = new List<string>();
-            public List<string> firstRoundPaid = new List<string>();
+            public int diamondsToday;
+            public List<GameDay> games = new List<GameDay>();
+            public List<string> limitHitYesterday = new List<string>();
             public List<MissionState> missions = new List<MissionState>();
+            public bool dailyBonusClaimed;
+            public List<OpponentWins> privateWins = new List<OpponentWins>();
 
-            public int streak;
-            public string lastLoginDay;
+            // this week
+            public string week;
+            public List<MissionState> weekly = new List<MissionState>();
+            public List<string> gamesThisWeek = new List<string>();
+
+            // calendar: day numbers since 2000-01-01, kept across months for the streak
+            public List<int> checkedDays = new List<int>();
+            public List<int> restoredDays = new List<int>();
+            public string month;
+            public List<int> chestsOpened = new List<int>();
+            public int restoresUsed;
+
+            // spin
+            public bool freeSpinUsed;
+            public bool adSpinUsed;
+            public int lastSpinCoins;
+            public string lastSpinDay;
 
             public List<BestScore> bests = new List<BestScore>();
             public List<long> openSeeds = new List<long>();
+            public string lastGameId;
 
-            public int lastRoundCoins;                                    // what a "double it" ad would pay again
-            public List<string> lastRoundMissions = new List<string>();   // missions finished in that round
+            public int lastRoundCoins; // what a "double it" ad would pay again; 0 once used
+
+            public List<string> ownedSkins = new List<string>();
+            public List<EquippedSkin> equipped = new List<EquippedSkin>();
+        }
+
+        [Serializable]
+        class OpponentWins
+        {
+            public string opponentId;
+            public int wins;
         }
 
         static readonly string[] BotNames =
@@ -47,19 +78,42 @@ namespace Tapzy.Core
             "Dev", "Kiara", "Reyansh", "Myra", "Aditya", "Zoya", "Ishaan", "Tara", "Krish", "Naina"
         };
 
+        static readonly DateTime Epoch = new DateTime(2000, 1, 1);
+
         readonly GameCatalogue catalogue;
         readonly string path;
+        readonly Func<DateTime> clock;
         readonly System.Random seedRng = new System.Random();
         Save save;
 
         public LocalBackend(GameCatalogue catalogue)
+            : this(catalogue, Path.Combine(Application.persistentDataPath, "tapzy_save_v2.json"), () => DateTime.Now)
+        {
+        }
+
+        /// <summary>For tests: a save file of its own and a clock that can be moved.</summary>
+        public LocalBackend(GameCatalogue catalogue, string savePath, Func<DateTime> clock)
         {
             this.catalogue = catalogue;
-            path = Path.Combine(Application.persistentDataPath, "tapzy_save.json");
+            path = savePath;
+            this.clock = clock;
             Load();
         }
 
         // ---------- IBackend ----------
+
+        public bool Online => false;
+
+        const string OfflineSignIn = "Sign-in needs the online version of Tapzy.";
+
+        public void SignInWithGoogle(Action<SignInReply> done) =>
+            done?.Invoke(new SignInReply { message = OfflineSignIn, state = State() });
+
+        public void SendPhoneCode(string phoneNumber, Action<SignInReply> done) =>
+            done?.Invoke(new SignInReply { message = OfflineSignIn, state = State() });
+
+        public void VerifyPhoneCode(string code, Action<SignInReply> done) =>
+            done?.Invoke(new SignInReply { message = OfflineSignIn, state = State() });
 
         public void SignIn(Action<PlayerState> done)
         {
@@ -75,24 +129,160 @@ namespace Tapzy.Core
             done?.Invoke(State());
         }
 
-        public void ClaimDailyLogin(Action<LoginReply> done)
+        // ---------- calendar ----------
+
+        public void CheckIn(Action<ActionReply> done)
         {
             Roll();
-            var reply = new LoginReply();
-            if (save.lastLoginDay != save.day)
+            var reply = new ActionReply();
+            var today = DayNumber(Today);
+            if (save.checkedDays.Contains(today)) reply.message = "Already checked in today.";
+            else
             {
-                save.streak = save.lastLoginDay == DayKey(Today.AddDays(-1))
-                    ? Math.Min(save.streak + 1, Economy.MaxStreakDay)
-                    : 1;
-                save.lastLoginDay = save.day;
-                reply.granted = true;
-                reply.streakDay = save.streak;
-                reply.coins = Grant(Economy.LoginReward(save.streak));
+                var coins = Economy.CheckInCoins(StreakEndingAt(today - 1));
+                save.checkedDays.Add(today);
+                save.coins += coins;
+                reply.ok = true;
+                reply.coins = coins;
+                reply.message = "+" + coins + " coins";
+                UpdateCheckInMissions();
                 Write();
             }
             reply.state = State();
             done?.Invoke(reply);
         }
+
+        public void RestoreDay(int dayOfMonth, Action<ActionReply> done)
+        {
+            Roll();
+            var reply = new ActionReply();
+            var t = Today;
+            var cost = Economy.RestoreCostFor(save.restoresUsed);
+            if (dayOfMonth < 1 || dayOfMonth >= t.Day) reply.message = "Only a missed day earlier this month can be restored.";
+            else
+            {
+                var n = DayNumber(new DateTime(t.Year, t.Month, dayOfMonth));
+                if (save.checkedDays.Contains(n)) reply.message = "That day is already checked in.";
+                else if (n < CreatedDayNumber()) reply.message = "You joined Tapzy after that day.";
+                else if (cost < 0) reply.message = "No restores left this month.";
+                else if (save.embers < cost) reply.message = "You need " + cost + " Embers. Missions pay Embers.";
+                else
+                {
+                    // Embers only: no coins, bought or earned, can ever restore a day (ground rule 2)
+                    save.embers -= cost;
+                    save.restoresUsed++;
+                    save.checkedDays.Add(n);
+                    save.restoredDays.Add(n);
+                    reply.ok = true;
+                    reply.message = "Day restored";
+                    UpdateCheckInMissions();
+                    Write();
+                }
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        public void OpenChest(int index, Action<ActionReply> done)
+        {
+            Roll();
+            var reply = new ActionReply();
+            var checkIns = CheckInsThisMonth();
+            if (index < 0 || index >= Economy.ChestAt.Length) reply.message = "No such chest.";
+            else if (save.chestsOpened.Contains(index)) reply.message = "Already opened.";
+            else if (checkIns < Economy.ChestAt[index]) reply.message = (Economy.ChestAt[index] - checkIns) + " more check-ins to open this chest.";
+            else
+            {
+                save.chestsOpened.Add(index);
+                reply.diamonds = Economy.ChestDiamonds[index];
+                GrantDiamonds(reply.diamonds);
+                if (index == Economy.ChestAt.Length - 1)
+                {
+                    var exclusive = Skins.MonthlyExclusiveId(Today.Year, Today.Month);
+                    if (!save.ownedSkins.Contains(exclusive)) save.ownedSkins.Add(exclusive);
+                }
+                reply.ok = true;
+                reply.message = "+" + reply.diamonds + " diamonds";
+                Write();
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        // ---------- spin ----------
+
+        public void Spin(bool afterAd, Action<SpinReply> done)
+        {
+            Roll();
+            var reply = new SpinReply();
+            if (!afterAd && save.freeSpinUsed) reply.message = "Today's free spin is used. Come back tomorrow!";
+            else if (afterAd && !save.freeSpinUsed) reply.message = "Use the free spin first.";
+            else if (afterAd && save.adSpinUsed) reply.message = "That was today's extra spin.";
+            else
+            {
+                if (afterAd) save.adSpinUsed = true;
+                else save.freeSpinUsed = true;
+                // picked here, before the wheel moves; the wheel only shows it. Coins only, never diamonds.
+                reply.wedge = Rules.PickSpinWedge(seedRng);
+                reply.coins = Economy.SpinCoins[reply.wedge];
+                save.coins += reply.coins;
+                save.lastSpinCoins = reply.coins;
+                save.lastSpinDay = save.day;
+                reply.ok = true;
+                reply.message = "+" + reply.coins + " coins";
+                Write();
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        // ---------- missions ----------
+
+        public const string DailyBonusId = "daily_bonus";
+
+        public void ClaimMission(string missionId, Action<ActionReply> done)
+        {
+            Roll();
+            var reply = new ActionReply();
+            if (missionId == DailyBonusId)
+            {
+                if (save.dailyBonusClaimed) reply.message = "Already claimed.";
+                else if (!save.missions.TrueForAll(m => m.completed)) reply.message = "Finish all three daily missions first.";
+                else
+                {
+                    save.dailyBonusClaimed = true;
+                    reply.diamonds = Economy.DailyBonusDiamonds;
+                    GrantDiamonds(reply.diamonds);
+                    reply.embers = GrantEmbers(Economy.DailyBonusEmbers);
+                    reply.ok = true;
+                    reply.message = "+" + reply.diamonds + " diamonds";
+                    Write();
+                }
+            }
+            else
+            {
+                var m = save.missions.Find(x => x.id == missionId) ?? save.weekly.Find(x => x.id == missionId);
+                if (m == null) reply.message = "That mission has ended.";
+                else if (!m.completed) reply.message = "Finish the mission first.";
+                else if (m.claimed) reply.message = "Already claimed.";
+                else
+                {
+                    m.claimed = true;
+                    save.coins += m.coins;
+                    reply.coins = m.coins;
+                    reply.diamonds = m.diamonds;
+                    GrantDiamonds(m.diamonds);
+                    reply.embers = GrantEmbers(m.embers);
+                    reply.ok = true;
+                    reply.message = "+" + m.diamonds + " diamonds  +" + m.coins + " coins";
+                    Write();
+                }
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        // ---------- rounds ----------
 
         public void StartRound(string gameId, Action<long> seed)
         {
@@ -109,8 +299,7 @@ namespace Tapzy.Core
         {
             Roll();
             save.lastRoundCoins = 0;
-            save.lastRoundMissions.Clear();
-            var reply = new RoundReply { gameId = result.gameId, score = result.score };
+            var reply = new RoundReply { gameId = result.gameId, score = result.score, diamondsDailyMax = Economy.DiamondsDailyMax };
             var def = catalogue != null ? catalogue.Find(result.gameId) : null;
 
             // the same checks the server will make
@@ -119,10 +308,12 @@ namespace Tapzy.Core
             else if (result.score < 0) reply.rejectReason = "Invalid score.";
             else if (result.duration < def.minDuration) reply.rejectReason = "Round was too short to count.";
             else if (result.score > def.scoreBase + def.maxScorePerSecond * result.duration) reply.rejectReason = "Score could not be verified.";
+            else if (result.mode == GameMode.Online) reply.rejectReason = "Online matches need the Tapzy server.";
+            else reply.rejectReason = Rules.CheckMode(def, result);
 
             if (reply.rejectReason != null)
             {
-                reply.personalBest = BestFor(result.gameId).best;
+                reply.personalBest = reply.previousBest = BestFor(result.gameId).best;
                 Write();
                 reply.state = State();
                 done?.Invoke(reply);
@@ -130,8 +321,10 @@ namespace Tapzy.Core
             }
 
             reply.accepted = true;
+            save.lastGameId = def.id;
 
-            var best = BestFor(result.gameId);
+            // best scores (solo games rank by score; board games keep their match score too)
+            var best = BestFor(def.id);
             var week = WeekKey();
             if (best.week != week)
             {
@@ -139,6 +332,7 @@ namespace Tapzy.Core
                 best.weekBest = 0;
             }
             best.weekBest = Math.Max(best.weekBest, result.score);
+            reply.previousBest = best.best;
             if (result.score > best.best)
             {
                 reply.newBest = best.best > 0;
@@ -146,59 +340,47 @@ namespace Tapzy.Core
             }
             reply.personalBest = best.best;
 
-            save.roundsToday++;
-            if (!save.gamesToday.Contains(result.gameId)) save.gamesToday.Add(result.gameId);
+            var day = GameDayFor(def);
+            day.rounds++;
+            if (!save.gamesThisWeek.Contains(def.id)) save.gamesThisWeek.Add(def.id);
 
-            if (!save.firstRoundPaid.Contains(result.gameId))
-            {
-                save.firstRoundPaid.Add(result.gameId);
-                AddLine(reply, "First round today", Grant(Economy.FirstRoundReward));
-            }
+            // coins: every finished round, win or lose (nobody loses to a winner)
+            var coins = Rules.CoinsFor(def, result);
+            save.coins += coins;
+            AddLine(reply, result.mode == GameMode.Solo ? "Round finished" : "Match finished", coins);
+            save.lastRoundCoins = coins;
+            reply.doubleCoins = coins;
 
-            foreach (var m in save.missions)
+            // diamonds: wins only, inside this game's daily limit
+            reply.won = Rules.IsWin(def, result);
+            var raw = Rules.DiamondsFor(def, result, out var note);
+            if (raw > 0 && result.privateRoom && !string.IsNullOrEmpty(result.opponentId))
             {
-                if (m.completed) continue;
-                switch (m.type)
+                var ow = save.privateWins.Find(x => x.opponentId == result.opponentId);
+                if (ow == null) save.privateWins.Add(ow = new OpponentWins { opponentId = result.opponentId });
+                var allowed = Rules.PrivateRoomPays(ow.wins);
+                ow.wins++;
+                if (!allowed)
                 {
-                    case MissionType.PlayDifferentGames: m.progress = save.gamesToday.Count; break;
-                    case MissionType.PlayRounds: m.progress = save.roundsToday; break;
-                    case MissionType.ScoreInGame:
-                        if (m.gameId == result.gameId) m.progress = Math.Max(m.progress, result.score);
-                        break;
-                    case MissionType.PlayGame:
-                        if (m.gameId == result.gameId) m.progress++;
-                        break;
+                    raw = 0;
+                    note = "Private rooms pay diamonds for " + Economy.PrivateRoomDiamondWins + " wins a day per friend";
                 }
-                if (m.progress < m.target) continue;
-                m.progress = m.target;
-                m.completed = true;
-                AddLine(reply, "Mission: " + m.description, Grant(m.reward));
-                save.lastRoundMissions.Add(m.id);
             }
+            var paid = Math.Min(raw, day.Left);
+            if (raw > 0 && paid < raw) note = paid > 0 ? note + " (" + paid + " left today)" : def.title + " limit reached today";
+            day.diamondsToday += paid;
+            GrantDiamonds(paid);
+            reply.diamondsEarned = paid;
+            reply.diamondNote = note;
+            reply.gameDiamondsToday = day.diamondsToday;
+            reply.gameDiamondLimit = day.limit;
 
-            reply.capReached = save.earnedToday >= Economy.DailyCap;
-            save.lastRoundCoins = reply.coinsEarned;
-            reply.doubleCoins = Math.Min(reply.coinsEarned, Economy.DailyCap - save.earnedToday);
+            // missions
+            foreach (var m in save.missions) Progress(m, def, result, reply.won, reply);
+            foreach (var m in save.weekly) Progress(m, def, result, reply.won, reply);
+
+            reply.diamondsToday = save.diamondsToday;
             Write();
-            reply.state = State();
-            done?.Invoke(reply);
-        }
-
-        public void BoostMission(string missionId, Action<ActionReply> done)
-        {
-            Roll();
-            var reply = new ActionReply();
-            var m = save.missions.Find(x => x.id == missionId);
-            if (m == null || !m.completed) reply.message = "Finish the mission first.";
-            else if (m.boosted) reply.message = "Already boosted.";
-            else
-            {
-                m.boosted = true;
-                var got = Grant(m.reward);
-                reply.ok = true;
-                reply.message = got > 0 ? "+" + got + " coins" : "Daily limit reached. Come back tomorrow!";
-                Write();
-            }
             reply.state = State();
             done?.Invoke(reply);
         }
@@ -210,22 +392,68 @@ namespace Tapzy.Core
             if (save.lastRoundCoins <= 0) reply.message = "Nothing to double.";
             else
             {
-                reply.coins = Grant(save.lastRoundCoins);
-                reply.ok = true;
-                reply.message = reply.coins > 0 ? "+" + reply.coins + " bonus coins" : "Daily limit reached. Come back tomorrow!";
-                // their reward has now been doubled, so the separate mission boost is used up
-                foreach (var id in save.lastRoundMissions)
-                {
-                    var m = save.missions.Find(x => x.id == id);
-                    if (m != null) m.boosted = true;
-                }
+                reply.coins = save.lastRoundCoins;
+                save.coins += reply.coins;
                 save.lastRoundCoins = 0;
-                save.lastRoundMissions.Clear();
+                reply.ok = true;
+                reply.message = "+" + reply.coins + " bonus coins";
                 Write();
             }
             reply.state = State();
             done?.Invoke(reply);
         }
+
+        // ---------- skins ----------
+
+        public void BuySkin(string skinId, bool withDiamonds, Action<ActionReply> done)
+        {
+            var reply = new ActionReply();
+            var skin = Skins.Find(skinId);
+            if (skin == null) reply.message = "Unknown skin.";
+            else if (!skin.ForSale) reply.message = "This skin is not for sale.";
+            else if (save.ownedSkins.Contains(skinId)) reply.message = "You already own it.";
+            else if (withDiamonds && save.diamonds < skin.DiamondPrice) reply.message = "Not enough diamonds.";
+            else if (!withDiamonds && save.coins < skin.CoinPrice) reply.message = "Not enough coins.";
+            else
+            {
+                // one currency or the other, never a mix
+                if (withDiamonds) save.diamonds -= skin.DiamondPrice;
+                else save.coins -= skin.CoinPrice;
+                save.ownedSkins.Add(skinId);
+                SetEquipped(skin);
+                reply.ok = true;
+                reply.message = skin.name + " is yours";
+                Write();
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        public void EquipSkin(string skinId, Action<ActionReply> done)
+        {
+            var reply = new ActionReply();
+            var skin = Skins.Find(skinId);
+            if (skin == null) reply.message = "Unknown skin.";
+            else if (skin.tier != SkinTier.Default && !save.ownedSkins.Contains(skinId)) reply.message = "Buy it first.";
+            else
+            {
+                SetEquipped(skin);
+                reply.ok = true;
+                reply.message = skin.name + " equipped";
+                Write();
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        void SetEquipped(SkinDef skin)
+        {
+            var key = skin.gameId + "/" + skin.slot;
+            save.equipped.RemoveAll(e => e.key == key);
+            if (skin.tier != SkinTier.Default) save.equipped.Add(new EquippedSkin { key = key, skinId = skin.id });
+        }
+
+        // ---------- the rest ----------
 
         public void GetLeaderboard(string gameId, Action<Leaderboard> done)
         {
@@ -257,18 +485,18 @@ namespace Tapzy.Core
                     id = brand.Replace(" ", "").ToLowerInvariant() + "_" + rupees,
                     brand = brand,
                     rupees = rupees,
-                    price = rupees * Economy.CoinsPerRupee
+                    price = rupees * Economy.DiamondsPerRupee
                 });
             done?.Invoke(cards);
         }
 
         public void RequestRedemption(string cardId, Action<ActionReply> done)
         {
-            // No coins ever leave the local stand-in: redemption needs the server (milestone 5).
+            // No diamonds ever leave the local stand-in: redemption needs the server.
             done?.Invoke(new ActionReply
             {
                 ok = false,
-                message = "Gift cards open when Tapzy goes online. Your coins are safe until then.",
+                message = "Gift cards open when Tapzy goes online. Your diamonds are safe until then.",
                 state = State()
             });
         }
@@ -309,12 +537,18 @@ namespace Tapzy.Core
 
         // ---------- rules ----------
 
-        /// <summary>Adds coins up to the daily cap and returns how many were actually granted.</summary>
-        int Grant(int coins)
+        void GrantDiamonds(int n)
         {
-            var granted = Mathf.Clamp(coins, 0, Economy.DailyCap - save.earnedToday);
-            save.earnedToday += granted;
-            save.balance += granted;
+            if (n <= 0) return;
+            save.diamonds += n;
+            save.diamondsToday += n;
+        }
+
+        /// <summary>Adds Embers up to the wallet cap of 30 and returns how many were added.</summary>
+        int GrantEmbers(int n)
+        {
+            var granted = Mathf.Clamp(n, 0, Economy.EmberCap - save.embers);
+            save.embers += granted;
             return granted;
         }
 
@@ -324,81 +558,282 @@ namespace Tapzy.Core
             reply.coinsEarned += coins;
         }
 
-        /// <summary>Starts a new day if the date changed. Returns true if anything was reset.</summary>
-        bool Roll()
+        GameDay GameDayFor(GameDefinition def)
         {
-            var today = DayKey(Today);
-            if (save.day == today)
-            {
-                // same day: only fill in missions if there were no games in the catalogue earlier
-                if (save.missions.Count > 0) return false;
-                save.missions = MakeMissions();
-                return save.missions.Count > 0;
-            }
-            save.day = today;
-            save.earnedToday = 0;
-            save.roundsToday = 0;
-            save.gamesToday.Clear();
-            save.firstRoundPaid.Clear();
-            save.lastRoundCoins = 0;
-            save.lastRoundMissions.Clear();
-            save.missions = MakeMissions();
-            if (save.lastLoginDay != today && save.lastLoginDay != DayKey(Today.AddDays(-1))) save.streak = 0;
-            return true;
+            var d = save.games.Find(g => g.gameId == def.id);
+            if (d == null) save.games.Add(d = new GameDay { gameId = def.id });
+            d.limit = def.diamondLimit;
+            return d;
         }
 
-        List<MissionState> MakeMissions()
+        void Progress(MissionState m, GameDefinition def, GameResult r, bool won, RoundReply reply)
+        {
+            if (m.completed) return;
+            switch (m.type)
+            {
+                case MissionType.PlayDifferentGames:
+                    m.progress = m.weekly ? save.gamesThisWeek.Count : save.games.FindAll(g => g.rounds > 0).Count;
+                    break;
+                case MissionType.ScoreInGame:
+                    if (m.gameId == def.id) m.progress = Math.Max(m.progress, r.score);
+                    break;
+                case MissionType.FinishGame:
+                    if (m.gameId == def.id) m.progress++;
+                    break;
+                case MissionType.WinGame:
+                    if (m.gameId == def.id && won) m.progress++;
+                    break;
+                case MissionType.WinHardBot:
+                    if (won && r.mode == GameMode.Bot && r.level == BotLevel.Hard && def.botLevels) m.progress++;
+                    break;
+                default:
+                    return;
+            }
+            if (m.progress < m.target) return;
+            m.progress = m.target;
+            m.completed = true;
+            reply.missionsDone.Add(m.description);
+        }
+
+        void UpdateCheckInMissions()
+        {
+            var monday = DayNumber(Today.AddDays(-SinceMonday(Today)));
+            var count = save.checkedDays.FindAll(d => d >= monday && d <= DayNumber(Today)).Count;
+            foreach (var m in save.weekly)
+            {
+                if (m.type != MissionType.CheckInDays || m.completed) continue;
+                m.progress = Math.Min(m.target, count);
+                m.completed = m.progress >= m.target;
+            }
+        }
+
+        /// <summary>Starts a new day, week or month if the date changed. Returns true if anything was reset.</summary>
+        bool Roll()
+        {
+            var changed = false;
+            var t = Today;
+            var today = DayKey(t);
+
+            var month = t.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            if (save.month != month)
+            {
+                // unopened chests are lost on the 1st; the streak carries on
+                save.month = month;
+                save.chestsOpened.Clear();
+                save.restoresUsed = 0;
+                changed = true;
+            }
+
+            var week = WeekKey();
+            if (save.week != week || save.weekly.Count == 0)
+            {
+                save.week = week;
+                save.gamesThisWeek.Clear();
+                save.weekly = MakeWeekly();
+                UpdateCheckInMissions();
+                changed = true;
+            }
+
+            if (save.day != today)
+            {
+                save.limitHitYesterday.Clear();
+                if (save.day == DayKey(t.AddDays(-1)))
+                    foreach (var g in save.games)
+                        if (g.limit > 0 && g.diamondsToday >= g.limit)
+                            save.limitHitYesterday.Add(g.gameId);
+                save.day = today;
+                save.diamondsToday = 0;
+                save.games.Clear();
+                save.privateWins.Clear();
+                save.freeSpinUsed = save.adSpinUsed = false;
+                save.lastRoundCoins = 0;
+                save.dailyBonusClaimed = false;
+                save.missions = MakeDaily();
+                changed = true;
+            }
+            else if (save.missions.Count == 0)
+            {
+                // there were no games in the catalogue earlier today
+                save.missions = MakeDaily();
+                changed |= save.missions.Count > 0;
+            }
+
+            // keep the calendar history bounded: a year is plenty for any streak display
+            var cutoff = DayNumber(t) - 400;
+            save.checkedDays.RemoveAll(d => d < cutoff);
+            save.restoredDays.RemoveAll(d => d < cutoff);
+            return changed;
+        }
+
+        List<GameDefinition> Games() => catalogue != null ? catalogue.games.FindAll(g => g != null) : new List<GameDefinition>();
+
+        static string ShortTitle(GameDefinition g) => g.title.StartsWith("Tapzy ") ? g.title.Substring(6) : g.title;
+
+        /// <summary>
+        /// Three daily missions: at least one solo-game and one board-game mission, none online
+        /// (not built yet), and never one for a game whose diamond limit the player hit yesterday.
+        /// </summary>
+        List<MissionState> MakeDaily()
         {
             var list = new List<MissionState>();
-            var games = catalogue != null ? catalogue.games.FindAll(g => g != null) : new List<GameDefinition>();
-            var n = games.Count;
-            if (n == 0) return list;
-            var dayNumber = (int)(Today - new DateTime(2026, 1, 1)).TotalDays;
+            var all = Games();
+            if (all.Count == 0) return list;
+            var pool = all.FindAll(g => !save.limitHitYesterday.Contains(g.id));
+            if (pool.Count == 0) pool = all;
+            var solo = pool.FindAll(g => !g.IsBoard);
+            var board = pool.FindAll(g => g.IsBoard);
+            if (solo.Count == 0) solo = all.FindAll(g => !g.IsBoard);
+            if (board.Count == 0) board = all.FindAll(g => g.IsBoard);
+            var rng = new System.Random(Hash(save.day + save.playerId));
 
-            // 1: variety, so players try every game
-            if (n >= 2)
+            GameDefinition s = null, b = null;
+            if (solo.Count > 0)
             {
-                var count = Math.Min(3, n);
-                list.Add(Mission(MissionType.PlayDifferentGames, null, count, "Play " + count + " different games"));
+                s = solo[rng.Next(solo.Count)];
+                list.Add(Daily(MissionType.ScoreInGame, s.id, s.missionScore, "Score " + s.missionScore.ToString("N0") + " in " + ShortTitle(s)));
             }
-            else list.Add(Mission(MissionType.PlayRounds, null, 3, "Play 3 rounds"));
+            if (board.Count > 0)
+            {
+                b = board[rng.Next(board.Count)];
+                list.Add(rng.Next(2) == 0
+                    ? Daily(MissionType.FinishGame, b.id, 1, "Finish a " + ShortTitle(b) + " match")
+                    : Daily(MissionType.WinGame, b.id, 1, "Win a " + ShortTitle(b) + " match"));
+            }
+            var others = pool.FindAll(g => g != s && g != b);
+            if (others.Count > 0 && rng.Next(2) == 0)
+            {
+                var o = others[rng.Next(others.Count)];
+                list.Add(o.IsBoard
+                    ? Daily(MissionType.FinishGame, o.id, 2, "Finish 2 " + ShortTitle(o) + " matches")
+                    : Daily(MissionType.FinishGame, o.id, 2, "Play 2 rounds of " + ShortTitle(o)));
+            }
+            else list.Add(Daily(MissionType.PlayDifferentGames, null, Math.Min(3, all.Count), "Play " + Math.Min(3, all.Count) + " different games"));
 
-            // 2: skill, in a game that rotates daily
-            var skill = games[Mod(dayNumber, n)];
-            list.Add(Mission(MissionType.ScoreInGame, skill.id, skill.missionScore,
-                "Score " + skill.missionScore.ToString("N0") + " in " + skill.title));
-
-            // 3: volume, alternating between any game and one particular other game
-            var other = games[Mod(dayNumber + 1 + n / 2, n)];
-            if (n >= 2 && dayNumber % 2 == 0 && other != skill)
-                list.Add(Mission(MissionType.PlayGame, other.id, 2, "Play 2 rounds of " + other.title));
-            else
-                list.Add(Mission(MissionType.PlayRounds, null, 5, "Play 5 rounds"));
-
-            for (var i = 0; i < list.Count; i++) list[i].id = save.day + "_" + i;
+            for (var i = 0; i < list.Count; i++) list[i].id = "d" + save.day + "_" + i;
             return list;
         }
 
-        static MissionState Mission(MissionType type, string gameId, int target, string description)
+        List<MissionState> MakeWeekly()
         {
-            return new MissionState
+            var list = new List<MissionState>();
+            var all = Games();
+            if (all.Count == 0) return list;
+            var rng = new System.Random(Hash(WeekKey() + save.playerId));
+            var solo = all.FindAll(g => !g.IsBoard);
+            var board = all.FindAll(g => g.IsBoard);
+
+            list.Add(Weekly(MissionType.PlayDifferentGames, null, Math.Min(5, all.Count), "Play " + Math.Min(5, all.Count) + " different games"));
+            if (board.Exists(g => g.botLevels)) list.Add(Weekly(MissionType.WinHardBot, null, 3, "Win 3 matches against a Hard bot"));
+            list.Add(Weekly(MissionType.CheckInDays, null, 6, "Check in 6 days this week"));
+            if (board.Count > 0)
             {
-                type = type, gameId = gameId, target = target, description = description, reward = Economy.MissionReward
+                var b = board[rng.Next(board.Count)];
+                list.Add(Weekly(MissionType.FinishGame, b.id, 5, "Finish 5 " + ShortTitle(b) + " matches"));
+            }
+            if (solo.Count > 0)
+            {
+                var s = solo[rng.Next(solo.Count)];
+                list.Add(Weekly(MissionType.WinGame, s.id, 5, "Reach the target in " + ShortTitle(s) + " 5 times"));
+            }
+            for (var i = 0; i < list.Count; i++) list[i].id = "w" + WeekKey() + "_" + i;
+            return list;
+        }
+
+        static MissionState Daily(MissionType type, string gameId, int target, string description) => new MissionState
+        {
+            type = type, gameId = gameId, target = target, description = description,
+            coins = Economy.DailyMissionCoins, diamonds = Economy.DailyMissionDiamonds, embers = Economy.DailyMissionEmbers
+        };
+
+        static MissionState Weekly(MissionType type, string gameId, int target, string description) => new MissionState
+        {
+            type = type, gameId = gameId, target = target, description = description, weekly = true,
+            coins = Economy.WeeklyMissionCoins, diamonds = Economy.WeeklyMissionDiamonds, embers = Economy.WeeklyMissionEmbers
+        };
+
+        // ---------- calendar maths ----------
+
+        int CreatedDayNumber() =>
+            DateTime.TryParseExact(save.createdDay, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? DayNumber(d) : DayNumber(Today);
+
+        int StreakEndingAt(int dayNumber)
+        {
+            var n = 0;
+            while (save.checkedDays.Contains(dayNumber - n)) n++;
+            return n;
+        }
+
+        int CheckInsThisMonth()
+        {
+            var t = Today;
+            var first = DayNumber(new DateTime(t.Year, t.Month, 1));
+            var last = first + DateTime.DaysInMonth(t.Year, t.Month) - 1;
+            return save.checkedDays.FindAll(d => d >= first && d <= last).Count;
+        }
+
+        CalendarState Calendar()
+        {
+            var t = Today;
+            var todayN = DayNumber(t);
+            var first = new DateTime(t.Year, t.Month, 1);
+            var firstN = DayNumber(first);
+            var c = new CalendarState
+            {
+                year = t.Year,
+                month = t.Month,
+                monthName = CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(t.Month),
+                daysInMonth = DateTime.DaysInMonth(t.Year, t.Month),
+                firstWeekday = SinceMonday(first),
+                today = t.Day,
+                checkedInToday = save.checkedDays.Contains(todayN),
+                restoresUsed = save.restoresUsed,
+                nextRestoreCost = Economy.RestoreCostFor(save.restoresUsed),
+                chestsOpened = new List<int>(save.chestsOpened)
             };
+            var joined = CreatedDayNumber();
+            for (var d = 1; d <= c.daysInMonth; d++)
+            {
+                var n = firstN + d - 1;
+                if (save.checkedDays.Contains(n))
+                {
+                    c.checkedDays.Add(d);
+                    if (save.restoredDays.Contains(n)) c.restoredDays.Add(d);
+                }
+                else if (d < t.Day && n >= joined) c.missedDays.Add(d); // days before the player joined were never missed
+            }
+            c.checkIns = c.checkedDays.Count;
+            c.streak = c.checkedInToday ? StreakEndingAt(todayN) : StreakEndingAt(todayN - 1);
+            c.todayCoins = c.checkedInToday ? 0 : Economy.CheckInCoins(StreakEndingAt(todayN - 1));
+            if (c.missedDays.Count > 0)
+            {
+                c.latestMissed = c.missedDays[c.missedDays.Count - 1];
+                // the streak if that day were checked in: the run before it joins the run after it
+                var missedN = firstN + c.latestMissed - 1;
+                save.checkedDays.Add(missedN);
+                c.streakIfRestored = c.checkedInToday ? StreakEndingAt(todayN) : StreakEndingAt(todayN - 1);
+                save.checkedDays.Remove(missedN);
+            }
+            return c;
         }
 
         PlayerState State()
         {
-            var claimable = save.lastLoginDay != save.day;
-            var streakDay = claimable
-                ? (save.lastLoginDay == DayKey(Today.AddDays(-1)) ? Math.Min(save.streak + 1, Economy.MaxStreakDay) : 1)
-                : Math.Max(1, save.streak);
-            var created = DateTime.TryParseExact(save.createdDay, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var c) ? c : Today;
+            var created = DateTime.TryParseExact(save.createdDay, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var cd) ? cd : Today;
 
             // copies, so UI code can never mutate the "server" data
-            var json = JsonUtility.ToJson(new Lists { missions = save.missions, bests = save.bests });
-            var copy = JsonUtility.FromJson<Lists>(json);
+            var copy = JsonUtility.FromJson<Lists>(JsonUtility.ToJson(new Lists
+            {
+                missions = save.missions, weekly = save.weekly, bests = save.bests, equipped = save.equipped
+            }));
 
+            var games = new List<GameDay>();
+            foreach (var def in Games())
+            {
+                var d = save.games.Find(g => g.gameId == def.id);
+                games.Add(new GameDay { gameId = def.id, limit = def.diamondLimit, diamondsToday = d?.diamondsToday ?? 0, rounds = d?.rounds ?? 0 });
+            }
+
+            var now = clock();
             return new PlayerState
             {
                 playerId = save.playerId,
@@ -406,14 +841,28 @@ namespace Tapzy.Core
                 isGuest = true,
                 accountAgeDays = Math.Max(0, (int)(Today - created).TotalDays),
                 sessions = save.sessions,
-                balance = save.balance,
-                earnedToday = save.earnedToday,
-                dailyCap = Economy.DailyCap,
-                streakDay = streakDay,
-                loginClaimable = claimable,
-                loginReward = Economy.LoginReward(streakDay),
+                coins = save.coins,
+                diamonds = save.diamonds,
+                embers = save.embers,
+                diamondsToday = save.diamondsToday,
+                diamondsDailyMax = Economy.DiamondsDailyMax,
+                games = games,
+                calendar = Calendar(),
+                spin = new SpinState
+                {
+                    freeReady = !save.freeSpinUsed,
+                    adReady = save.freeSpinUsed && !save.adSpinUsed,
+                    lastCoins = save.lastSpinCoins,
+                    lastWasToday = save.lastSpinDay == save.day
+                },
                 missions = copy.missions,
-                bests = copy.bests
+                weekly = copy.weekly,
+                dailyBonusClaimed = save.dailyBonusClaimed,
+                dailyResetSeconds = (int)(now.Date.AddDays(1) - now).TotalSeconds,
+                bests = copy.bests,
+                ownedSkins = new List<string>(save.ownedSkins),
+                equipped = copy.equipped,
+                lastGameId = save.lastGameId
             };
         }
 
@@ -421,7 +870,9 @@ namespace Tapzy.Core
         class Lists
         {
             public List<MissionState> missions;
+            public List<MissionState> weekly;
             public List<BestScore> bests;
+            public List<EquippedSkin> equipped;
         }
 
         BestScore BestFor(string gameId)
@@ -437,17 +888,17 @@ namespace Tapzy.Core
 
         // ---------- storage and time ----------
 
-        static DateTime Today => DateTime.Now.Date;
+        DateTime Today => clock().Date;
         const string DayFormat = "yyyy-MM-dd";
         // invariant culture: the key must not depend on the phone's language or calendar
         static string DayKey(DateTime d) => d.ToString(DayFormat, CultureInfo.InvariantCulture);
-        static int Mod(int a, int n) => (a % n + n) % n;
+        static int DayNumber(DateTime d) => (int)(d.Date - Epoch).TotalDays;
+        static int SinceMonday(DateTime d) => ((int)d.DayOfWeek + 6) % 7;
 
-        static string WeekKey()
+        string WeekKey()
         {
             var d = Today;
-            var sinceMonday = ((int)d.DayOfWeek + 6) % 7;
-            return DayKey(d.AddDays(-sinceMonday));
+            return DayKey(d.AddDays(-SinceMonday(d)));
         }
 
         static int Hash(string s)
@@ -455,7 +906,7 @@ namespace Tapzy.Core
             unchecked
             {
                 var h = (int)2166136261;
-                foreach (var ch in s) h = (h ^ ch) * 16777619;
+                foreach (var ch in s ?? "") h = (h ^ ch) * 16777619;
                 return h;
             }
         }

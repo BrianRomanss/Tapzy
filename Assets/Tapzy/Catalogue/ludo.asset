@@ -13,12 +13,21 @@ MonoBehaviour:
   m_Name: ludo
   m_EditorClassIdentifier: 
   id: ludo
-  title: Ludo Dash
+  title: Tapzy Ludo
   kind: Board
   sceneName: Game_Ludo
-  tileColour: {r: 0.23921569, g: 0.8784314, b: 1, a: 1}
+  tileColour: {r: 0.9490196, g: 0.9490196, b: 0.96862745, a: 1}
   icon: {fileID: 0}
-  order: 8
+  order: 7
+  diamondLimit: 4
+  target1: 0
+  target2: 0
+  winMedium: 2
+  winHard: 2
+  winOnline: 2
+  botLevels: 1
+  passAndPlay: 0
+  maxBots: 3
   maxScorePerSecond: 20
   scoreBase: 600
   minDuration: 20

@@ -60,6 +60,18 @@ namespace Tapzy.GameKit
         protected System.Random Rng { get; private set; }
         protected long Seed { get; private set; }
         protected float Elapsed { get; private set; }
+
+        /// <summary>The mode the hub started this round in (solo, bot level, pass-and-play, online).</summary>
+        protected RoundMode Mode => Round.Active ? Round.Mode : RoundMode.VsBot(BotLevel.Medium);
+
+        /// <summary>
+        /// Board games: set when the player wins the match (or pass EndRound(true)).
+        /// Solo games with their own win (stars, boss logs): set Tier instead.
+        /// </summary>
+        protected bool Won { get; set; }
+
+        /// <summary>Solo games that decide their own diamonds: 1 or 2 (0 = none). Score-target games leave it 0.</summary>
+        protected int Tier { get; set; }
         protected bool Playing => state == State.Playing && !paused;
 
         protected int Score
@@ -136,6 +148,21 @@ namespace Tapzy.GameKit
         protected void Flash(Color color, float alpha = 0.35f)
         {
             if (flash != null) flash.color = color.Alpha(alpha);
+        }
+
+        /// <summary>A match is over: true if the player won. A win is celebrated instead of shaken, and never offers a continue.</summary>
+        protected void EndRound(bool won)
+        {
+            if (state != State.Playing) return;
+            Won = won;
+            if (!won)
+            {
+                EndRound();
+                return;
+            }
+            state = State.Ended;
+            Flash(Theme.Good, 0.3f);
+            Finish();
         }
 
         /// <summary>The player failed or finished. Offers the one continue if allowed, then reports the score.</summary>
@@ -493,7 +520,12 @@ namespace Tapzy.GameKit
             state = State.Ended;
             if (Round.Active)
             {
-                Round.Report(score, Elapsed);
+                // a continue is a gameplay item, so the round pays coins only (ground rule 7)
+                Round.Report(new GameResult
+                {
+                    score = score, duration = Elapsed, won = Won || Tier > 0, tier = Tier, usedItem = continueUsed,
+                    placement = Won ? 1 : 0
+                });
                 return;
             }
             // running the scene on its own, without the hub

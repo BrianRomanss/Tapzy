@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace Tapzy.Games.JuiceSlash
 {
     /// <summary>Slice the fruit as it flies up, avoid the bombs, and lose the round after three misses.</summary>
-    [MiniGame("juice_slash", "Juice Slash", Kind = "Arcade", Colour = "FF9447", Order = 3,
+    [MiniGame("juice_slash", "Juice Slash", Kind = "Arcade", Colour = "FF7A2F", Order = 4, DiamondLimit = 3, Target1 = 250, Target2 = 500,
         MaxScorePerSecond = 12f, ScoreBase = 10f, MinDuration = 3f, MissionScore = 60)]
     public class JuiceSlashGame : MiniGameBase
     {

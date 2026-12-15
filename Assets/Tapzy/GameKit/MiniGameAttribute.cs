@@ -13,14 +13,44 @@ namespace Tapzy.GameKit
         public string Id { get; }
         public string Title { get; }
 
-        /// <summary>"Arcade", "Puzzle", "Board", "Card" or "Sports".</summary>
+        /// <summary>"Arcade" (solo score-chaser) or "Board" (turn-based, bots and pass-and-play). Drives the Games page chips.</summary>
         public string Kind = "Arcade";
+
+        /// <summary>Most diamonds this game pays in one day (GDD v2 economy). Enforced by the backend.</summary>
+        public int DiamondLimit = 3;
+
+        /// <summary>
+        /// Solo games whose win is a score: reaching Target1 pays 1 diamond, Target2 pays 2.
+        /// 0 means the game decides its own win (cleared level, boss log, match win).
+        /// </summary>
+        public int Target1 = 0;
+        public int Target2 = 0;
+
+        /// <summary>Board games: diamonds for beating a Medium bot, a Hard bot, and an online opponent. Easy bots pay none.</summary>
+        public int WinMedium = 1;
+        public int WinHard = 2;
+        public int WinOnline = 2;
+
+        /// <summary>Board games: false when the bot has no decisions to make (Snakes &amp; Ladders), so there is no level to pick.</summary>
+        public bool BotLevels = true;
+
+        /// <summary>Board games: the game supports two or more people taking turns on one phone.</summary>
+        public bool PassAndPlay = false;
+
+        /// <summary>Board games: most bot opponents the game can seat (Ludo 3, the 1v1 games 1).</summary>
+        public int MaxBots = 1;
 
         /// <summary>Tile colour on the home grid, RRGGBB.</summary>
         public string Colour = "7C5CFF";
 
         /// <summary>Position on the home grid, ascending.</summary>
         public int Order = 100;
+
+        /// <summary>
+        /// False keeps the game in the project but out of the app: no tile, no scene in the build,
+        /// no missions. Run Tapzy > Setup Project after changing it.
+        /// </summary>
+        public bool Enabled = true;
 
         /// <summary>Anti-cheat: a result is rejected above ScoreBase + MaxScorePerSecond * duration.</summary>
         public float MaxScorePerSecond = 100f;

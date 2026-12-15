@@ -31,14 +31,43 @@ namespace Tapzy.Hub
 
         static IEnumerator Run(string folder)
         {
-            yield return Shot(folder, "hub_0_home_with_popup");
-            foreach (var tab in new[] { HubController.Tab.Home, HubController.Tab.Ranks, HubController.Tab.Redeem, HubController.Tab.Profile })
+            var hub = UnityEngine.Object.FindFirstObjectByType<HubController>();
+            yield return Shot(folder, "hub_0_first_screen");
+            foreach (var tab in new[] { HubController.Tab.Home, HubController.Tab.Games, HubController.Tab.Missions, HubController.Tab.Shop, HubController.Tab.Redeem })
             {
-                var hub = UnityEngine.Object.FindFirstObjectByType<HubController>();
                 hub.ClosePopups();
                 hub.Show(tab);
                 yield return Shot(folder, "hub_" + ((int)tab + 1) + "_" + tab.ToString().ToLowerInvariant());
             }
+
+            // the pages, over the Home tab
+            var board = Services.Games.Find(g => g.IsBoard);
+            var solo = Services.Games.Find(g => !g.IsBoard);
+            hub.Show(HubController.Tab.Home);
+            hub.Open(HubController.Page.Calendar);
+            yield return Shot(folder, "page_calendar");
+            hub.Show(HubController.Tab.Home);
+            hub.Open(HubController.Page.Spin);
+            yield return Shot(folder, "page_spin");
+            hub.Show(HubController.Tab.Home);
+            hub.Open(HubController.Page.Mode, board);
+            yield return Shot(folder, "page_mode");
+            hub.Show(HubController.Tab.Home);
+            hub.Open(HubController.Page.Leaderboard, board);
+            yield return Shot(folder, "page_leaderboard");
+            hub.Show(HubController.Tab.Home);
+            hub.Open(HubController.Page.Profile);
+            yield return Shot(folder, "page_profile");
+            hub.Show(HubController.Tab.Home);
+            // a sample reply (not from the backend) laid out like the design's result screen
+            hub.Open(HubController.Page.Result, solo, new RoundReply
+            {
+                accepted = true, gameId = solo.id, score = 3480, previousBest = 2915, personalBest = 3480, newBest = true, won = true,
+                coinsEarned = 40, diamondsEarned = 1, diamondNote = "1,500 points: 1 diamond", gameDiamondsToday = 5, gameDiamondLimit = 5,
+                diamondsToday = 17, diamondsDailyMax = 50, doubleCoins = 40, missionsDone = { "Score 2,000 in " + solo.title }
+            });
+            yield return Shot(folder, "page_result_sample");
+            hub.Show(HubController.Tab.Home);
 
             foreach (var game in Services.Games)
             {

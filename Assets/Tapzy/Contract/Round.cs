@@ -2,6 +2,30 @@ using System;
 
 namespace Tapzy.Contract
 {
+    /// <summary>How a round is played. Solo games are always Solo; board games pick one on the mode screen.</summary>
+    public enum GameMode { Solo = 0, Bot = 1, PassAndPlay = 2, Online = 3 }
+
+    /// <summary>Bot strength. Easy bots pay coins only, so nobody can farm the weakest opponent.</summary>
+    public enum BotLevel { Easy = 0, Medium = 1, Hard = 2 }
+
+    /// <summary>The mode a round starts in, chosen by the hub before the game scene loads.</summary>
+    [Serializable]
+    public struct RoundMode
+    {
+        public GameMode play;
+        public BotLevel level;
+        /// <summary>Number of bot opponents (board games with more than one opponent, such as Ludo).</summary>
+        public int bots;
+        /// <summary>Online match id; empty otherwise.</summary>
+        public string matchId;
+        /// <summary>Online private room (a friend typed the code), which pays diamonds for 2 wins a day per opponent.</summary>
+        public bool privateRoom;
+
+        public static RoundMode Solo => new RoundMode { play = GameMode.Solo };
+        public static RoundMode VsBot(BotLevel level, int bots = 1) => new RoundMode { play = GameMode.Bot, level = level, bots = bots };
+        public static RoundMode SamePhone() => new RoundMode { play = GameMode.PassAndPlay };
+    }
+
     /// <summary>The one thing a mini-game hands back to the hub.</summary>
     [Serializable]
     public struct GameResult
@@ -10,18 +34,36 @@ namespace Tapzy.Contract
         public int score;
         public float duration;
         public long seed;
+
+        public GameMode mode;
+        public BotLevel level;
+        /// <summary>Board games: the player won the match. Solo games: the game's own target was reached.</summary>
+        public bool won;
+        /// <summary>
+        /// Solo games that decide their own win (Bubble Pop stars, Blade Spin boss logs): 1 or 2.
+        /// Score-target games leave it 0; the backend works it out from the score.
+        /// </summary>
+        public int tier;
+        /// <summary>1 = first. 0 when not ranked.</summary>
+        public int placement;
+        /// <summary>A gameplay item (continue, undo, extra life) was used: the round pays coins only.</summary>
+        public bool usedItem;
+        /// <summary>Online opponent's player id, for the private-room limit.</summary>
+        public string opponentId;
+        public bool privateRoom;
     }
 
     /// <summary>
     /// The whole surface between the hub and a mini-game. The hub calls Begin before loading a
-    /// game scene; the game reads Seed, then calls Report (round over) or Abandon (player quit).
-    /// Nothing here mentions coins, missions or gift cards, and it must stay that way.
+    /// game scene; the game reads Seed and Mode, then calls Report (round over) or Abandon (player quit).
+    /// Nothing here mentions coins, diamonds, missions or gift cards, and it must stay that way.
     /// </summary>
     public static class Round
     {
         public static bool Active { get; private set; }
         public static string GameId { get; private set; }
         public static long Seed { get; private set; }
+        public static RoundMode Mode { get; private set; } = RoundMode.Solo;
         /// <summary>The player's best score in this game before the round (0 if none), so the game can cheer when it falls.</summary>
         public static int Best { get; private set; }
 
@@ -33,25 +75,34 @@ namespace Tapzy.Contract
 
         public static bool CanOfferContinue => Active && ContinueProvider != null;
 
-        public static void Begin(string gameId, long seed, Action<GameResult> result, Action abandon, int best = 0)
+        public static void Begin(string gameId, long seed, RoundMode mode, Action<GameResult> result, Action abandon, int best = 0)
         {
             GameId = gameId;
             Seed = seed;
+            Mode = mode;
             Best = best;
             onResult = result;
             onAbandon = abandon;
             Active = true;
         }
 
-        public static void Report(int score, float duration)
+        /// <summary>Round over. The game fills in score, duration and how it went; Round adds the id, seed and mode.</summary>
+        public static void Report(GameResult result)
         {
             if (!Active) return;
             Active = false;
             var cb = onResult;
             onResult = null;
             onAbandon = null;
-            cb?.Invoke(new GameResult { gameId = GameId, score = score, duration = duration, seed = Seed });
+            result.gameId = GameId;
+            result.seed = Seed;
+            result.mode = Mode.play;
+            result.level = Mode.level;
+            result.privateRoom = Mode.privateRoom;
+            cb?.Invoke(result);
         }
+
+        public static void Report(int score, float duration) => Report(new GameResult { score = score, duration = duration });
 
         public static void Abandon()
         {

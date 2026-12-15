@@ -13,6 +13,7 @@ namespace Tapzy.Hub
 
         bool ready;
         float shown;
+        Text connecting;
 
         void Start()
         {
@@ -25,12 +26,15 @@ namespace Tapzy.Hub
             Ui.Label(canvas.transform, "T", 150, Theme.Dark, new Vector2(0f, 200f), new Vector2(220f, 220f), bold: true);
             Ui.Label(canvas.transform, "Tapzy", 150, Theme.Text, new Vector2(0f, -40f), new Vector2(900f, 200f), bold: true);
             Ui.Label(canvas.transform, "Quick games. Free rewards.", 48, Theme.TextDim, new Vector2(0f, -180f), new Vector2(900f, 70f));
+            connecting = Ui.Label(canvas.transform, "", 40, Theme.TextDim, new Vector2(0f, -420f), new Vector2(900f, 120f));
             Services.Ensure(() => ready = true);
         }
 
         void Update()
         {
             shown += Time.unscaledDeltaTime;
+            // the online backend keeps retrying until the server answers; say why the splash is still up
+            if (!ready && shown > 5f && connecting.text.Length == 0) connecting.text = "Connecting…\nCheck your internet connection.";
             if (!ready || shown < MinSplashSeconds) return;
             enabled = false;
             SceneManager.LoadScene(Services.HubScene);

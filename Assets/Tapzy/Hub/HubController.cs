@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Tapzy.Contract;
 using Tapzy.Core;
 using Tapzy.UI;
 using UnityEngine;
@@ -6,24 +8,45 @@ using UnityEngine.UI;
 namespace Tapzy.Hub
 {
     /// <summary>
-    /// The hub shell: top bar, bottom navigation and the screens between them. It displays only
-    /// what the services report, and it never names a game: tiles come from the catalogue.
+    /// The hub shell (GDD v2): a header, five tabs (Home, Games, Missions, Shop, Redeem) and
+    /// full-screen pages on top of them (calendar, spin, mode select, result, leaderboard,
+    /// profile). It displays only what the services report and never names a game in code.
     /// </summary>
     public class HubController : MonoBehaviour
     {
-        public enum Tab { Home, Ranks, Redeem, Profile }
+        public enum Tab { Home, Games, Missions, Shop, Redeem }
+        public enum Page { None, Calendar, Spin, Mode, Result, Leaderboard, Profile }
 
-        const float TopBarHeight = 230f;
-        const float NavHeight = 170f;
+        public const float HeaderHeight = 210f;
+        public const float NavHeight = 180f;
+
+        struct PageEntry
+        {
+            public Page page;
+            public GameDefinition game;
+            public RoundReply reply;
+        }
 
         Canvas canvas;
-        RectTransform column, topBar, nav, content, popupLayer;
+        RectTransform column, header, nav, content, pageLayer, popupLayer, fxLayer;
         Text toast;
         float toastLeft;
         Tab tab = Tab.Home;
+        readonly List<PageEntry> pages = new List<PageEntry>();
+        readonly Dictionary<string, float> scrollMemory = new Dictionary<string, float>();
         bool built;
 
+        /// <summary>The calendar opens by itself on the first visit of each day; this remembers that it did.</summary>
+        static string calendarShownDay;
+
         public RectTransform PopupLayer => popupLayer;
+        /// <summary>Effects that must survive a redraw (coin bursts).</summary>
+        public RectTransform FxLayer => fxLayer;
+        public Tab CurrentTab => tab;
+        public Page CurrentPage => pages.Count > 0 ? pages[pages.Count - 1].page : Page.None;
+
+        /// <summary>While true, state changes do not rebuild the screen (the spin wheel is turning).</summary>
+        public bool Frozen { get; set; }
 
         void Start()
         {
@@ -39,27 +62,47 @@ namespace Tapzy.Hub
         void Build()
         {
             canvas = Ui.Canvas("HubCanvas", 0);
-            var bg = Ui.Fill(canvas.transform, "Background").gameObject.AddComponent<Image>();
-            bg.color = Theme.Bg;
-            bg.raycastTarget = false;
-            Ui.Backdrop(bg, "ui_bg_hub");
+            Gradient(canvas.transform);
 
             column = Ui.Column(canvas.transform, "Column");
-            content = Ui.Fill(column, "Content", 0f, TopBarHeight, 0f, NavHeight);
-            topBar = Ui.Node(column, "TopBar", new Vector2(0f, -TopBarHeight * 0.5f), new Vector2(Ui.W, TopBarHeight), Ui.Top);
+            content = Ui.Fill(column, "Content", 0f, HeaderHeight, 0f, NavHeight);
+            header = Ui.Node(column, "Header", new Vector2(0f, -HeaderHeight * 0.5f), new Vector2(Ui.W, HeaderHeight), Ui.Top);
             nav = Ui.Node(column, "Nav", new Vector2(0f, NavHeight * 0.5f), new Vector2(Ui.W, NavHeight), Ui.Bottom);
-            toast = Ui.Label(column, "", 42, Theme.Text, new Vector2(0f, NavHeight + 70f), new Vector2(980f, 110f), anchor: Ui.Bottom, bold: true);
+            pageLayer = Ui.Fill(canvas.transform, "Pages");
+            fxLayer = Ui.Fill(canvas.transform, "Fx");
             popupLayer = Ui.Fill(canvas.transform, "Popups");
+            toast = Ui.Label(canvas.transform, "", 42, Theme.Text, new Vector2(0f, NavHeight + 90f), new Vector2(980f, 110f), anchor: Ui.Bottom, bold: true, outline: false);
+            toast.raycastTarget = false;
 
             built = true;
             Services.Changed += Redraw;
-            Redraw();
 
-            // coming back from a round shows its result; otherwise offer today's login reward
+            // coming back from a round shows its result; otherwise the calendar opens once a day
             var reply = Services.SceneLoader.TakePendingReply();
-            if (reply != null) HubPopups.Result(this, reply, Services.SceneLoader.LastGame);
-            else if (Services.State.loginClaimable) HubPopups.DailyReward(this);
+            if (reply != null) pages.Add(new PageEntry { page = Page.Result, game = Services.SceneLoader.LastGame, reply = reply });
+            else OpenCalendarIfFirstVisit();
+            Redraw();
+            HubPopups.Notices(this);
             DevCapture.TryStart(this);
+        }
+
+        void OpenCalendarIfFirstVisit()
+        {
+            var c = Services.State?.calendar;
+            var key = c == null ? null : c.year + "-" + c.month + "-" + c.today;
+            if (c == null || c.checkedInToday || calendarShownDay == key) return;
+            calendarShownDay = key;
+            pages.Add(new PageEntry { page = Page.Calendar });
+        }
+
+        static void Gradient(Transform parent)
+        {
+            var bg = Ui.Fill(parent, "Background").gameObject.AddComponent<Image>();
+            bg.raycastTarget = false;
+            var tex = new Texture2D(1, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            for (var y = 0; y < 64; y++) tex.SetPixel(0, y, Color.Lerp(Theme.BgBottom, Theme.Bg, y / 63f));
+            tex.Apply();
+            bg.sprite = Sprite.Create(tex, new Rect(0, 0, 1, 64), new Vector2(0.5f, 0.5f));
         }
 
         public void ClosePopups() => Ui.Clear(popupLayer);
@@ -79,77 +122,167 @@ namespace Tapzy.Hub
             toastLeft = 2.5f;
         }
 
+        // ---------- navigation ----------
+
         public void Show(Tab next)
         {
             tab = next;
+            pages.Clear();
             Redraw();
         }
 
-        public void OfferDailyReward()
+        public void Open(Page page, GameDefinition game = null, RoundReply reply = null)
         {
-            if (Services.State.loginClaimable) HubPopups.DailyReward(this);
+            pages.Add(new PageEntry { page = page, game = game, reply = reply });
+            Redraw();
         }
 
-        void Redraw()
+        public void Back()
         {
-            if (!built) return;
-            DrawTopBar();
+            if (pages.Count > 0) pages.RemoveAt(pages.Count - 1);
+            Redraw();
+        }
+
+        /// <summary>Solo games start straight away; board games open their mode screen first.</summary>
+        public void PlayGame(GameDefinition game)
+        {
+            if (game == null) return;
+            if (game.IsBoard) Open(Page.Mode, game);
+            else Services.SceneLoader.StartGame(game, RoundMode.Solo);
+        }
+
+        public void StartGame(GameDefinition game, RoundMode mode) => Services.SceneLoader.StartGame(game, mode);
+
+        // ---------- drawing ----------
+
+        public void Redraw()
+        {
+            if (!built || Frozen || !Services.Ready) return;
+            var key = ScrollKey();
+            Remember(content, key);
+            Remember(pageLayer, key);
+            Ui.Clear(pageLayer);
+
+            if (pages.Count > 0)
+            {
+                var top = pages[pages.Count - 1];
+                var root = Ui.Column(pageLayer, "Page");
+                var cover = Ui.Fill(pageLayer, "Cover");
+                cover.SetAsFirstSibling();
+                Gradient(cover);
+                cover.gameObject.AddComponent<Image>().color = Color.clear; // swallow taps meant for the tab below
+                switch (top.page)
+                {
+                    case Page.Calendar: HubPages.Calendar(this, root); break;
+                    case Page.Spin: HubPages.Spin(this, root); break;
+                    case Page.Mode: HubPages.Mode(this, root, top.game); break;
+                    case Page.Result: HubPages.Result(this, root, top.reply, top.game); break;
+                    case Page.Leaderboard: HubPages.Leaderboard(this, root, top.game); break;
+                    case Page.Profile: HubPages.Profile(this, root); break;
+                }
+                Restore(pageLayer, key);
+                return;
+            }
+
+            DrawHeader();
             DrawNav();
             Ui.Clear(content);
             switch (tab)
             {
                 case Tab.Home: HubScreens.Home(this, content); break;
-                case Tab.Ranks: HubScreens.Ranks(this, content); break;
+                case Tab.Games: HubScreens.Games(this, content); break;
+                case Tab.Missions: HubScreens.Missions(this, content); break;
+                case Tab.Shop: HubScreens.Shop(this, content); break;
                 case Tab.Redeem: HubScreens.Redeem(this, content); break;
-                case Tab.Profile: HubScreens.Profile(this, content); break;
+            }
+            Restore(content, key);
+        }
+
+        string ScrollKey() => pages.Count > 0 ? "page_" + pages[pages.Count - 1].page + "_" + pages.Count : "tab_" + tab;
+
+        // a rebuild keeps the scroll position, so claiming a mission does not jump to the top
+        void Remember(Transform root, string key)
+        {
+            var sr = root.GetComponentInChildren<ScrollRect>();
+            if (sr != null && sr.content != null && lastKey == key) scrollMemory[key] = sr.content.anchoredPosition.y;
+        }
+
+        string lastKey;
+
+        void Restore(Transform root, string key)
+        {
+            if (lastKey != key) scrollMemory.Remove(key);
+            lastKey = key;
+            if (!scrollMemory.TryGetValue(key, out var y)) return;
+            var sr = root.GetComponentInChildren<ScrollRect>();
+            if (sr == null || sr.content == null) return;
+            var max = Mathf.Max(0f, sr.content.sizeDelta.y - ((RectTransform)sr.transform).rect.height);
+            sr.content.anchoredPosition = new Vector2(sr.content.anchoredPosition.x, Mathf.Clamp(y, 0f, max));
+        }
+
+        void DrawHeader()
+        {
+            Ui.Clear(header);
+            var s = Services.State;
+            if (tab == Tab.Home)
+            {
+                // avatar, name, then coins, diamonds and the streak flame
+                var avatar = Kit.Dot(header, Theme.Coin, new Vector2(-435f, 0f), 128f);
+                Kit.Dot(avatar.transform, Theme.Accent, Vector2.zero, 108f);
+                Ui.Label(avatar.transform, Initial(s.displayName), 56, Theme.Text, Vector2.zero, new Vector2(108f, 108f), bold: true, outline: false);
+                Kit.Tap(avatar.transform, () => Open(Page.Profile));
+                Kit.Strong(header, s.displayName, 40, Theme.Text, new Vector2(-250f, 22f), new Vector2(210f, 54f));
+                Kit.Label(header, s.isGuest ? "Guest" : "Signed in", 32, Theme.TextDim, new Vector2(-250f, -26f), new Vector2(210f, 44f));
+                Kit.Pill(header, Icon.Coin, Ui.Coins(s.coins), new Vector2(-15f, 0f), new Vector2(240f, 86f));
+                Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(233f, 0f), new Vector2(220f, 86f));
+                Kit.Pill(header, Icon.Flame, s.Streak.ToString(), new Vector2(426f, 0f), new Vector2(130f, 86f));
+                return;
+            }
+            var title = tab.ToString();
+            Ui.Label(header, title, 88, Theme.Text, new Vector2(-250f, 0f), new Vector2(460f, 120f), TextAnchor.MiddleLeft, bold: true, outline: false);
+            switch (tab)
+            {
+                case Tab.Missions:
+                    Kit.Pill(header, Icon.Flame, s.embers + " Embers", new Vector2(330f, 0f), new Vector2(300f, 86f));
+                    break;
+                case Tab.Redeem:
+                    Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(370f, 0f), new Vector2(240f, 86f));
+                    break;
+                default:
+                    Kit.Pill(header, Icon.Coin, Ui.Coins(s.coins), new Vector2(150f, 0f), new Vector2(250f, 86f));
+                    Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(400f, 0f), new Vector2(220f, 86f));
+                    break;
             }
         }
 
-        void DrawTopBar()
-        {
-            Ui.Clear(topBar);
-            var wallet = Services.Wallet;
-            if (Ui.Picture(topBar, "ui_logo", new Vector2(-330f, 40f), new Vector2(360f, 130f)) == null)
-                Ui.Label(topBar, "TAPZY", 92, Theme.Primary, new Vector2(-300f, 36f), new Vector2(400f, 110f), TextAnchor.MiddleLeft, bold: true);
-
-            // coin balance: always visible
-            var pill = Ui.Box(topBar, Theme.Panel, new Vector2(330f, 40f), new Vector2(360f, 100f));
-            if (Ui.Picture(pill.transform, "ui_coin", new Vector2(-130f, 0f), new Vector2(84f, 84f)) == null)
-                Ui.Disc(pill.transform, Theme.Coin, new Vector2(-130f, 0f), 64f);
-            Ui.Label(pill.transform, Ui.Coins(wallet.Balance), 52, Theme.Text, new Vector2(30f, 0f), new Vector2(250f, 90f), bold: true);
-
-            // how many coins are still earnable today, so the cap never feels like a hidden wall
-            var remaining = wallet.RemainingToday;
-            var text = remaining > 0
-                ? remaining + " coins left to earn today"
-                : "Daily limit reached. Keep playing for score and rank!";
-            Ui.Label(topBar, text, 38, remaining > 0 ? Theme.TextDim : Theme.Coin, new Vector2(0f, -45f), new Vector2(1000f, 50f), TextAnchor.MiddleLeft);
-            Bar(topBar, new Vector2(0f, -90f), 1000f, 14f, wallet.DailyCap > 0 ? (float)wallet.EarnedToday / wallet.DailyCap : 0f, Theme.Coin);
-        }
+        static string Initial(string name) => string.IsNullOrEmpty(name) ? "P" : name.Substring(0, 1).ToUpperInvariant();
 
         void DrawNav()
         {
             Ui.Clear(nav);
-            Ui.Box(nav, Theme.Panel, Vector2.zero, new Vector2(Ui.W, NavHeight), null, false);
-            var names = new[] { "Home", "Ranks", "Redeem", "Profile" };
-            for (var i = 0; i < names.Length; i++)
+            var bar = Ui.Box(nav, Theme.Inset, Vector2.zero, new Vector2(Ui.W, NavHeight), null, false);
+            bar.raycastTarget = true;
+            Ui.Box(nav, Theme.PanelLight.Alpha(0.6f), new Vector2(0f, NavHeight * 0.5f - 2f), new Vector2(Ui.W, 4f), null, false);
+            var icons = new[] { Icon.Home, Icon.Games, Icon.Missions, Icon.Shop, Icon.Redeem };
+            for (var i = 0; i < icons.Length; i++)
             {
                 var t = (Tab)i;
-                Ui.Btn(nav, names[i], t == tab ? Theme.Primary : Theme.PanelLight,
-                    new Vector2(-396f + i * 264f, 0f), new Vector2(244f, 116f), () => Show(t), null, 40);
+                var active = t == tab;
+                var ink = active ? Theme.Coin : Theme.TextDim;
+                var cell = Ui.Node(nav, "Tab " + t, new Vector2(-432f + i * 216f, 0f), new Vector2(216f, NavHeight));
+                Kit.Draw(cell, icons[i], new Vector2(0f, 24f), 64f, ink);
+                Ui.Label(cell, t.ToString(), 32, ink, new Vector2(0f, -46f), new Vector2(216f, 46f), bold: true, outline: false);
+                if (t == Tab.Missions && HasClaimable()) Kit.Badge(cell, new Vector2(40f, 56f), 34f);
+                Kit.Tap(cell, () => Show(t));
             }
         }
 
-        /// <summary>A progress bar; fraction is clamped to 0..1.</summary>
-        public static void Bar(Transform parent, Vector2 pos, float width, float height, float fraction, Color fill, Vector2? anchor = null)
+        static bool HasClaimable()
         {
-            var back = Ui.Box(parent, Theme.PanelLight, pos, new Vector2(width, height), anchor);
-            fraction = Mathf.Clamp01(fraction);
-            if (fraction <= 0f) return;
-            var w = Mathf.Max(height, width * fraction);
-            Ui.Box(back.transform, fill, new Vector2(-(width - w) * 0.5f, 0f), new Vector2(w, height));
+            var s = Services.State;
+            foreach (var m in s.missions) if (m.completed && !m.claimed) return true;
+            foreach (var m in s.weekly) if (m.completed && !m.claimed) return true;
+            return s.DailyMissionsAllDone() && !s.dailyBonusClaimed;
         }
-
-        public void StartGame(GameDefinition game) => Services.SceneLoader.StartGame(game);
     }
 }

@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// The app never touches the database directly. Every read and write goes through the `api`
+// Cloud Function, which runs with admin rights and applies the coin rules. Locking the
+// database here means a modified app cannot give itself coins.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

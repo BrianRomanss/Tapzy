@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace Tapzy.Games.BlockFit
 {
     /// <summary>Drag shapes onto an 8x8 grid and complete rows or columns. Ends when nothing fits.</summary>
-    [MiniGame("block_fit", "Block Fit", Kind = "Puzzle", Colour = "FFC83D", Order = 6,
+    [MiniGame("block_fit", "Block Burst", Kind = "Arcade", Colour = "4A6CF7", Order = 1, DiamondLimit = 5, Target1 = 1500, Target2 = 4000,
         MaxScorePerSecond = 40f, ScoreBase = 400f, MinDuration = 5f, MissionScore = 250)]
     public class BlockFitGame : MiniGameBase
     {

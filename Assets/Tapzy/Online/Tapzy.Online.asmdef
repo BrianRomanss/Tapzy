@@ -1,0 +1,12 @@
+{
+    "name": "Tapzy.Online",
+    "rootNamespace": "Tapzy.Online",
+    "references": [
+        "Tapzy.Contract",
+        "Tapzy.Core"
+    ],
+    "defineConstraints": [
+        "TAPZY_FIREBASE"
+    ],
+    "autoReferenced": false
+}

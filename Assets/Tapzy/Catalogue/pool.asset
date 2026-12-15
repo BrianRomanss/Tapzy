@@ -13,12 +13,21 @@ MonoBehaviour:
   m_Name: pool
   m_EditorClassIdentifier: 
   id: pool
-  title: Pool
-  kind: Sports
+  title: Tapzy Pool
+  kind: Board
   sceneName: Game_Pool
-  tileColour: {r: 0.12156863, g: 0.79607844, b: 0.5411765, a: 1}
+  tileColour: {r: 0.11764706, g: 0.61960787, b: 0.41568628, a: 1}
   icon: {fileID: 0}
-  order: 14
+  order: 6
+  diamondLimit: 5
+  target1: 0
+  target2: 0
+  winMedium: 1
+  winHard: 2
+  winOnline: 2
+  botLevels: 1
+  passAndPlay: 0
+  maxBots: 1
   maxScorePerSecond: 3
   scoreBase: 600
   minDuration: 15

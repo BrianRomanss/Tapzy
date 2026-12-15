@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace Tapzy.Games.BladeSpin
 {
     /// <summary>Throw blades into a spinning disc without hitting the ones already stuck in it.</summary>
-    [MiniGame("blade_spin", "Blade Spin", Kind = "Arcade", Colour = "B07CFF", Order = 5,
+    [MiniGame("blade_spin", "Blade Spin", Kind = "Arcade", Colour = "8B5A2B", Order = 3, DiamondLimit = 4,
         MaxScorePerSecond = 6f, ScoreBase = 10f, MinDuration = 2f, MissionScore = 30)]
     public class BladeSpinGame : MiniGameBase
     {
@@ -54,6 +54,8 @@ namespace Tapzy.Games.BladeSpin
         void StartStage(int n)
         {
             stage = n;
+            // every 5th stage is a boss log (GDD v2): each one beaten is worth a diamond, up to 2 a run
+            Tier = System.Math.Min(2, (n - 1) / 5);
             quota = Mathf.Min(10, 4 + n);
             thrown = 0;
 

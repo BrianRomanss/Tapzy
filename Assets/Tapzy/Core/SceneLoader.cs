@@ -11,6 +11,7 @@ namespace Tapzy.Core
         /// <summary>The reply for the round that just ended; the hub shows it once and clears it.</summary>
         public RoundReply PendingReply { get; private set; }
         public GameDefinition LastGame { get; private set; }
+        public RoundMode LastMode { get; private set; } = RoundMode.Solo;
 
         int roundsThisSession;
         bool busy;
@@ -22,7 +23,10 @@ namespace Tapzy.Core
             return r;
         }
 
-        public void StartGame(GameDefinition game)
+        /// <summary>Solo games start straight away; board games need a mode from the mode screen.</summary>
+        public void StartGame(GameDefinition game) => StartGame(game, game != null && game.IsBoard ? RoundMode.VsBot(BotLevel.Medium) : RoundMode.Solo);
+
+        public void StartGame(GameDefinition game, RoundMode mode)
         {
             if (busy || game == null) return;
             if (!Application.CanStreamedLevelBeLoaded(game.sceneName))
@@ -32,10 +36,11 @@ namespace Tapzy.Core
             }
             busy = true;
             LastGame = game;
+            LastMode = mode;
             Services.Backend.StartRound(game.id, seed =>
             {
                 busy = false;
-                Round.Begin(game.id, seed, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0);
+                Round.Begin(game.id, seed, mode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0);
                 SceneManager.LoadScene(game.sceneName);
             });
         }
@@ -46,9 +51,12 @@ namespace Tapzy.Core
             {
                 Services.Apply(reply.state);
                 PendingReply = reply;
-                roundsThisSession++;
-                // interstitial after every third round, on the way back, never in the first session
-                var showAd = roundsThisSession % Economy.InterstitialEveryRounds == 0 && !Services.IsFirstSession;
+                // interstitial on the way back: after every third solo round or after a board match,
+                // never in the first session, never after an online match the player lost
+                bool showAd;
+                if (result.mode == GameMode.Solo) showAd = ++roundsThisSession % Economy.InterstitialEveryRounds == 0;
+                else showAd = result.mode != GameMode.Online || reply.won;
+                showAd &= !Services.IsFirstSession;
                 if (showAd) Services.Ads.ShowInterstitial(ReturnToHub);
                 else ReturnToHub();
             });

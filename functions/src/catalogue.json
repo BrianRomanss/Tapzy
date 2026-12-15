@@ -1,0 +1,10 @@
+[
+  {"id": "block_fit", "title": "Block Burst", "kind": "Arcade", "order": 1, "diamondLimit": 5, "target1": 1500, "target2": 4000, "maxScorePerSecond": 40, "scoreBase": 400, "minDuration": 5, "missionScore": 250},
+  {"id": "bubble_burst", "title": "Bubble Pop", "kind": "Arcade", "order": 2, "diamondLimit": 5, "target1": 0, "target2": 0, "maxScorePerSecond": 200, "scoreBase": 1500, "minDuration": 5, "missionScore": 600},
+  {"id": "blade_spin", "title": "Blade Spin", "kind": "Arcade", "order": 3, "diamondLimit": 4, "target1": 0, "target2": 0, "maxScorePerSecond": 6, "scoreBase": 10, "minDuration": 2, "missionScore": 30},
+  {"id": "juice_slash", "title": "Juice Slash", "kind": "Arcade", "order": 4, "diamondLimit": 3, "target1": 250, "target2": 500, "maxScorePerSecond": 12, "scoreBase": 10, "minDuration": 3, "missionScore": 60},
+  {"id": "carrom", "title": "Tapzy Carrom", "kind": "Board", "order": 5, "diamondLimit": 5, "target1": 0, "target2": 0, "maxScorePerSecond": 3, "scoreBase": 600, "minDuration": 20, "missionScore": 200},
+  {"id": "pool", "title": "Tapzy Pool", "kind": "Board", "order": 6, "diamondLimit": 5, "target1": 0, "target2": 0, "maxScorePerSecond": 3, "scoreBase": 600, "minDuration": 15, "missionScore": 200},
+  {"id": "ludo", "title": "Tapzy Ludo", "kind": "Board", "order": 7, "diamondLimit": 4, "target1": 0, "target2": 0, "maxScorePerSecond": 20, "scoreBase": 600, "minDuration": 20, "missionScore": 200},
+  {"id": "snakes_ladders", "title": "Snakes & Ladders", "kind": "Board", "order": 8, "diamondLimit": 3, "target1": 0, "target2": 0, "maxScorePerSecond": 20, "scoreBase": 600, "minDuration": 8, "missionScore": 200}
+]

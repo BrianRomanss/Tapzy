@@ -13,7 +13,7 @@ namespace Tapzy.Tests
 {
     /// <summary>
     /// Boots the app, then starts every game from the hub, lets it run, reports a result and
-    /// checks the hub and the coin rules. Any error logged along the way fails the test.
+    /// checks the hub and the GDD v2 reward rules. Any error logged along the way fails the test.
     /// WARNING: this wipes the local save file before and after it runs.
     /// </summary>
     public class SmokeTests
@@ -26,28 +26,38 @@ namespace Tapzy.Tests
             yield return WaitForScene(Services.HubScene);
             yield return Frames(3);
             Assert.IsTrue(Services.Ready, "services signed in");
+            if (Services.Backend.Online)
+                Assert.Ignore("Runs against the offline backend only. Set OnlineConfig.UseServerInEditor to false, or use Tapzy > Online > Use Offline Backend.");
 
             Services.Backend.DeleteMyData(r => Services.Apply(r.state));
-            Assert.AreEqual(0, Services.Wallet.Balance, "fresh account starts at zero");
-            Assert.AreEqual(Economy.MissionsPerDay, Services.Missions.Today.Count, "three missions a day");
+            Assert.AreEqual(0, Services.Wallet.Coins, "fresh account starts with no coins");
+            Assert.AreEqual(0, Services.Wallet.Diamonds, "and no diamonds");
+            Assert.AreEqual(Economy.DailyMissions, Services.Missions.Today.Count, "three daily missions");
+            Assert.AreEqual(Economy.WeeklyMissions, Services.Missions.Weekly.Count, "five weekly missions");
 
-            LoginReply login = null;
-            Services.Backend.ClaimDailyLogin(r =>
+            ActionReply checkIn = null;
+            Services.Daily.CheckIn(r => checkIn = r);
+            Assert.IsTrue(checkIn.ok, "first check-in");
+            Assert.AreEqual(Economy.CheckInBase, checkIn.coins, "day 1 check-in pays 50");
+            Services.Daily.CheckIn(r => checkIn = r);
+            Assert.IsFalse(checkIn.ok, "one check-in a day");
+
+            SpinReply spin = null;
+            Services.Backend.Spin(false, r =>
             {
-                login = r;
+                spin = r;
                 Services.Apply(r.state);
             });
-            Assert.IsTrue(login.granted, "day 1 login reward granted");
-            Assert.AreEqual(10, login.coins, "day 1 login reward is 10");
-            Services.Backend.ClaimDailyLogin(r => login = r);
-            Assert.IsFalse(login.granted, "login reward only once a day");
+            Assert.IsTrue(spin.ok, "free spin");
+            Assert.AreEqual(0, Services.Wallet.Diamonds, "the spin pays coins only");
 
             var games = Services.Games;
-            Assert.AreEqual(20, games.Count, "twenty games in the catalogue");
+            Assert.AreEqual(8, games.Count, "the eight GDD v2 games are in the catalogue");
 
+            var expected = Economy.CheckInBase + spin.coins;
             foreach (var game in games)
             {
-                var before = Services.Wallet.Balance;
+                var before = Services.Wallet.Coins;
                 Services.SceneLoader.StartGame(game);
                 yield return WaitForScene(game.sceneName);
                 yield return Frames(2);
@@ -56,6 +66,7 @@ namespace Tapzy.Tests
                 Assert.IsNotNull(mini, game.title + ": scene has its game component");
                 Assert.IsTrue(Round.Active, game.title + ": round is active");
                 Assert.AreEqual(game.id, Round.GameId);
+                Assert.AreEqual(game.IsBoard ? GameMode.Bot : GameMode.Solo, Round.Mode.play, game.title + ": started in the right mode");
 
                 // skip the "tap to start" overlay and let the real gameplay loop run for a while
                 Invoke(mini, "CloseOverlay");
@@ -72,32 +83,34 @@ namespace Tapzy.Tests
                 yield return Frames(3);
 
                 Assert.GreaterOrEqual(Services.State.BestFor(game.id), 1, game.title + ": result accepted and best recorded");
-                Assert.GreaterOrEqual(Services.Wallet.Balance - before, Economy.FirstRoundReward, game.title + ": first round of the day paid");
+                var paid = Services.Wallet.Coins - before;
+                if (game.IsBoard) Assert.AreEqual(Economy.BotMatchCoins, paid, game.title + ": a bot match pays 30 coins");
+                else Assert.That(paid, Is.InRange(Economy.SoloCoinsMin, Economy.SoloCoinsMax), game.title + ": a solo round pays 10 to 40");
+                expected += paid;
+                Assert.AreEqual(Services.State.lastGameId, game.id, "the Continue card follows the last game");
             }
 
             var state = Services.State;
-            Assert.AreEqual(state.earnedToday, state.balance, "every coin is counted against today's cap");
-            Assert.LessOrEqual(state.earnedToday, Economy.DailyCap, "daily cap holds");
-            // login 10 + 20 first rounds 40 + "3 different games" 20; the third mission is either
-            // "5 rounds" (done here, +20) or "2 rounds of one game" (not done here), depending on the day
-            Assert.That(state.balance, Is.EqualTo(70).Or.EqualTo(90), "login, first rounds and play missions paid");
+            Assert.AreEqual(expected, state.coins, "check-in, spin and every round paid, nothing else");
+            Assert.LessOrEqual(state.diamondsToday, state.DiamondLimitAllGames(), "no game paid past its limit");
 
-            // the rewarded "double it" pays the last round (a first-round bonus) once more, and only once
+            // the rewarded "double it" pays the last round's coins once more, and only once
             ActionReply twice = null;
             Services.Backend.DoubleRound(r => twice = r);
             Assert.IsTrue(twice.ok, "last round can be doubled");
-            Assert.AreEqual(Economy.FirstRoundReward, twice.coins, "doubling pays the round's coins again");
-            Assert.AreEqual(state.balance + Economy.FirstRoundReward, twice.state.balance, "bonus reaches the balance");
+            Assert.AreEqual(state.coins + twice.coins, twice.state.coins, "bonus reaches the balance");
+            Assert.AreEqual(state.diamonds, twice.state.diamonds, "doubling never pays diamonds");
             Services.Backend.DoubleRound(r => twice = r);
             Assert.IsFalse(twice.ok, "a round doubles only once");
 
             // a replayed seed and an impossible score must both be refused
+            var solo = games.Find(g => !g.IsBoard);
             RoundReply reply = null;
-            Services.Backend.SubmitResult(new GameResult { gameId = games[0].id, score = 5, duration = 30f, seed = 12345 }, r => reply = r);
+            Services.Backend.SubmitResult(new GameResult { gameId = solo.id, score = 5, duration = 30f, seed = 12345 }, r => reply = r);
             Assert.IsFalse(reply.accepted, "unknown seed rejected");
             long seed = 0;
-            Services.Backend.StartRound(games[0].id, s => seed = s);
-            Services.Backend.SubmitResult(new GameResult { gameId = games[0].id, score = 99999999, duration = 30f, seed = seed }, r => reply = r);
+            Services.Backend.StartRound(solo.id, s => seed = s);
+            Services.Backend.SubmitResult(new GameResult { gameId = solo.id, score = 99999999, duration = 30f, seed = seed }, r => reply = r);
             Assert.IsFalse(reply.accepted, "impossible score rejected");
 
             Services.Backend.DeleteMyData(r => Services.Apply(r.state));

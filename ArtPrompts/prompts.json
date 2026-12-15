@@ -1,0 +1,321 @@
+{
+  "style": {
+    "screen": "Mobile game screen mockup, portrait phone screen, bold cartoon style, very thick uniform black outlines on every shape, flat saturated colours with one simple lighter highlight and one darker shade, hard drop shadows, no gradients, no texture, no photographic detail, clean readable layout, fills the whole frame edge to edge, no phone frame, no hands. Palette: yellow #FFD400, pink #FF3D7F, cyan #3DE0FF, green #7CFF4D, orange #FF9A1F, purple #B07CFF, blue #1F5BFF, navy #16214F. Use only short placeholder words for labels; no paragraphs of text.",
+    "sheet": "Mobile game asset sheet, bold cartoon style, very thick uniform black outlines, flat saturated colours with one simple lighter highlight and one darker shade, hard drop shadows, no gradients, no texture, no text, objects spread out in a tidy grid with clear empty space between them, flat light grey #D9D9D9 background.",
+    "asset": "Mobile game asset sheet, bold cartoon style matching the attached Tapzy screens, very thick uniform black outlines, flat saturated colours with one simple lighter highlight and one darker shade, no gradients, no texture, no text. Every object is complete and separate, laid out in a tidy grid with wide empty space between objects (nothing touches or overlaps), on a perfectly flat plain light grey #D9D9D9 background with no shadows, no floor, no vignette and no pattern.",
+    "bg": "Mobile game portrait background, bold cartoon style matching the attached Tapzy screens, flat colours, no outlines, no characters, no objects in the middle, no text, calm and low contrast so game pieces and buttons drawn on top stand out, fills the whole frame edge to edge."
+  },
+  "prompts": [
+    {
+      "name": "mock_00_hub",
+      "phase": "ref",
+      "aspect": "9:16",
+      "style": "screen",
+      "prompt": "MASTER STYLE SCREEN. Home screen of 'Tapzy', a free casual mini-games app for players in India where coins are earned by playing. Background: bright blue #1F5BFF with subtle lighter diagonal stripes. Top bar: a chunky navy panel with a round player avatar on the left, a big gold coin icon with a coin count in the middle, and a small gift box on the right. Below it a short row of three daily mission cards with green progress bars and +20 coin badges. Then a 2-column grid of big rounded game tiles, each a different bright colour with one big simple illustrated icon and a short name below: a cricket bat and ball, a running sneaker on a road, a carrom board with coins, a sliced watermelon, colourful puzzle blocks, a question-mark speech bubble, shiny bubbles, a football hitting a net, sparkling gems. Bottom: a navy tab bar with four big icons (house, trophy, gift card, person) and the house highlighted in yellow. Cheerful, toy-like, very readable on a small phone."
+    },
+    {
+      "name": "mock_01_cricket_chase",
+      "phase": "ref",
+      "group": "cricket_chase",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Cricket Chase', a two-over cricket run chase. View from behind the batter looking down the pitch: green outfield with mowed stripes, a light brown pitch strip running up the middle, a cartoon bowler running in at the far end, the batter in a helmet and pads at the near end holding the bat ready, three wooden stumps behind the batter, and a bright yellow timing line drawn across the pitch just in front of the batter. A red cricket ball is in flight towards the batter. A crowd stand and a scoreboard silhouette far behind. Top of screen: a navy score panel showing runs and wickets, a 'target' badge, and six small ball dots for the over. Sunny Indian stadium feel with orange and green bunting."
+    },
+    {
+      "name": "mock_02_lane_rush",
+      "phase": "ref",
+      "group": "lane_rush",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Lane Rush', an endless runner. A straight three-lane road seen from behind and slightly above, stretching to the horizon, with lane lines. A cartoon runner character in sneakers sprinting in the middle lane, seen from behind. Chunky striped barriers and cones blocking some lanes ahead, a few gold coins floating in a lane. Colourful city buildings and trees on both sides, bright sky. Top: a navy distance counter panel and a coin counter. Strong sense of speed with simple speed lines."
+    },
+    {
+      "name": "mock_03_carrom",
+      "phase": "ref",
+      "group": "carrom",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Carrom', the classic Indian board game, seen straight from above. A square wooden carrom board fills the middle of the screen: light polished wood playing surface, thick dark wooden frame, a round black net pocket in each corner, the circle and arrow markings, and baseline strips on each side. In the centre, a ring of round flat coins: cream white coins, dark brown coins, and one red queen in the middle. A larger round striker on the bottom baseline with a dotted aim line and a pull-back arrow. Top and bottom: small navy panels with the two players' pocketed coin counts. Background around the board: dark blue with soft pattern."
+    },
+    {
+      "name": "mock_04_juice_slash",
+      "phase": "ref",
+      "group": "juice_slash",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Juice Slash', a fruit slicing game. Background: a warm wooden kitchen wall made of planks. Whole fruits flying up through the air: watermelon, orange, mango, banana, apple, pineapple. One watermelon is cut in two halves with a bright white slash trail across it and a juice splash. A round black bomb with a lit fuse is flying among the fruit. Top: a navy score panel on the left and three red cross icons for misses on the right. Juicy, colourful, energetic."
+    },
+    {
+      "name": "mock_05_block_fit",
+      "phase": "ref",
+      "group": "block_fit",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Block Fit', a block puzzle. In the middle, an 8 by 8 grid on a dark navy board with rounded cells; some cells are filled with glossy coloured square blocks (yellow, pink, cyan, green, orange, purple), one full row is glowing white as it clears. Below the grid, a tray with three shapes made of the same blocks waiting to be dragged (an L shape, a 2x2 square, a straight line of three). Top: a navy score panel and a small crown best score badge. Background: bright blue with a soft pattern. Satisfying, clean and very readable."
+    },
+    {
+      "name": "mock_06_quiz_duel",
+      "phase": "ref",
+      "group": "quiz_duel",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Quiz Duel', a general knowledge quiz against a computer opponent. Top: two round player avatars facing each other with 'VS' between them and their scores, a circular countdown timer in the middle. Middle: a big white rounded question card with a short placeholder question and a small round question number badge. Below: four big chunky answer buttons stacked vertically in yellow, pink, cyan and green, each with a letter A, B, C, D on the left; one is highlighted green with a tick. Background: purple #B07CFF with light sparkles. A game show feel."
+    },
+    {
+      "name": "mock_07_bubble_burst",
+      "phase": "ref",
+      "group": "bubble_burst",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Bubble Burst', a bubble shooter. The top half is packed with a honeycomb pattern of shiny round bubbles in six colours (yellow, pink, cyan, green, orange, purple), each with a white highlight. A small group of pink bubbles is popping with a burst effect. At the bottom centre a chunky cartoon bubble cannon with the next bubble loaded and a dotted aim line bouncing off the side wall. A small 'next bubble' preview beside it. Top: a navy score panel. Background: soft teal sky with light clouds."
+    },
+    {
+      "name": "mock_08_penalty_shootout",
+      "phase": "ref",
+      "group": "penalty_shootout",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Penalty Shootout', a football penalty game seen from behind the ball. A big white goal with a net fills the top half, a cartoon goalkeeper in a bright orange kit and gloves crouching in the middle ready to dive. A white and black football on the penalty spot in the lower part of the screen on green grass with mowed stripes and white lines. A curved swipe arrow from the ball towards the top corner of the goal. A cheering crowd stand behind the goal. Top: a navy panel with two rows of five round kick markers (green tick, red cross, empty) for player and opponent."
+    },
+    {
+      "name": "mock_09_gem_rush",
+      "phase": "ref",
+      "group": "gem_rush",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Gem Rush', a match-three puzzle. In the middle, an 8 by 8 board on a dark navy rounded panel filled with chunky faceted gems in six colours and shapes: red heart-cut, orange square, yellow diamond, green emerald, blue round, purple triangle, each with bright facet highlights. A row of three yellow gems is exploding in sparkles, a combo badge 'x2' floats above. Top: a navy score panel and a timer bar. Background: deep purple with soft sparkles. Rich, sparkly, satisfying."
+    },
+    {
+      "name": "mock_10_result",
+      "phase": "ref",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Round result popup over a dimmed game screen. A big navy rounded panel in the middle with a thick black outline: the game name at the top, a huge white score number with a black outline, a gold 'New best!' ribbon, a lighter box listing coins earned with a big gold coin and '+12', two short mission rows with green ticks, a green pulsing 'Double it! Watch ad' button with a play icon, a big yellow 'Play again' button and a smaller blue 'Home' button. Confetti and a few gold coins bursting out from behind the panel."
+    },
+    {
+      "name": "mock_11_redeem",
+      "phase": "ref",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Redeem screen of the Tapzy app where coins become gift cards. Same top bar and bottom tab bar as the reference, with the gift card tab highlighted. A header row with a big gold coin. A vertical list of chunky navy cards, each with a colourful generic gift card illustration on the left (a plain card shape in orange, green or purple with a simple shopping bag or play triangle symbol, no brand logos), a rupee amount, a gold coin progress bar and a green 'Get' button on the right. One card fully filled and glowing. Friendly and trustworthy."
+    },
+    {
+      "name": "kit_ui",
+      "phase": "kit",
+      "aspect": "1:1",
+      "style": "sheet",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Interface kit sheet matching the reference screen. Include, each separate: a wide rounded yellow button, a green button, a pink-red button, a blue button (all blank, no text), a dark navy rounded panel, a lighter blue rounded panel, a gold coin seen from the front, a stack of gold coins, a red and yellow gift box with a bow, a trophy, a house icon, a gift card icon, a person icon, a gear, a speaker, a pause icon, a play triangle, a green tick in a circle, a red cross in a circle, a star, a crown, a flame, a heart, and a round empty progress bar track with a separate yellow fill."
+    },
+    {
+      "name": "mock_12_pool",
+      "phase": "ref",
+      "group": "pool",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "layout": [
+        "genre_refs/pool/1_8_Ball_Pool_1.png"
+      ],
+      "prompt": "Gameplay screen of 'Pool', 8-ball pool seen straight from above, with the table turned to run VERTICALLY so it fills a portrait phone screen. A long rectangular pool table fills most of the screen: bright green felt, thick chunky wooden rails with small diamond markers, and six round black pockets (four corners and one in the middle of each long side). Near the top, a triangle rack of glossy numbered balls (solid yellow, blue, red, purple, orange, green, maroon, the black 8 ball, and white-striped balls). Near the bottom, the white cue ball with a long wooden cue stick behind it and a dotted aim line with a ghost ball showing the shot. Top: a navy panel with the player avatar on the left, a VS badge with a coin pot in the middle, and a CPU opponent avatar on the right, each with a small row of potted ball icons. Down the right edge, a slim vertical power meter. No bottom tab bar on this screen; a small round back button and a pause button sit in the top corners. Background around the board: bright blue #1F5BFF with subtle lighter diagonal stripes, like the hub."
+    },
+    {
+      "name": "mock_13_four_in_a_row",
+      "phase": "ref",
+      "group": "four_in_a_row",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "layout": [
+        "genre_refs/four_in_a_row/3_Four_in_a_row_Connect_Online_1.png"
+      ],
+      "prompt": "Gameplay screen of 'Four in a Row', the drop-the-disc board game, played against the computer. In the middle, a big chunky blue #1F5BFF plastic upright board with 7 columns and 6 rows of round holes, thick black outlines, small feet at the bottom. Some holes are filled with glossy discs: yellow #FFD400 for the player and pink #FF3D7F for the computer; four yellow discs in a diagonal line glow with a white outline as the winning line. Above the board, a yellow disc hovers over one column with a small down arrow, ready to drop. Top: a navy panel with the player avatar and a yellow disc on the left, a turn timer in the middle, and a CPU robot avatar with a pink disc on the right. Below the board, a small score panel showing wins for each side. No bottom tab bar on this screen; a small round back button and a pause button sit in the top corners. Background: navy #16214F with subtle lighter diagonal stripes so the blue board stands out."
+    },
+    {
+      "name": "mock_14_dots_boxes",
+      "phase": "ref",
+      "group": "dots_boxes",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "layout": [
+        "genre_refs/dots_boxes/1_Dots_and_Boxes_Classic_Board_1.png"
+      ],
+      "prompt": "Gameplay screen of 'Dots & Boxes', the pen-and-paper strategy game, played against the computer. In the middle, a big rounded cream #FFF6DA board panel with a 6 by 6 grid of chunky round navy dots. Some neighbouring dots are joined by thick rounded lines: cyan #3DE0FF lines drawn by the player and orange #FF9A1F lines drawn by the computer. Several completed squares are filled with soft cyan or soft orange and carry a tiny avatar badge of their owner; one square is just being closed with a sparkle burst and a +1 pop. A pointing hand hint taps a gap between two dots. Top: two navy score cards side by side, the player's cyan card on the left and the CPU's orange card on the right, each with an avatar and a big box count, the active player's card glowing yellow, and a small row of turn indicator dots below. No bottom tab bar on this screen; a small round back button and a pause button sit in the top corners. Background around the board: bright blue #1F5BFF with subtle lighter diagonal stripes, like the hub."
+    },
+    {
+      "name": "a_ui_bg_hub",
+      "phase": "asset",
+      "group": "ui",
+      "aspect": "9:16",
+      "style": "bg",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Background for the Tapzy home screen. A perfectly even, tidy repeating pattern: solid bright blue #1F5BFF with straight parallel diagonal stripes of equal width, running from bottom left to top right, each stripe only slightly lighter blue (#3A72FF), evenly spaced and unbroken from edge to edge. Scattered sparsely on top, a few small four-point sparkle stars and small dots in the same slightly lighter blue. Clean vector look, crisp edges, no smudges, no brush strokes.",
+      "cut": {
+        "names": [
+          "ui_bg_hub"
+        ],
+        "size": [
+          1080,
+          1920
+        ],
+        "opaque": true
+      }
+    },
+    {
+      "name": "a_ui_logo",
+      "phase": "asset",
+      "group": "ui",
+      "aspect": "16:9",
+      "style": "asset",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "One object only: the word \"TAPZY\" as a game logo. Chunky slanted cartoon letters, yellow #FFD400 fill, thick black outline, a hard black offset shadow attached to the letters, a slight upward tilt, one small white shine on each letter. The word is the only object. (Text is allowed for this logo only.)",
+      "cut": {
+        "names": [
+          "ui_logo"
+        ],
+        "size": [
+          1024,
+          400
+        ],
+        "pick": "largest"
+      }
+    },
+    {
+      "name": "a_ui_buttons",
+      "phase": "asset",
+      "group": "ui",
+      "aspect": "1:1",
+      "style": "asset",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Four blank game buttons in a 2 by 2 grid, each a wide rounded rectangle about 2.7 times wider than tall with even rounded corners, thick black outline, a thin lighter strip along the top inside edge and a darker strip along the bottom inside edge, completely empty middle, no text, no icon. Top left: yellow #FFD400. Top right: green #7CFF4D. Bottom left: pink-red #FF3D7F. Bottom right: navy blue #2A3A7A.",
+      "cut": {
+        "names": [
+          "ui_button_yellow",
+          "ui_button_green",
+          "ui_button_red",
+          "ui_button_blue"
+        ],
+        "size": [
+          512,
+          192
+        ],
+        "fit": "stretch",
+        "pick": "first",
+        "merge": 0.006
+      }
+    },
+    {
+      "name": "a_ui_icons",
+      "phase": "asset",
+      "group": "ui",
+      "aspect": "3:2",
+      "style": "asset",
+      "refs": [
+        "mock_00_hub",
+        "kit_ui"
+      ],
+      "prompt": "Six icons in a 3 by 2 grid. Top row: a gold coin facing forward, yellow #FFD400 with an orange rim and a simple embossed star; a closed gift box, pink #FF3D7F with a yellow ribbon and bow; a simple chunky house, white with a navy door. Bottom row: a trophy cup, yellow; a gift card with a small ribbon, green #7CFF4D; a round smiling face avatar, cyan #3DE0FF.",
+      "cut": {
+        "names": [
+          "ui_coin",
+          "ui_gift",
+          "icon_home",
+          "icon_ranks",
+          "icon_redeem",
+          "icon_profile"
+        ],
+        "size": [
+          256,
+          256
+        ],
+        "sizes": {
+          "ui_gift": [
+            512,
+            512
+          ]
+        }
+      }
+    },
+    {
+      "name": "a_ui_tiles",
+      "phase": "asset",
+      "group": "ui",
+      "aspect": "1:1",
+      "style": "asset",
+      "refs": [
+        "mock_00_hub",
+        "kit_ui"
+      ],
+      "prompt": "Nine game icons for a mini-games home screen, in a 3 by 3 grid, each one compact illustration that fills a square, no frame or tile behind it. Row 1: (1) a corner of a wooden carrom board with a round black pocket, a red queen coin, cream and dark coins and a striker; (2) a black 8 pool ball in front of a yellow striped ball with the tip of a wooden cue; (3) a small blue four-in-a-row board with yellow and pink discs, one yellow disc dropping in from above. Row 2: (4) a small grid of navy dots joined by cyan and orange lines, one square filled cyan with a sparkle; (5) three chunky puzzle blocks made of squares (an L shape, a square, a line) in pink, cyan and yellow fitting together; (6) three cut gems in a row, pink heart-cut, cyan diamond-cut, green square-cut, with sparkle stars. Row 3: (7) a cluster of five shiny bubbles in pink, cyan, yellow and green, one popping with a small burst; (8) a big purple speech bubble with a white question mark and a small yellow lightbulb; (9) an orange sliced cleanly in two halves by a white slash streak with juice drops.",
+      "cut": {
+        "names": [
+          "tile_carrom",
+          "tile_pool",
+          "tile_four_in_a_row",
+          "tile_dots_boxes",
+          "tile_block_fit",
+          "tile_gem_rush",
+          "tile_bubble_burst",
+          "tile_quiz_duel",
+          "tile_juice_slash"
+        ],
+        "size": [
+          512,
+          512
+        ],
+        "grid": [
+          3,
+          3
+        ]
+      }
+    }
+  ]
+}

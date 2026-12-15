@@ -16,9 +16,18 @@ MonoBehaviour:
   title: Juice Slash
   kind: Arcade
   sceneName: Game_JuiceSlash
-  tileColour: {r: 1, g: 0.5803922, b: 0.2784314, a: 1}
+  tileColour: {r: 1, g: 0.47843137, b: 0.18431373, a: 1}
   icon: {fileID: 0}
-  order: 3
+  order: 4
+  diamondLimit: 3
+  target1: 250
+  target2: 500
+  winMedium: 1
+  winHard: 2
+  winOnline: 2
+  botLevels: 1
+  passAndPlay: 0
+  maxBots: 1
   maxScorePerSecond: 12
   scoreBase: 10
   minDuration: 3

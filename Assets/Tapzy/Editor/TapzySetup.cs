@@ -72,6 +72,15 @@ namespace Tapzy.Editor
                 def.scoreBase = info.ScoreBase;
                 def.minDuration = info.MinDuration;
                 def.missionScore = info.MissionScore;
+                def.diamondLimit = info.DiamondLimit;
+                def.target1 = info.Target1;
+                def.target2 = info.Target2;
+                def.winMedium = info.WinMedium;
+                def.winHard = info.WinHard;
+                def.winOnline = info.WinOnline;
+                def.botLevels = info.BotLevels;
+                def.passAndPlay = info.PassAndPlay;
+                def.maxBots = info.MaxBots;
                 EditorUtility.SetDirty(def);
                 definitions.Add(def);
                 CreateScene(sceneName, type);
@@ -110,22 +119,27 @@ namespace Tapzy.Editor
             if (!File.Exists(ScenePath(Services.BootScene)) || !File.Exists(ScenePath(Services.HubScene))) return true;
             var catalogue = AssetDatabase.LoadAssetAtPath<GameCatalogue>(CataloguePath);
             if (catalogue == null) return true;
+            var enabled = new HashSet<string>();
             foreach (var type in GameTypes())
             {
                 var info = type.GetCustomAttribute<MiniGameAttribute>();
-                if (catalogue.Find(info.Id) == null || !File.Exists(ScenePath(SceneName(type)))) return true;
+                enabled.Add(info.Id);
+                var def = catalogue.Find(info.Id);
+                if (def == null || def.order != info.Order || def.title != info.Title || def.diamondLimit != info.DiamondLimit || !File.Exists(ScenePath(SceneName(type)))) return true;
             }
-            return false;
+            // a game was switched off (Enabled = false) but is still in the catalogue
+            return catalogue.games.Any(g => g == null || !enabled.Contains(g.id));
         }
 
+        /// <summary>The games in the app: every [MiniGame] class that is not switched off.</summary>
         static IEnumerable<Type> GameTypes()
         {
             return TypeCache.GetTypesDerivedFrom<MiniGameBase>()
-                .Where(t => !t.IsAbstract && t.GetCustomAttribute<MiniGameAttribute>() != null)
+                .Where(t => !t.IsAbstract && t.GetCustomAttribute<MiniGameAttribute>() is { Enabled: true })
                 .OrderBy(t => t.GetCustomAttribute<MiniGameAttribute>().Order);
         }
 
-        /// <summary>LaneRushGame -> Game_LaneRush</summary>
+        /// <summary>BlockFitGame -> Game_BlockFit</summary>
         static string SceneName(Type type)
         {
             var n = type.Name;

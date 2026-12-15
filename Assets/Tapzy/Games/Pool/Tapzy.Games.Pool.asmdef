@@ -2,6 +2,7 @@
     "name": "Tapzy.Games.Pool",
     "rootNamespace": "Tapzy.Games.Pool",
     "references": [
+        "Tapzy.Contract",
         "Tapzy.GameKit",
         "Tapzy.UI",
         "UnityEngine.UI"

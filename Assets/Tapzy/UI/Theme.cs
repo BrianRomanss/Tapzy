@@ -3,26 +3,39 @@ using UnityEngine;
 namespace Tapzy.UI
 {
     /// <summary>
-    /// The single visual style every screen and every mini-game shares: "Bold Outline".
-    /// Saturated flat colours, thick black outlines, hard shadows, chunky display lettering.
+    /// The single visual style every screen and every mini-game shares (GDD v2): deep indigo
+    /// backgrounds, saturated candy colours for rewards, chunky rounded buttons with a darker
+    /// bottom edge so they look pressable.
     /// </summary>
     public static class Theme
     {
-        /// <summary>Hub background: bright blue.</summary>
-        public static readonly Color Bg = Hex("1F5BFF");
-        /// <summary>Background behind gameplay: deep navy, so every gameplay colour stands out.</summary>
-        public static readonly Color GameBg = Hex("0B1030");
-        public static readonly Color Panel = Hex("16214F");
-        public static readonly Color PanelLight = Hex("2A3A7A");
-        /// <summary>Main call-to-action colour (yellow).</summary>
-        public static readonly Color Primary = Hex("FFD400");
-        public static readonly Color Coin = Hex("FFD400");
-        public static readonly Color Good = Hex("7CFF4D");
-        public static readonly Color Bad = Hex("FF3D7F");
+        /// <summary>Hub background, top of the gradient (#1B1640 to #2A1F5C).</summary>
+        public static readonly Color Bg = Hex("1B1640");
+        public static readonly Color BgBottom = Hex("2A1F5C");
+        /// <summary>Background behind gameplay.</summary>
+        public static readonly Color GameBg = Hex("1B1640");
+        /// <summary>Surface: cards, tiles, popups.</summary>
+        public static readonly Color Panel = Hex("352A73");
+        /// <summary>Raised or inset surface: tracks, unselected chips, input fields.</summary>
+        public static readonly Color PanelLight = Hex("4A3D99");
+        /// <summary>Darker inset: progress-bar tracks, badges, the tab bar.</summary>
+        public static readonly Color Inset = Hex("231A52");
+        /// <summary>Main call-to-action colour: coin gold.</summary>
+        public static readonly Color Primary = Hex("FFC233");
+        public static readonly Color Coin = Hex("FFC233");
+        public static readonly Color Diamond = Hex("3FE0F5");
+        public static readonly Color Flame = Hex("FF7A2F");
+        /// <summary>Secondary buttons ("Go"), selected outlines.</summary>
+        public static readonly Color Accent = Hex("7B61FF");
+        public static readonly Color Good = Hex("3DDC84");
+        public static readonly Color Bad = Hex("FF4D6D");
         public static readonly Color Text = Color.white;
-        public static readonly Color TextDim = Hex("C9D6FF");
-        public static readonly Color Dark = Hex("0B1030");
+        public static readonly Color TextDim = Hex("B9B0E8");
+        public static readonly Color Dark = Hex("1B1640");
         public static readonly Color Outline = Color.black;
+
+        /// <summary>Corner radii in 1080-wide units (the GDD's 16 px and 24 px at 360 wide, times 3).</summary>
+        public const float CardRadius = 48f, ButtonRadius = 72f;
 
         /// <summary>Gameplay colours: pink, blue, green, yellow, purple, orange.</summary>
         public static readonly Color[] Palette =

@@ -20,6 +20,8 @@ namespace Tapzy.Core
         public static Auth Auth { get; private set; }
         public static Wallet Wallet { get; private set; }
         public static Missions Missions { get; private set; }
+        public static Daily Daily { get; private set; }
+        public static Shop Shop { get; private set; }
         public static IAds Ads { get; private set; }
         public static SceneLoader SceneLoader { get; private set; }
         public static MonoBehaviour Runner { get; private set; }
@@ -58,6 +60,8 @@ namespace Tapzy.Core
                 Auth = new Auth();
                 Wallet = new Wallet();
                 Missions = new Missions();
+                Daily = new Daily();
+                Shop = new Shop();
                 Ads = new PlaceholderAds();
                 SceneLoader = new SceneLoader();
                 Round.ContinueProvider = done => Ads.ShowRewarded(done);
@@ -74,14 +78,26 @@ namespace Tapzy.Core
             });
         }
 
-        /// <summary>Milestone 3: return the Firebase backend here. Nothing else in the app changes.</summary>
-        static IBackend CreateBackend() => new LocalBackend(Catalogue);
+        /// <summary>
+        /// Set by Tapzy.Online (FirebaseBackend) when the TAPZY_FIREBASE define is on. Without it
+        /// the app uses the offline <see cref="LocalBackend"/>. Nothing else in the app changes.
+        /// </summary>
+        public static Func<GameCatalogue, IBackend> BackendFactory;
+
+        static IBackend CreateBackend() => BackendFactory != null ? BackendFactory(Catalogue) : new LocalBackend(Catalogue);
 
         public static void Apply(PlayerState state)
         {
             if (state == null) return;
             State = state;
             Changed?.Invoke();
+        }
+
+        /// <summary>Applies an action's new state, then hands the reply on.</summary>
+        public static void Finish(ActionReply reply, Action<ActionReply> done)
+        {
+            Apply(reply.state);
+            done?.Invoke(reply);
         }
 
         public static void Refresh(Action done = null)
@@ -114,23 +130,54 @@ namespace Tapzy.Core
         }
     }
 
-    /// <summary>Sign-in state and the player's id. Phone sign-in arrives with the Firebase backend.</summary>
+    /// <summary>Sign-in state and the player's id, and the Google and phone sign-in steps.</summary>
     public class Auth
     {
         public string PlayerId => Services.State?.playerId;
         public string DisplayName => Services.State?.displayName ?? "";
         public bool IsGuest => Services.State == null || Services.State.isGuest;
+        public bool CanSignIn => Services.Backend.Online;
+
+        public void SignInWithGoogle(Action<SignInReply> done) => Services.Backend.SignInWithGoogle(r => Finish(r, done));
+
+        /// <summary>May call back twice: "code sent", then the result if Android reads the SMS itself.</summary>
+        public void SendPhoneCode(string phoneNumber, Action<SignInReply> done) => Services.Backend.SendPhoneCode(phoneNumber, r => Finish(r, done));
+
+        public void VerifyPhoneCode(string code, Action<SignInReply> done) => Services.Backend.VerifyPhoneCode(code, r => Finish(r, done));
+
+        /// <summary>
+        /// Turns a 10-digit Indian mobile number (spaces, dashes, a leading 0 or +91 allowed) into
+        /// +91XXXXXXXXXX. Returns null if it is not a valid mobile number.
+        /// </summary>
+        public static string NormaliseIndianMobile(string input)
+        {
+            var digits = new System.Text.StringBuilder();
+            foreach (var ch in input ?? "")
+                if (ch >= '0' && ch <= '9') digits.Append(ch);
+            var d = digits.ToString();
+            if (d.Length == 12 && d.StartsWith("91")) d = d.Substring(2);
+            else if (d.Length == 11 && d.StartsWith("0")) d = d.Substring(1);
+            if (d.Length != 10 || d[0] < '6') return null;
+            return "+91" + d;
+        }
+
+        static void Finish(SignInReply reply, Action<SignInReply> done)
+        {
+            if (reply.state != null) Services.Apply(reply.state);
+            done?.Invoke(reply);
+        }
     }
 
-    /// <summary>Shows the coin balance. It never edits it: every change is the backend's.</summary>
+    /// <summary>Shows the three balances. It never edits them: every change is the backend's.</summary>
     public class Wallet
     {
-        public int Balance => Services.State?.balance ?? 0;
-        public int EarnedToday => Services.State?.earnedToday ?? 0;
-        public int RemainingToday => Services.State?.RemainingToday ?? 0;
-        public int DailyCap => Services.State?.dailyCap ?? Economy.DailyCap;
+        public int Coins => Services.State?.coins ?? 0;
+        public int Diamonds => Services.State?.diamonds ?? 0;
+        public int Embers => Services.State?.embers ?? 0;
+        public int DiamondsToday => Services.State?.diamondsToday ?? 0;
+        public int DiamondsDailyMax => Services.State?.diamondsDailyMax ?? Economy.DiamondsDailyMax;
 
-        /// <summary>Rewarded ad, then the backend pays the last round's coins once more inside the daily cap.</summary>
+        /// <summary>Rewarded ad, then the backend pays the last round's coins once more. Never diamonds.</summary>
         public void DoubleLastRound(Action<ActionReply> done)
         {
             Services.Ads.ShowRewarded(watched =>
@@ -140,38 +187,61 @@ namespace Tapzy.Core
                     done?.Invoke(new ActionReply { ok = false, message = "Ad not finished." });
                     return;
                 }
-                Services.Backend.DoubleRound(reply =>
-                {
-                    Services.Apply(reply.state);
-                    done?.Invoke(reply);
-                });
+                Services.Backend.DoubleRound(reply => Services.Finish(reply, done));
             });
         }
     }
 
-    /// <summary>Today's missions and their progress.</summary>
+    /// <summary>Daily and weekly missions.</summary>
     public class Missions
     {
         static readonly List<MissionState> None = new List<MissionState>();
 
         public List<MissionState> Today => Services.State?.missions ?? None;
+        public List<MissionState> Weekly => Services.State?.weekly ?? None;
 
-        /// <summary>Rewarded ad, then the backend doubles one completed mission inside the daily cap.</summary>
-        public void Boost(MissionState mission, Action<ActionReply> done)
+        public void Claim(string missionId, Action<ActionReply> done) =>
+            Services.Backend.ClaimMission(missionId, reply => Services.Finish(reply, done));
+
+        public void ClaimDailyBonus(Action<ActionReply> done) => Claim(LocalBackend.DailyBonusId, done);
+    }
+
+    /// <summary>The daily hooks: monthly calendar, Embers restores, milestone chests and the spin.</summary>
+    public class Daily
+    {
+        public CalendarState Calendar => Services.State?.calendar;
+        public SpinState Spin => Services.State?.spin;
+
+        public void CheckIn(Action<ActionReply> done) => Services.Backend.CheckIn(reply => Services.Finish(reply, done));
+        public void Restore(int day, Action<ActionReply> done) => Services.Backend.RestoreDay(day, reply => Services.Finish(reply, done));
+        public void OpenChest(int index, Action<ActionReply> done) => Services.Backend.OpenChest(index, reply => Services.Finish(reply, done));
+
+        /// <summary>
+        /// Spins: the server picks the wedge first. The new state is NOT applied here, so the wheel
+        /// can finish turning before balances change; the caller applies reply.state when it lands.
+        /// </summary>
+        public void SpinWheel(bool afterAd, Action<SpinReply> done)
         {
+            if (!afterAd)
+            {
+                Services.Backend.Spin(false, done);
+                return;
+            }
             Services.Ads.ShowRewarded(watched =>
             {
-                if (!watched)
-                {
-                    done?.Invoke(new ActionReply { ok = false, message = "Ad not finished." });
-                    return;
-                }
-                Services.Backend.BoostMission(mission.id, reply =>
-                {
-                    Services.Apply(reply.state);
-                    done?.Invoke(reply);
-                });
+                if (!watched) done?.Invoke(new SpinReply { message = "Ad not finished." });
+                else Services.Backend.Spin(true, done);
             });
         }
+    }
+
+    /// <summary>Cosmetic skins: buy with coins or with diamonds, then equip.</summary>
+    public class Shop
+    {
+        public void Buy(string skinId, bool withDiamonds, Action<ActionReply> done) =>
+            Services.Backend.BuySkin(skinId, withDiamonds, reply => Services.Finish(reply, done));
+
+        public void Equip(string skinId, Action<ActionReply> done) =>
+            Services.Backend.EquipSkin(skinId, reply => Services.Finish(reply, done));
     }
 }

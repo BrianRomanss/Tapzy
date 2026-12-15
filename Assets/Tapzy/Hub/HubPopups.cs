@@ -11,23 +11,27 @@ namespace Tapzy.Hub
     {
         public const string RulesText =
             "Tapzy is free to play.\n\n" +
-            "• Coins are earned only by logging in and playing. They can never be bought.\n" +
-            "• Coins are never bet, staked or spent to enter a game.\n" +
-            "• You earn for your own results. Nobody loses coins when someone else wins.\n" +
-            "• Coins can only be exchanged for gift cards. They cannot be transferred, sold or turned into cash.\n" +
-            "• You can earn up to 100 coins a day. After that, games stay open for score and rank.";
+            "• Only coins can be bought. Diamonds and Embers are never sold, in any pack or plan.\n" +
+            "• Bought coins buy skins and items only. They never become diamonds, restore a calendar day or pay for a match or a spin.\n" +
+            "• Nothing is ever staked: no game, match, room or spin has an entry fee.\n" +
+            "• Rewards come from Tapzy. If you lose, you keep everything you had and still earn coins.\n" +
+            "• Diamonds leave your wallet only as a gift card or a skin. They cannot be transferred, sold or cashed out.\n" +
+            "• The daily spin pays coins only.\n" +
+            "• Skins only change looks and sounds. A continue, undo or extra life makes that round pay coins only.\n" +
+            "• Each game pays diamonds for wins up to its own daily limit. Pass and Play on one phone pays coins only.";
 
         public const string PrivacyText =
             "Draft. The final policy is published before release.\n\n" +
-            "Tapzy stores your display name, your play history and, once you sign in, your phone number. " +
-            "It is used to run the game, prevent abuse and deliver rewards. " +
+            "Tapzy stores your display name, your play history and, once you sign in, your phone number " +
+            "or Google email address. It is kept on our servers (Google Firebase, in India) and is used to " +
+            "run the game, prevent abuse and deliver rewards. " +
             "You can erase your data at any time with Delete my data in Profile.";
 
         static RectTransform Open(HubController hub, float height, out RectTransform panel)
         {
             var root = Ui.Fill(hub.PopupLayer, "Popup");
             Ui.Dim(root);
-            var box = Ui.Box(root, Theme.Panel, Vector2.zero, new Vector2(960f, height));
+            var box = Kit.Card(root, Vector2.zero, new Vector2(960f, height));
             box.raycastTarget = true;
             panel = box.rectTransform;
             return root;
@@ -35,146 +39,152 @@ namespace Tapzy.Hub
 
         static void Close(RectTransform root) => UnityEngine.Object.Destroy(root.gameObject);
 
-        // ---------- daily login reward with the 7-day streak ----------
+        // ---------- prize: the spin's result ----------
 
-        public static void DailyReward(HubController hub)
+        public static void Prize(HubController hub, string title, string subtitle, Action closed)
         {
-            var state = Services.State;
-            var root = Open(hub, 980f, out var panel);
-            Ui.Label(panel, "Daily reward", 76, Theme.Text, new Vector2(0f, 390f), new Vector2(880f, 100f), bold: true);
-            Ui.Label(panel, "Come back every day. Miss a day and the streak restarts.", 34, Theme.TextDim, new Vector2(0f, 310f), new Vector2(880f, 50f));
-
-            for (var day = 1; day <= Economy.MaxStreakDay; day++)
-            {
-                // two rows: days 1-4, then 5-7
-                var firstRow = day <= 4;
-                var index = firstRow ? day - 1 : day - 5;
-                var count = firstRow ? 4 : 3;
-                var pos = new Vector2((index - (count - 1) * 0.5f) * 210f, firstRow ? 150f : -80f);
-                var isToday = day == state.streakDay;
-                var done = day < state.streakDay;
-                var cell = Ui.Box(panel, isToday ? Theme.Coin : done ? Theme.Good.Shade(0.55f) : Theme.PanelLight, pos, new Vector2(190f, 200f));
-                var ink = isToday ? Theme.Dark : Theme.Text;
-                Ui.Label(cell.transform, "Day " + day, 34, ink, new Vector2(0f, 60f), new Vector2(180f, 46f));
-                Ui.Label(cell.transform, "+" + Economy.LoginReward(day), 62, ink, new Vector2(0f, -15f), new Vector2(180f, 80f), bold: true);
-                if (done) Ui.Label(cell.transform, "claimed", 26, Theme.Text.Alpha(0.8f), new Vector2(0f, -70f), new Vector2(180f, 36f));
-            }
-
-            Ui.Btn(panel, "Claim +" + state.loginReward + " coins", Theme.Good, new Vector2(0f, -330f), new Vector2(760f, 150f), () =>
-            {
-                Services.Backend.ClaimDailyLogin(reply =>
-                {
-                    Close(root);
-                    Services.Apply(reply.state);
-                    if (!reply.granted) return;
-                    Sfx.Coin();
-                    hub.Toast(reply.coins > 0 ? "+" + reply.coins + " coins. Day " + reply.streakDay + " streak!" : "Daily limit reached.");
-                });
-            }, null, 52);
-        }
-
-        // ---------- game result: score, personal best, mission progress, coins earned ----------
-
-        public static void Result(HubController hub, RoundReply reply, GameDefinition game)
-        {
-            var root = Open(hub, 1500f, out var panel);
-            Ui.Label(panel, game != null ? game.title : "Result", 60, Theme.TextDim, new Vector2(0f, 660f), new Vector2(880f, 80f), bold: true);
-            var scoreLabel = Ui.Label(panel, reply.score.ToString("N0"), 170, Theme.Text, new Vector2(0f, 520f), new Vector2(900f, 210f), bold: true);
-            if (reply.score > 0) CountUp.Run(scoreLabel, 0, reply.score, 0.7f);
-
-            // a near miss is the best reason to play again, so say it out loud
-            var gap = reply.personalBest - reply.score;
-            if (!reply.accepted)
-                Ui.Label(panel, reply.rejectReason, 40, Theme.Bad, new Vector2(0f, 385f), new Vector2(860f, 60f));
-            else if (reply.newBest)
-            {
-                Ui.Label(panel, "New personal best!", 50, Theme.Coin, new Vector2(0f, 385f), new Vector2(860f, 66f), bold: true);
-                Sfx.Great();
-            }
-            else if (gap > 0 && reply.score * 5 >= reply.personalBest * 4)
-                Ui.Label(panel, "So close! Only " + gap.ToString("N0") + " from your best", 46, Theme.Coin, new Vector2(0f, 385f), new Vector2(860f, 62f), bold: true);
-            else
-                Ui.Label(panel, "Personal best " + reply.personalBest.ToString("N0"), 44, Theme.TextDim, new Vector2(0f, 385f), new Vector2(860f, 60f));
-
-            // coins earned, line by line, exactly as the backend reported them
-            var y = 290f;
-            var coins = Ui.Box(panel, Theme.PanelLight, new Vector2(0f, y - 110f), new Vector2(860f, 280f));
-            Text coinsHead = null;
-            if (reply.coinsEarned > 0)
-            {
-                Sfx.Coin();
-                coinsHead = Ui.Label(coins.transform, "+" + reply.coinsEarned + " coins", 70, Theme.Coin, new Vector2(0f, 85f), new Vector2(820f, 90f), bold: true);
-                CountUp.Run(coinsHead, 0, reply.coinsEarned, 0.6f, "+", " coins");
-                var ly = 20f;
-                for (var i = 0; i < reply.lines.Count && i < 4; i++)
-                {
-                    var line = reply.lines[i];
-                    if (line.coins <= 0) continue;
-                    Ui.Label(coins.transform, line.label, 32, Theme.Text, new Vector2(-60f, ly), new Vector2(660f, 42f), TextAnchor.MiddleLeft);
-                    Ui.Label(coins.transform, "+" + line.coins, 34, Theme.Coin, new Vector2(350f, ly), new Vector2(120f, 42f), TextAnchor.MiddleRight, bold: true);
-                    ly -= 44f;
-                }
-            }
-            else
-            {
-                var why = !reply.accepted ? "No coins for this round."
-                    : reply.capReached || Services.Wallet.RemainingToday == 0 ? "Daily limit reached.\nKeep playing for score and rank!"
-                    : "No coins this round.\nFinish missions to earn more.";
-                Ui.Label(coins.transform, why, 42, Theme.TextDim, Vector2.zero, new Vector2(800f, 200f));
-            }
-
-            // mission progress
-            y = -30f;
-            Ui.Label(panel, "Missions", 40, Theme.Text, new Vector2(0f, y), new Vector2(860f, 54f), TextAnchor.MiddleLeft, bold: true);
-            y -= 70f;
-            foreach (var m in Services.Missions.Today)
-            {
-                Ui.Label(panel, m.description, 34, m.completed ? Theme.Good : Theme.TextDim, new Vector2(-110f, y), new Vector2(640f, 46f), TextAnchor.MiddleLeft);
-                Ui.Label(panel, m.completed ? "Done" : m.progress.ToString("N0") + " / " + m.target.ToString("N0"), 34,
-                    m.completed ? Theme.Good : Theme.Text, new Vector2(320f, y), new Vector2(220f, 46f), TextAnchor.MiddleRight, bold: true);
-                y -= 60f;
-            }
-
-            // the rewarded-ad hook: offered at the moment the coins land, never forced
-            if (reply.doubleCoins > 0 && coinsHead != null)
-            {
-                var slot = new Vector2(0f, -318f);
-                var label = reply.doubleCoins == reply.coinsEarned
-                    ? "Double it!  Watch ad  +" + reply.doubleCoins
-                    : "Watch ad for +" + reply.doubleCoins + " more";
-                Button twice = null;
-                twice = Ui.Btn(panel, label, Theme.Good, slot, new Vector2(760f, 104f), () =>
-                {
-                    twice.interactable = false;
-                    Services.Wallet.DoubleLastRound(r =>
-                    {
-                        if (root == null) return; // popup was closed meanwhile
-                        if (!r.ok)
-                        {
-                            twice.interactable = true;
-                            hub.Toast(r.message);
-                            return;
-                        }
-                        UnityEngine.Object.Destroy(twice.gameObject);
-                        Ui.Label(panel, r.coins > 0 ? "Bonus claimed!  +" + r.coins + " coins" : r.message, 44, Theme.Good, slot, new Vector2(860f, 60f), bold: true);
-                        if (r.coins <= 0) return;
-                        Sfx.Coin();
-                        CountUp.Run(coinsHead, reply.coinsEarned, reply.coinsEarned + r.coins, 0.8f, "+", " coins");
-                    });
-                }, null, 44);
-                twice.gameObject.AddComponent<Pulse>();
-            }
-
-            Ui.Btn(panel, "Play again", Theme.Primary, new Vector2(0f, -470f), new Vector2(760f, 150f), () =>
-            {
-                if (game != null) hub.StartGame(game);
-                else Close(root);
-            }, null, 54);
-            Ui.Btn(panel, "Home", Theme.PanelLight, new Vector2(0f, -640f), new Vector2(760f, 130f), () =>
+            var root = Open(hub, 640f, out var panel);
+            Kit.Draw(panel, Icon.Coin, new Vector2(0f, 180f), 150f).gameObject.AddComponent<PopIn>();
+            Ui.Label(panel, subtitle, 44, Theme.TextDim, new Vector2(0f, 60f), new Vector2(880f, 64f), bold: true, outline: false);
+            Ui.Label(panel, title, 90, Theme.Coin, new Vector2(0f, -40f), new Vector2(880f, 120f), bold: true, outline: false);
+            Kit.Btn(panel, "Collect", Theme.Good, new Vector2(0f, -210f), new Vector2(600f, 130f), () =>
             {
                 Close(root);
-                hub.OfferDailyReward();
-            });
+                closed?.Invoke();
+            }, null, 48);
+        }
+
+        // ---------- sign in with Google or a phone number ----------
+
+        /// <summary>
+        /// Turns the guest into a Google or phone account. <paramref name="signedIn"/> runs after
+        /// success, for example to carry on with the redemption that asked for it.
+        /// </summary>
+        public static void SignIn(HubController hub, string reason, Action signedIn = null)
+        {
+            if (!Services.Auth.CanSignIn)
+            {
+                Message(hub, "Sign in", "Sign-in opens when Tapzy goes online. Your coins are safe until then.");
+                return;
+            }
+
+            var root = Open(hub, 1280f, out var panel);
+            Ui.Label(panel, "Sign in", 72, Theme.Text, new Vector2(0f, 530f), new Vector2(880f, 96f), bold: true);
+            Ui.Label(panel, reason, 36, Theme.TextDim, new Vector2(0f, 420f), new Vector2(860f, 110f));
+            var body = Ui.Node(panel, "Body", new Vector2(0f, -40f), new Vector2(960f, 800f));
+            var busy = false;
+            Text status = null;
+
+            void Say(string text, bool bad) => status.SetText(text, bad ? Theme.Bad : Theme.TextDim);
+
+            void Done(SignInReply reply)
+            {
+                busy = false;
+                if (root == null) return; // popup closed meanwhile
+                if (reply.needsCode)
+                {
+                    CodeStep(reply.message);
+                    return;
+                }
+                if (!reply.ok)
+                {
+                    Say(reply.message, true);
+                    return;
+                }
+                Close(root);
+                Sfx.Great();
+                if (reply.switchedAccount) Message(hub, "Welcome back!", "This login already had a Tapzy account, so we loaded it. Your coins and scores from that account are back.");
+                else hub.Toast(reply.message);
+                signedIn?.Invoke();
+            }
+
+            void PhoneStep()
+            {
+                Ui.Clear(body);
+                Ui.Btn(body, "Continue with Google", Theme.Primary, new Vector2(0f, 300f), new Vector2(800f, 140f), () =>
+                {
+                    if (busy) return;
+                    busy = true;
+                    Say("Opening Google…", false);
+                    Services.Auth.SignInWithGoogle(Done);
+                }, null, 48);
+
+                Ui.Label(body, "or use your mobile number", 34, Theme.TextDim, new Vector2(0f, 170f), new Vector2(860f, 50f));
+                Ui.Label(body, "+91", 48, Theme.Text, new Vector2(-340f, 70f), new Vector2(120f, 110f), bold: true);
+                var phone = Ui.Input(body, "", "10-digit number", new Vector2(70f, 70f), new Vector2(660f, 110f), null, characterLimit: 14);
+                phone.contentType = InputField.ContentType.IntegerNumber;
+                phone.keyboardType = TouchScreenKeyboardType.PhonePad;
+
+                Ui.Btn(body, "Send code", Theme.Good, new Vector2(0f, -70f), new Vector2(800f, 130f), () =>
+                {
+                    if (busy) return;
+                    var number = Auth.NormaliseIndianMobile(phone.text);
+                    if (number == null)
+                    {
+                        Say("Enter your 10-digit mobile number.", true);
+                        return;
+                    }
+                    busy = true;
+                    Say("Sending code…", false);
+                    Services.Auth.SendPhoneCode(number, Done);
+                }, null, 46);
+
+                status = Ui.Label(body, "", 34, Theme.TextDim, new Vector2(0f, -190f), new Vector2(860f, 90f));
+                Ui.Label(body, "We only use your number to sign you in and send rewards. SMS rates may apply.", 28, Theme.TextDim.Alpha(0.8f),
+                    new Vector2(0f, -280f), new Vector2(860f, 70f));
+            }
+
+            void CodeStep(string sentMessage)
+            {
+                Ui.Clear(body);
+                Ui.Label(body, sentMessage, 38, Theme.Text, new Vector2(0f, 300f), new Vector2(860f, 60f));
+                var code = Ui.Input(body, "", "6-digit code", new Vector2(0f, 170f), new Vector2(600f, 120f), null, characterLimit: 6);
+                code.contentType = InputField.ContentType.IntegerNumber;
+                code.keyboardType = TouchScreenKeyboardType.NumberPad;
+                code.textComponent.alignment = TextAnchor.MiddleCenter;
+                ((Text)code.placeholder).alignment = TextAnchor.MiddleCenter;
+
+                Ui.Btn(body, "Verify", Theme.Good, new Vector2(0f, 10f), new Vector2(800f, 130f), () =>
+                {
+                    if (busy) return;
+                    if (code.text.Length != 6)
+                    {
+                        Say("Enter the 6-digit code from the SMS.", true);
+                        return;
+                    }
+                    busy = true;
+                    Say("Checking…", false);
+                    Services.Auth.VerifyPhoneCode(code.text, Done);
+                }, null, 46);
+                Ui.Btn(body, "Change number", Theme.PanelLight, new Vector2(0f, -130f), new Vector2(600f, 100f), () =>
+                {
+                    busy = false;
+                    PhoneStep();
+                }, null, 36);
+                status = Ui.Label(body, "Waiting for the SMS. Some phones fill the code in by themselves.", 32, Theme.TextDim,
+                    new Vector2(0f, -250f), new Vector2(860f, 90f));
+            }
+
+            PhoneStep();
+            Ui.Btn(panel, "Not now", Theme.PanelLight, new Vector2(0f, -540f), new Vector2(560f, 110f), () => Close(root), null, 40);
+        }
+
+        static void SetText(this Text label, string text, Color color)
+        {
+            if (label == null) return;
+            label.text = text;
+            label.color = color;
+        }
+
+        /// <summary>Messages the server saved for the player (prizes, gift card updates), one popup each.</summary>
+        public static void Notices(HubController hub)
+        {
+            var notices = Services.State?.notices;
+            if (notices == null || notices.Count == 0) return;
+            // the server already forgot them; clear our copy so a scene reload doesn't repeat them
+            var list = new System.Collections.Generic.List<string>(notices);
+            notices.Clear();
+            foreach (var text in list) Message(hub, "News", text);
         }
 
         // ---------- generic ----------
@@ -182,9 +192,9 @@ namespace Tapzy.Hub
         public static void Message(HubController hub, string title, string body)
         {
             var root = Open(hub, 1300f, out var panel);
-            Ui.Label(panel, title, 70, Theme.Text, new Vector2(0f, 550f), new Vector2(880f, 90f), bold: true);
-            Ui.Label(panel, body, 38, Theme.TextDim, new Vector2(0f, 30f), new Vector2(840f, 900f), TextAnchor.UpperLeft);
-            Ui.Btn(panel, "OK", Theme.Primary, new Vector2(0f, -540f), new Vector2(560f, 130f), () => Close(root));
+            Ui.Label(panel, title, 70, Theme.Text, new Vector2(0f, 550f), new Vector2(880f, 90f), bold: true, outline: false);
+            Ui.Label(panel, body, 36, Theme.TextDim, new Vector2(0f, 20f), new Vector2(840f, 900f), TextAnchor.UpperLeft);
+            Kit.Btn(panel, "OK", Theme.Primary, new Vector2(0f, -540f), new Vector2(560f, 130f), () => Close(root));
         }
 
         public static void Confirm(HubController hub, string title, string body, string yes, Action onYes)
@@ -192,12 +202,12 @@ namespace Tapzy.Hub
             var root = Open(hub, 760f, out var panel);
             Ui.Label(panel, title, 64, Theme.Text, new Vector2(0f, 270f), new Vector2(880f, 84f), bold: true);
             Ui.Label(panel, body, 40, Theme.TextDim, new Vector2(0f, 110f), new Vector2(820f, 200f));
-            Ui.Btn(panel, yes, Theme.Bad, new Vector2(0f, -110f), new Vector2(640f, 130f), () =>
+            Kit.Btn(panel, yes, Theme.Bad, new Vector2(0f, -110f), new Vector2(640f, 130f), () =>
             {
                 Close(root);
                 onYes?.Invoke();
             });
-            Ui.Btn(panel, "Cancel", Theme.PanelLight, new Vector2(0f, -270f), new Vector2(640f, 120f), () => Close(root));
+            Kit.Btn(panel, "Cancel", Theme.PanelLight, new Vector2(0f, -270f), new Vector2(640f, 120f), () => Close(root));
         }
     }
 }
