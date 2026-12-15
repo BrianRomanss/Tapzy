@@ -1,8 +1,57 @@
 using System.Collections.Generic;
+using Tapzy.Contract;
 using UnityEngine;
 
 namespace Tapzy.GameKit
 {
+    /// <summary>
+    /// What a bot level means, the same for every board game. Each game reads only the knobs that
+    /// apply to it: move games (Ludo) use <see cref="RandomMoveChance"/>, shot games (Carrom, Pool)
+    /// use <see cref="AimNoiseDegrees"/>, <see cref="SlipChance"/> and <see cref="BanksShots"/>.
+    /// Fixed numbers, not a random roll, so a level plays the same every match.
+    /// </summary>
+    public readonly struct BotPreset
+    {
+        public readonly BotLevel Level;
+
+        /// <summary>0 = bottom of a game's skill range, 1 = top. The game maps it onto its own range.</summary>
+        public readonly float Skill;
+
+        /// <summary>Move games: chance to play any legal move instead of the best one. Easy picks at random (GDD, Ludo).</summary>
+        public readonly float RandomMoveChance;
+
+        /// <summary>Shot games: chance of a careless shot played at a fraction of the bot's skill.</summary>
+        public readonly float SlipChance;
+
+        /// <summary>Shot games: random spread added to the chosen aim angle, either side. Easy is large, Hard almost none.</summary>
+        public readonly float AimNoiseDegrees;
+
+        /// <summary>Shot games: the bot may also try shots off a cushion or wall. Hard only.</summary>
+        public readonly bool BanksShots;
+
+        /// <summary>Seconds the bot "thinks" before acting.</summary>
+        public readonly float ThinkMin, ThinkMax;
+
+        BotPreset(BotLevel level, float skill, float randomMove, float slip, float aimNoise, bool banks, float thinkMin, float thinkMax)
+        {
+            Level = level;
+            Skill = skill;
+            RandomMoveChance = randomMove;
+            SlipChance = slip;
+            AimNoiseDegrees = aimNoise;
+            BanksShots = banks;
+            ThinkMin = thinkMin;
+            ThinkMax = thinkMax;
+        }
+
+        public static readonly BotPreset Easy = new BotPreset(BotLevel.Easy, 0f, 1f, 0.4f, 10f, false, 0.8f, 1.3f);
+        public static readonly BotPreset Medium = new BotPreset(BotLevel.Medium, 0.5f, 0.25f, 0.2f, 4f, false, 0.6f, 1.0f);
+        public static readonly BotPreset Hard = new BotPreset(BotLevel.Hard, 1f, 0.05f, 0.05f, 1f, true, 0.45f, 0.8f);
+
+        public static BotPreset For(BotLevel level) =>
+            level == BotLevel.Easy ? Easy : level == BotLevel.Hard ? Hard : Medium;
+    }
+
     /// <summary>
     /// A computer opponent for games that need more than one player. The bot runs on the device,
     /// so versus games work offline. Each game supplies its own move logic and asks the bot only
@@ -11,24 +60,34 @@ namespace Tapzy.GameKit
     public sealed class Bot
     {
         public string Name { get; }
+        public BotPreset Preset { get; }
 
-        /// <summary>0 = plays almost at random, 1 = always plays the best move it can find.</summary>
+        /// <summary>The preset's skill mapped onto the game's own range (see <see cref="Bots.ForLevel"/>).</summary>
         public float Skill { get; }
 
-        public Bot(string name, float skill)
+        public Bot(string name, BotPreset preset, float minSkill = 0f, float maxSkill = 1f)
         {
             Name = name;
-            Skill = Mathf.Clamp01(skill);
+            Preset = preset;
+            Skill = Mathf.Clamp01(Mathf.Lerp(minSkill, maxSkill, preset.Skill));
         }
+
+        public BotLevel Level => Preset.Level;
 
         /// <summary>Shown wherever the bot is named, so a bot is never passed off as a real player.</summary>
         public string Label => Name + " (CPU)";
 
-        /// <summary>True when the bot should play a careless move this time. Uses the round's seeded generator.</summary>
-        public bool Blunders(System.Random rng) => rng.NextDouble() < (1f - Skill) * 0.5f;
+        /// <summary>Move games: true when the bot should play a random legal move this time. Uses the round's seeded generator.</summary>
+        public bool PicksRandom(System.Random rng) => rng.NextDouble() < Preset.RandomMoveChance;
+
+        /// <summary>Shot games: true when the bot should play a careless shot this time. Uses the round's seeded generator.</summary>
+        public bool Blunders(System.Random rng) => rng.NextDouble() < Preset.SlipChance;
+
+        /// <summary>Shot games: an aim error in degrees, within the preset's spread. Uses the round's seeded generator.</summary>
+        public float AimError(System.Random rng) => ((float)rng.NextDouble() * 2f - 1f) * Preset.AimNoiseDegrees;
 
         /// <summary>Seconds to wait before acting. Cosmetic, so it leaves the seeded generator untouched.</summary>
-        public float ThinkTime() => Random.Range(0.45f, 0.95f);
+        public float ThinkTime() => Random.Range(Preset.ThinkMin, Preset.ThinkMax);
     }
 
     public static class Bots
@@ -39,29 +98,19 @@ namespace Tapzy.GameKit
         };
 
         /// <summary>
-        /// Opponents for a bot level chosen on the mode screen. The level sets where in
-        /// <paramref name="minSkill"/>..<paramref name="maxSkill"/> the bots play: Easy at the bottom,
-        /// Hard at the top, Medium in the middle, each with a little spread so bots differ.
+        /// Opponents for the bot level chosen on the mode screen, all with that level's preset and
+        /// different names. <paramref name="minSkill"/>..<paramref name="maxSkill"/> is the game's own
+        /// skill range: Easy plays at the bottom, Hard at the top, Medium in the middle.
         /// </summary>
-        public static Bot[] ForLevel(System.Random rng, int count, Tapzy.Contract.BotLevel level, float minSkill = 0.2f, float maxSkill = 0.9f)
+        public static Bot[] ForLevel(System.Random rng, int count, BotLevel level, float minSkill = 0.2f, float maxSkill = 0.9f)
         {
-            var centre = level == Tapzy.Contract.BotLevel.Easy ? 0.1f : level == Tapzy.Contract.BotLevel.Hard ? 0.9f : 0.5f;
-            var span = maxSkill - minSkill;
-            var lo = minSkill + span * Mathf.Clamp01(centre - 0.1f);
-            var hi = minSkill + span * Mathf.Clamp01(centre + 0.1f);
-            return Pick(rng, count, lo, hi);
-        }
-
-        /// <summary>Picks <paramref name="count"/> opponents with different names and a spread of skill.</summary>
-        public static Bot[] Pick(System.Random rng, int count, float minSkill = 0.35f, float maxSkill = 0.9f)
-        {
+            var preset = BotPreset.For(level);
             var pool = new List<string>(Names);
             var bots = new Bot[count];
             for (var i = 0; i < count; i++)
             {
                 var n = rng.Next(pool.Count);
-                var skill = minSkill + (float)rng.NextDouble() * (maxSkill - minSkill);
-                bots[i] = new Bot(pool[n], skill);
+                bots[i] = new Bot(pool[n], preset, minSkill, maxSkill);
                 pool.RemoveAt(n);
                 if (pool.Count == 0) pool.AddRange(Names);
             }

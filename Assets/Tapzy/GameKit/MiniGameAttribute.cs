@@ -40,6 +40,12 @@ namespace Tapzy.GameKit
         /// <summary>Board games: most bot opponents the game can seat (Ludo 3, the 1v1 games 1).</summary>
         public int MaxBots = 1;
 
+        /// <summary>Board games: fewest players at the table. With MaxBots + 1 above 2, the mode screen offers a player count.</summary>
+        public int MinPlayers = 2;
+
+        /// <summary>Board games: rule sets offered on the mode screen, comma-separated, default first ("Quick,Classic"). Empty = none.</summary>
+        public string Variants = "";
+
         /// <summary>Tile colour on the home grid, RRGGBB.</summary>
         public string Colour = "7C5CFF";
 

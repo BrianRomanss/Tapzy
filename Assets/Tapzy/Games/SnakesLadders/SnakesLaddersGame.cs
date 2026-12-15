@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using Tapzy.Contract;
 using Tapzy.GameKit;
+using Tapzy.GameKit.Match;
 using Tapzy.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,204 +9,37 @@ using UnityEngine.UI;
 namespace Tapzy.Games.SnakesLadders
 {
     /// <summary>
-    /// A quick race up a 7x7 board against two computer opponents. Every turn two dice are
-    /// rolled and you pick which one to move by, so there is a choice to make: land on a ladder,
-    /// dodge a snake. Ladders carry you up, snakes send you down. The first to reach square 49
-    /// wins; an exact roll is not needed.
+    /// Classic Snakes &amp; Ladders: a 100-square board, 2 to 4 players (bots or pass-and-play), one die,
+    /// and an exact roll to land on 100. Ladders carry you up, snakes swallow you and slide you down.
+    /// There are no decisions, so a bot only adds personality: a short think and the odd emote.
     ///
-    /// Score: 5 per square gained (ladders included), 300 for winning plus 5 per square of lead.
+    /// Feel (GDD): the snake swallow gets the most animation time; the camera follows the active
+    /// token and zooms out between turns; "Phew!" one square before a snake head, "So close!" one
+    /// square before a ladder. Three board themes rotate weekly.
+    ///
+    /// Score (the phone's first player): 5 per square gained (ladders included), 300 for winning plus 5 per square of lead.
     /// </summary>
-    [MiniGame("snakes_ladders", "Snakes & Ladders", Kind = "Board", Colour = "3DDC84", Order = 8, DiamondLimit = 3, WinMedium = 1, WinHard = 1, WinOnline = 2, BotLevels = false, MaxBots = 3,
-        MaxScorePerSecond = 20f, ScoreBase = 600f, MinDuration = 8f, MissionScore = 200)]
+    [MiniGame("snakes_ladders", "Snakes & Ladders", Kind = "Board", Colour = "3DDC84", Order = 8, DiamondLimit = 3, WinMedium = 1, WinHard = 1, WinOnline = 2,
+        BotLevels = false, MaxBots = 3, PassAndPlay = true,
+        MaxScorePerSecond = 20f, ScoreBase = 600f, MinDuration = 30f, MissionScore = 200)]
     public class SnakesLaddersGame : MiniGameBase
     {
-        const int Side = 7, Last = Side * Side;
-        const int Players = 3;
-        const int MaxTurns = 150;
-        const float Cell = 140f;
-        const float HumanSeconds = 8f;
-        const int IdleLimit = 3;            // turns the player may sleep through before the round is forfeited
-        const float BarWidth = 600f;
-        const float DieSize = 190f, DiceY = -580f, DiceX = 150f;
-        const float HopSeconds = 0.1f, SlideSeconds = 0.55f;
+        const int Side = 10, Last = Side * Side;
+        const int MaxTurns = 400;
+        const float Cell = 100f;
+        const float Half = Side * Cell * 0.5f + 12f;
+        const float TurnSeconds = 8f;
+        const int IdleLimit = 3;
+        const float Zoom = 1.45f;
+        const float RingSize = 320f, DieSize = 170f;
+        const float HopSeconds = 0.13f, RungSeconds = 0.09f, SwallowSeconds = 1.9f;
 
-        static readonly Vector2 BoardCentre = new Vector2(0f, 180f);
+        static readonly Vector2 BoardCentre = new Vector2(0f, 205f);
+        static readonly Vector2 DiePos = new Vector2(0f, -640f);
+        static readonly string[] Emotes = { "Nice!", "Haha!", "Wow!", "Grr!", "GG", "Hurry!" };
 
-        enum Phase { Choose, BotThink, Moving, Slide, Pause, Over }
-
-        class Die
-        {
-            public int value;
-            public Image frame, face;
-            public Image[] pips;
-            public Image marker;
-            public Color colour;
-        }
-
-        readonly int[] jump = new int[Last + 1];      // where a square's snake or ladder leads, 0 for none
-        readonly int[] square = new int[Players];     // 1..49
-        readonly Vector2[] shown = new Vector2[Players];
-        readonly Image[] tokens = new Image[Players];
-        readonly Text[] tallies = new Text[Players];
-        readonly Color[] colours = new Color[Players];
-        readonly Die[] dice = new Die[2];
-        Bot[] bots;
-
-        Phase phase;
-        int turn, turnsTaken, idleStreak;
-        int stepsLeft, slideFrom, botPick;
-        float timer;
-        bool won;
-
-        Text status;
-        Image timeBar;
-
-        protected override string Hint => "Pick a die. Climb!";
-
-        // ---------- setup ----------
-
-        protected override void OnStart()
-        {
-            bots = Bots.ForLevel(Rng, Players - 1, Mode.level);
-            colours[0] = Theme.Palette[1];
-            colours[1] = Theme.Palette[0];
-            colours[2] = Theme.Palette[3];
-
-            PlaceSnakesAndLadders();
-            BuildBoard();
-
-            for (var i = 0; i < 2; i++) dice[i] = BuildDie(i);
-            for (var p = Players - 1; p >= 0; p--)
-            {
-                square[p] = 1;
-                tokens[p] = Disc(Vector2.zero, 74f, Theme.Dark);
-                Ui.Disc(tokens[p].transform, colours[p], Vector2.zero, 62f);
-                if (p == 0) Ui.Label(tokens[p].transform, "YOU", 22, Theme.Dark, Vector2.zero, new Vector2(80f, 30f));
-                shown[p] = TokenSpot(p, 1);
-            }
-
-            for (var p = 0; p < Players; p++)
-                tallies[p] = Ui.Label(Field, "", 32, colours[p], new Vector2((p - 1) * 345f, -365f), new Vector2(340f, 50f));
-            status = Label("", new Vector2(0f, -430f), 48, Theme.Text, 1040f);
-            Box(new Vector2(0f, -715f), new Vector2(BarWidth, 14f), Theme.PanelLight);
-            timeBar = Box(new Vector2(0f, -715f), new Vector2(BarWidth, 14f), Theme.Coin);
-            Ui.Label(Field, "Tap a die to move that many squares", 30, Theme.TextDim, new Vector2(0f, -775f), new Vector2(1000f, 44f));
-
-            ShowTallies();
-            BeginTurn(0);
-            Draw();
-        }
-
-        int RowOf(int n) => (n - 1) / Side;
-
-        Vector2 SquarePos(int n)
-        {
-            var row = RowOf(n);
-            var i = (n - 1) % Side;
-            var col = row % 2 == 0 ? i : Side - 1 - i; // the path snakes back and forth up the board
-            return BoardCentre + new Vector2((col - 3) * Cell, (row - 3) * Cell);
-        }
-
-        Vector2 TokenSpot(int player, int n) => SquarePos(n) + new Vector2((player - 1) * 30f, player == 0 ? -12f : 12f);
-
-        /// <summary>Four ladders and four snakes, none sharing a square, each spanning at least one row.</summary>
-        void PlaceSnakesAndLadders()
-        {
-            var taken = new HashSet<int> { 1, Last };
-            int ladders = 0, snakes = 0;
-            for (var tries = 0; tries < 2000 && (ladders < 4 || snakes < 4); tries++)
-            {
-                var up = ladders < 4 && (snakes >= 4 || tries % 2 == 0);
-                var low = Rand(2, Last - 6);
-                var high = low + Rand(5, 19);
-                if (high >= Last || RowOf(high) == RowOf(low) || taken.Contains(low) || taken.Contains(high)) continue;
-                if (!up && high > Last - 3 && snakes > 0) continue; // at most one snake waiting right at the finish
-                taken.Add(low);
-                taken.Add(high);
-                if (up) { jump[low] = high; ladders++; }
-                else { jump[high] = low; snakes++; }
-            }
-        }
-
-        void BuildBoard()
-        {
-            Box(BoardCentre, new Vector2(Side * Cell + 24f, Side * Cell + 24f), Theme.Dark);
-            for (var n = 1; n <= Last; n++)
-            {
-                var pos = SquarePos(n);
-                var colour = n == Last ? Theme.Coin : (RowOf(n) + (n - 1) % Side) % 2 == 0 ? Theme.Panel : Theme.PanelLight;
-                Box(pos, new Vector2(Cell - 6f, Cell - 6f), colour);
-                Ui.Label(Field, n == Last ? "WIN" : n.ToString(), n == Last ? 40 : 28, n == Last ? Theme.Dark : Theme.TextDim,
-                    pos + (n == Last ? Vector2.zero : new Vector2(-38f, 44f)), new Vector2(120f, 44f));
-            }
-
-            for (var n = 1; n <= Last; n++)
-                if (jump[n] > n)
-                    DrawLadder(SquarePos(n), SquarePos(jump[n]));
-            var snakeColours = new[] { Theme.Hex("FF5A5A"), Theme.Hex("B56BFF"), Theme.Hex("FF8A3D"), Theme.Hex("3DD68C") };
-            var s = 0;
-            for (var n = 1; n <= Last; n++)
-                if (jump[n] != 0 && jump[n] < n)
-                    DrawSnake(SquarePos(n), SquarePos(jump[n]), snakeColours[s++ % snakeColours.Length]);
-        }
-
-        void DrawLadder(Vector2 a, Vector2 b)
-        {
-            var along = b - a;
-            var length = along.magnitude;
-            var dir = along / length;
-            var side = new Vector2(-dir.y, dir.x);
-            var angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
-            var wood = Theme.Hex("E8B04A");
-            for (var d = 30f; d < length - 20f; d += 38f)
-                Box(a + dir * d, new Vector2(10f, 52f), wood.Shade(0.8f), false).SetRot(angle);
-            foreach (var offset in new[] { -24f, 24f })
-                Box(a + along * 0.5f + side * offset, new Vector2(length, 12f), wood, false).SetRot(angle);
-        }
-
-        void DrawSnake(Vector2 head, Vector2 tail, Color colour)
-        {
-            var along = tail - head;
-            var length = along.magnitude;
-            var dir = along / length;
-            var side = new Vector2(-dir.y, dir.x);
-            var count = Mathf.CeilToInt(length / 13f);
-            for (var i = count; i >= 1; i--)
-            {
-                var t = i / (float)count;
-                var sway = Mathf.Sin(t * Mathf.PI * 3f) * 24f * Mathf.Sin(t * Mathf.PI);
-                Disc(head + along * t + side * sway, Mathf.Lerp(44f, 18f, t), i % 4 < 2 ? colour : colour.Shade(0.8f));
-            }
-            Disc(head, 60f, colour);
-            foreach (var offset in new[] { -14f, 14f })
-            {
-                Disc(head - dir * 6f + side * offset, 18f, Color.white);
-                Disc(head - dir * 3f + side * offset, 9f, Theme.Dark);
-            }
-        }
-
-        Die BuildDie(int i)
-        {
-            var die = new Die { colour = i == 0 ? Theme.Coin : Theme.Hex("3DE0FF") };
-            var pos = new Vector2(i == 0 ? -DiceX : DiceX, DiceY);
-            die.frame = Box(pos, new Vector2(DieSize + 20f, DieSize + 20f), die.colour);
-            die.face = Box(pos, new Vector2(DieSize, DieSize), Color.white);
-            // pips: four corners, two middle sides, centre
-            var spots = new[]
-            {
-                new Vector2(-50f, 50f), new Vector2(50f, 50f), new Vector2(-50f, 0f), new Vector2(50f, 0f),
-                new Vector2(-50f, -50f), new Vector2(50f, -50f), Vector2.zero
-            };
-            die.pips = new Image[spots.Length];
-            for (var k = 0; k < spots.Length; k++) die.pips[k] = Ui.Disc(die.face.transform, Theme.Dark, spots[k], 34f);
-            // a ring on the board showing where this die would take you
-            die.marker = Disc(Vector2.zero, 112f, die.colour.Alpha(0.85f));
-            Ui.Disc(die.marker.transform, Theme.Dark.Alpha(0.55f), Vector2.zero, 84f);
-            die.marker.Show(false);
-            return die;
-        }
-
-        static readonly bool[][] PipPatterns =
+        // pips: top-left, top-right, mid-left, mid-right, bottom-left, bottom-right, centre
+        static readonly bool[][] Faces =
         {
             new[] { false, false, false, false, false, false, true },
             new[] { true, false, false, false, false, true, false },
@@ -214,226 +49,693 @@ namespace Tapzy.Games.SnakesLadders
             new[] { true, true, true, true, true, true, false }
         };
 
-        void ShowDie(Die die, int value, float fade)
+        /// <summary>A weekly board look. Cosmetic only (ground rule 7).</summary>
+        struct BoardTheme
         {
-            die.value = value;
-            for (var k = 0; k < die.pips.Length; k++) die.pips[k].Show(PipPatterns[value - 1][k]);
-            die.face.color = Color.white.Alpha(fade);
-            die.frame.color = die.colour.Alpha(fade);
+            public string name;
+            public Color cellA, cellB, frame, number, ladder;
+            public Color[] snakes;
+        }
+
+        static readonly BoardTheme[] Themes =
+        {
+            new BoardTheme
+            {
+                name = "Jungle", cellA = Theme.Hex("2E7D4F"), cellB = Theme.Hex("3FA266"), frame = Theme.Hex("1E4D33"),
+                number = Theme.Hex("CFF5DC"), ladder = Theme.Hex("E8B04A"),
+                snakes = new[] { Theme.Hex("FF5A5A"), Theme.Hex("FFB347"), Theme.Hex("B56BFF"), Theme.Hex("4FC3F7") }
+            },
+            new BoardTheme
+            {
+                name = "Candy", cellA = Theme.Hex("F48FB1"), cellB = Theme.Hex("F8BBD0"), frame = Theme.Hex("AD1457"),
+                number = Theme.Hex("6A1B4D"), ladder = Theme.Hex("8D6E63"),
+                snakes = new[] { Theme.Hex("7E57C2"), Theme.Hex("26A69A"), Theme.Hex("FF7043"), Theme.Hex("42A5F5") }
+            },
+            new BoardTheme
+            {
+                name = "Space", cellA = Theme.Hex("283593"), cellB = Theme.Hex("3949AB"), frame = Theme.Hex("12123A"),
+                number = Theme.Hex("B9B0E8"), ladder = Theme.Hex("B0BEC5"),
+                snakes = new[] { Theme.Hex("FF4D6D"), Theme.Hex("3DDC84"), Theme.Hex("FFC233"), Theme.Hex("3FE0F5") }
+            }
+        };
+
+        enum Phase { Roll, Rolling, Hopping, Climb, Swallow, Pause, Over }
+
+        class Snake
+        {
+            public int head, tail;
+            public Vector2[] path;      // board positions from the head (0) to the tail end
+            public Image[] segments;    // one per path point
+            public Image headImage, mouth;
+        }
+
+        class Ladder
+        {
+            public int foot, top;
+            public int rungs;
+        }
+
+        int players;
+        string[] names;
+        Color[] colours;
+        int[] square;
+        Vector2[] shown;
+        Image[] tokens;
+        Text[] tallies;
+        readonly int[] jump = new int[Last + 1];   // where a square's snake or ladder leads, 0 for none
+        readonly List<Snake> snakes = new List<Snake>();
+        readonly List<Ladder> ladders = new List<Ladder>();
+        readonly Image[] pips = new Image[7];
+        BoardTheme look;
+
+        TurnManager<int> match;
+        Phase phase = Phase.Pause;
+        int turn, turnsTaken, roll = 1, stepsLeft;
+        float timer, flicker, squash, phaseT;
+        Snake swallowing;
+        Ladder climbing;
+        int climbRung;
+        bool won;
+        System.Action afterPause;
+
+        RectTransform board;
+        float zoom = 1f;
+        Vector2 focus;
+        Image dieBack, dieBox, ring, ringBack, bulge;
+        Text status, rollHint, emote;
+        float emoteLeft;
+
+        protected override string Hint => "Roll. Exact roll to land on 100.";
+
+        bool LocalTurn => match != null && match.CurrentPlayer is LocalPlayer<int> lp && lp.MyTurn;
+
+        // ---------- setup ----------
+
+        protected override void OnStart()
+        {
+            players = Mode.Seats(2, 4);
+            var seats = Seats.For<int>(Mode, players, Rng, _ => 0); // a bot's only move is to roll
+            names = new string[players];
+            colours = new Color[players];
+            square = new int[players];
+            shown = new Vector2[players];
+            tokens = new Image[players];
+            tallies = new Text[players];
+            var palette = new[] { Theme.Palette[1], Theme.Palette[0], Theme.Palette[3], Theme.Palette[4] };
+            for (var p = 0; p < players; p++)
+            {
+                names[p] = p == 0 && Mode.play != GameMode.PassAndPlay ? "YOU" : seats[p].Name;
+                colours[p] = palette[p];
+            }
+
+            match = new TurnManager<int>(seats, (seat, _) => StartRoll(), TurnSeconds);
+            match.TurnStarted += OnTurnStarted;
+            match.TimedOut += OnTimedOut;
+            match.Timer.WarningTick += s => { if (LocalTurn) Sfx.Blip(990f, 0.05f, 0.2f); };
+
+            // the theme changes every Monday, the same for everyone
+            var week = (int)((System.DateTime.Now.Date - new System.DateTime(2026, 1, 5)).TotalDays / 7.0);
+            look = Themes[((week % Themes.Length) + Themes.Length) % Themes.Length];
+
+            PlaceSnakesAndLadders();
+            BuildBoard();
+            BuildDie();
+
+            for (var p = players - 1; p >= 0; p--)
+            {
+                square[p] = 1;
+                tokens[p] = Ui.Disc(board, Theme.Dark, Vector2.zero, 62f);
+                Ui.Disc(tokens[p].transform, colours[p], Vector2.zero, 50f);
+                if (p == 0 && Mode.play != GameMode.PassAndPlay)
+                    Ui.Label(tokens[p].transform, "YOU", 18, Theme.Dark, Vector2.zero, new Vector2(70f, 26f));
+                shown[p] = TokenSpot(p, 1);
+            }
+            bulge = Ui.Disc(board, Color.white, Vector2.zero, 44f);
+            bulge.Show(false);
+
+            var w = 1040f / players;
+            for (var p = 0; p < players; p++)
+                tallies[p] = Ui.Label(Field, "", players > 3 ? 28 : 32, colours[p], new Vector2(-520f + w * (p + 0.5f), -335f), new Vector2(w, 46f));
+            emote = Ui.Label(Field, "", 44, Theme.Text, Vector2.zero, new Vector2(300f, 70f), bold: true);
+            emote.Show(false);
+
+            ShowTallies();
+            StartTurn(0);
+            Draw(0f);
+        }
+
+        int RowOf(int n) => (n - 1) / Side;
+
+        /// <summary>Board position of square n, origin at the board centre. The path snakes back and forth up the board.</summary>
+        Vector2 SquarePos(int n)
+        {
+            var row = RowOf(n);
+            var i = (n - 1) % Side;
+            var col = row % 2 == 0 ? i : Side - 1 - i;
+            return new Vector2((col - 4.5f) * Cell, (row - 4.5f) * Cell);
+        }
+
+        Vector2 TokenSpot(int seat, int n)
+        {
+            // fan out when tokens share a square
+            int sharing = 0, order = 0;
+            for (var p = 0; p < players; p++)
+            {
+                if (square[p] != n) continue;
+                if (p == seat) order = sharing;
+                sharing++;
+            }
+            if (sharing <= 1) return SquarePos(n);
+            var angle = 2f * Mathf.PI * order / sharing + 0.8f;
+            return SquarePos(n) + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 20f;
+        }
+
+        /// <summary>Board position to Field position, through the camera zoom.</summary>
+        Vector2 ToField(Vector2 boardPos) => BoardCentre + board.anchoredPosition + boardPos * zoom;
+
+        /// <summary>Six ladders and six snakes, none sharing a square, each spanning at least one row.</summary>
+        void PlaceSnakesAndLadders()
+        {
+            var taken = new HashSet<int> { 1, Last };
+            int l = 0, s = 0;
+            for (var tries = 0; tries < 5000 && (l < 6 || s < 6); tries++)
+            {
+                var up = l < 6 && (s >= 6 || tries % 2 == 0);
+                var low = Rand(2, Last - 8);
+                var high = low + Rand(8, 40);
+                if (high >= Last || RowOf(high) == RowOf(low) || taken.Contains(low) || taken.Contains(high)) continue;
+                if (!up && high > Last - 6 && snakes.Exists(x => x.head > Last - 6)) continue; // at most one snake waiting near the finish
+                taken.Add(low);
+                taken.Add(high);
+                if (up)
+                {
+                    jump[low] = high;
+                    ladders.Add(new Ladder { foot = low, top = high });
+                    l++;
+                }
+                else
+                {
+                    jump[high] = low;
+                    snakes.Add(new Snake { head = high, tail = low });
+                    s++;
+                }
+            }
+        }
+
+        void BuildBoard()
+        {
+            var view = Ui.Node(Field, "BoardView", BoardCentre, new Vector2(Half * 2f, Half * 2f));
+            view.gameObject.AddComponent<RectMask2D>();
+            Ui.Box(view, look.frame, Vector2.zero, new Vector2(Half * 2f, Half * 2f));
+            board = Ui.Node(view, "Board", Vector2.zero, new Vector2(Half * 2f, Half * 2f));
+
+            for (var n = 1; n <= Last; n++)
+            {
+                var pos = SquarePos(n);
+                var colour = n == Last ? Theme.Coin : (RowOf(n) + (n - 1) % Side) % 2 == 0 ? look.cellA : look.cellB;
+                Ui.Box(board, colour, pos, new Vector2(Cell - 4f, Cell - 4f), null, false);
+                Ui.Label(board, n == Last ? "100" : n.ToString(), n == Last ? 36 : 22, n == Last ? Theme.Dark : look.number,
+                    pos + (n == Last ? Vector2.zero : new Vector2(-26f, 32f)), new Vector2(80f, 34f), bold: n == Last);
+            }
+
+            foreach (var ladder in ladders) DrawLadder(ladder);
+            for (var i = 0; i < snakes.Count; i++) DrawSnake(snakes[i], look.snakes[i % look.snakes.Length]);
+
+            Ui.Label(Field, look.name + " board", 26, Theme.TextDim, BoardCentre + new Vector2(380f, Half + 22f), new Vector2(300f, 36f));
+        }
+
+        void DrawLadder(Ladder ladder)
+        {
+            var a = SquarePos(ladder.foot);
+            var b = SquarePos(ladder.top);
+            var along = b - a;
+            var length = along.magnitude;
+            var dir = along / length;
+            var side = new Vector2(-dir.y, dir.x);
+            var angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            for (var d = 22f; d < length - 14f; d += 30f)
+            {
+                Ui.Box(board, look.ladder.Shade(0.8f), a + dir * d, new Vector2(8f, 40f), null, false).SetRot(angle);
+                ladder.rungs++;
+            }
+            foreach (var offset in new[] { -18f, 18f })
+                Ui.Box(board, look.ladder, a + along * 0.5f + side * offset, new Vector2(length, 9f), null, false).SetRot(angle);
+        }
+
+        void DrawSnake(Snake s, Color colour)
+        {
+            var head = SquarePos(s.head);
+            var along = SquarePos(s.tail) - head;
+            var length = along.magnitude;
+            var dir = along / length;
+            var side = new Vector2(-dir.y, dir.x);
+            var count = Mathf.CeilToInt(length / 11f);
+            s.path = new Vector2[count + 1];
+            s.segments = new Image[count + 1];
+            for (var i = 0; i <= count; i++)
+            {
+                var t = i / (float)count;
+                var sway = Mathf.Sin(t * Mathf.PI * 3f) * 22f * Mathf.Sin(t * Mathf.PI);
+                s.path[i] = head + along * t + side * sway;
+            }
+            for (var i = count; i >= 1; i--) // tail first, so the head sits on top
+            {
+                var t = i / (float)count;
+                s.segments[i] = Ui.Disc(board, i % 4 < 2 ? colour : colour.Shade(0.8f), s.path[i], Mathf.Lerp(36f, 14f, t));
+            }
+            s.headImage = Ui.Disc(board, colour, head, 50f);
+            s.segments[0] = s.headImage;
+            s.mouth = Ui.Disc(s.headImage.transform, Theme.Hex("5A0F1E"), -dir * 14f, 30f);
+            s.mouth.SetScale(0f);
+            foreach (var offset in new[] { -12f, 12f })
+            {
+                Ui.Disc(s.headImage.transform, Color.white, -dir * 6f + side * offset, 15f);
+                Ui.Disc(s.headImage.transform, Theme.Dark, -dir * 4f + side * offset, 7f);
+            }
+        }
+
+        void BuildDie()
+        {
+            status = Label("", new Vector2(0f, -400f), 48, Theme.Text, 1040f);
+            ringBack = Disc(DiePos, RingSize, Theme.PanelLight);
+            ring = Disc(DiePos, RingSize, Theme.Coin);
+            ring.type = Image.Type.Filled;
+            ring.fillMethod = Image.FillMethod.Radial360;
+            ring.fillOrigin = (int)Image.Origin360.Top;
+            ring.fillClockwise = false;
+            Disc(DiePos, RingSize - 76f, Theme.GameBg);
+
+            dieBack = Box(DiePos, new Vector2(DieSize + 22f, DieSize + 22f), colours[0]);
+            dieBox = Box(DiePos, new Vector2(DieSize, DieSize), Color.white);
+            const float o = 44f;
+            var spots = new[]
+            {
+                new Vector2(-o, o), new Vector2(o, o), new Vector2(-o, 0f), new Vector2(o, 0f),
+                new Vector2(-o, -o), new Vector2(o, -o), Vector2.zero
+            };
+            for (var i = 0; i < pips.Length; i++) pips[i] = Ui.Disc(dieBox.transform, Theme.Dark, spots[i], 30f);
+            ShowFace(1);
+
+            rollHint = Label("TAP OR SWIPE TO ROLL", new Vector2(0f, -850f), 44, Theme.Coin);
+            Ui.Label(Field, "Land exactly on 100 to win", 28, Theme.TextDim, new Vector2(0f, -910f), new Vector2(1000f, 40f));
+        }
+
+        void ShowFace(int value)
+        {
+            var face = Faces[Mathf.Clamp(value, 1, 6) - 1];
+            for (var i = 0; i < pips.Length; i++) pips[i].Show(face[i]);
         }
 
         void ShowTallies()
         {
-            tallies[0].text = "YOU  " + square[0];
-            for (var p = 1; p < Players; p++) tallies[p].text = bots[p - 1].Label + "  " + square[p];
+            for (var p = 0; p < players; p++) tallies[p].text = names[p] + "  " + square[p];
         }
 
         // ---------- turn flow ----------
 
-        string NameOf(int p) => p == 0 ? "You" : bots[p - 1].Name;
-
-        /// <summary>Where a move of <paramref name="roll"/> from square <paramref name="from"/> ends up, snakes and ladders included.</summary>
-        int Landing(int from, int roll)
+        void StartTurn(int seat)
         {
-            var n = Mathf.Min(Last, from + roll);
-            return jump[n] != 0 ? jump[n] : n;
+            phase = Phase.Roll;
+            match.Begin(seat);
         }
 
-        int BestDie() => Landing(square[turn], dice[1].value) > Landing(square[turn], dice[0].value) ? 1 : 0;
-
-        void BeginTurn(int player)
+        void OnTurnStarted(Turn<int> t)
         {
-            turn = player;
-            for (var i = 0; i < 2; i++) ShowDie(dice[i], Rand(1, 7), 1f);
-            Sfx.Blip(520f, 0.05f, 0.2f);
+            turn = t.Seat;
+            dieBack.color = colours[turn];
+            var local = match.CurrentPlayer.Kind == SeatKind.Local;
+            status.text = local
+                ? (Mode.play == GameMode.PassAndPlay ? names[turn] + ": roll!" : "Your turn!")
+                : names[turn] + " is thinking";
+            status.color = colours[turn];
+            if (match.NeedsHandOff) Pop("Pass to " + names[turn], new Vector2(0f, 200f), colours[turn], 84);
+            if (!local && Random.value < 0.15f) Emote(turn, Emotes[Random.Range(0, Emotes.Length)]);
+        }
 
-            if (player == 0)
+        void OnTimedOut(int seat)
+        {
+            if (seat == 0 && Mode.play != GameMode.PassAndPlay && match.MissedTurns(0) >= IdleLimit)
             {
-                phase = Phase.Choose;
-                timer = HumanSeconds;
-                status.text = "Your turn! Pick a die";
-                status.color = Theme.Text;
-                foreach (var die in dice)
-                {
-                    die.marker.Show(true);
-                    die.marker.SetPos(SquarePos(Mathf.Min(Last, square[0] + die.value)));
-                }
-                // both dice the same: one ring is enough
-                if (dice[0].value == dice[1].value) dice[1].marker.Show(false);
+                GameOver(-1, "Timed out");
+                return;
             }
-            else
-            {
-                var bot = bots[player - 1];
-                phase = Phase.BotThink;
-                timer = bot.ThinkTime();
-                status.text = bot.Name + " is choosing";
-                status.color = colours[player];
-                botPick = bot.Blunders(Rng) ? Rand(0, 2) : BestDie();
-            }
+            match.CurrentTurn.Submit(0); // roll for them
         }
 
         protected override void OnTick(float dt)
         {
             timer -= dt;
+            phaseT += dt;
+            match.Tick(dt);
+
             switch (phase)
             {
-                case Phase.Choose:
-                    if (PointerDown)
+                case Phase.Roll:
+                    if (LocalTurn && ((PointerDown && PointerDownPos.y < BoardCentre.y - Half) || Swipe != Vector2Int.zero))
+                        ((LocalPlayer<int>)match.CurrentPlayer).Submit(0);
+                    break;
+
+                case Phase.Rolling:
+                    flicker -= dt;
+                    if (flicker <= 0f)
                     {
-                        for (var i = 0; i < 2; i++)
-                        {
-                            var d = PointerPos - new Vector2(i == 0 ? -DiceX : DiceX, DiceY);
-                            if (Mathf.Abs(d.x) > DieSize * 0.5f + 25f || Mathf.Abs(d.y) > DieSize * 0.5f + 25f) continue;
-                            idleStreak = 0;
-                            Pick(i);
-                            break;
-                        }
+                        flicker = 0.06f;
+                        ShowFace(Random.Range(1, 7)); // cosmetic tumble; the real roll comes from the seeded generator
+                        dieBox.SetRot(Random.Range(-18f, 18f));
+                        Sfx.Blip(Random.Range(260f, 380f), 0.025f, 0.12f);
                     }
-                    if (phase == Phase.Choose && timer <= 0f)
-                    {
-                        // out of time: take the better die for the player, or forfeit if they have gone
-                        idleStreak++;
-                        if (idleStreak >= IdleLimit) GameOver(-1, "Timed out");
-                        else Pick(BestDie());
-                    }
+                    if (timer <= 0f) AfterRoll();
                     break;
 
-                case Phase.BotThink:
-                    if (timer <= 0f) Pick(botPick);
+                case Phase.Hopping:
+                    TickHop();
                     break;
 
-                case Phase.Moving:
-                    if (timer <= 0f) Hop();
+                case Phase.Climb:
+                    TickClimb();
                     break;
 
-                case Phase.Slide:
-                    var t = 1f - Mathf.Clamp01(timer / SlideSeconds);
-                    shown[turn] = Vector2.Lerp(TokenSpot(turn, slideFrom), TokenSpot(turn, square[turn]), Mathf.SmoothStep(0f, 1f, t));
-                    if (timer <= 0f) EndMove();
+                case Phase.Swallow:
+                    TickSwallow();
                     break;
 
                 case Phase.Pause:
-                    if (timer <= 0f) NextTurn();
+                    if (timer <= 0f)
+                    {
+                        var next = afterPause;
+                        afterPause = null;
+                        next?.Invoke();
+                    }
                     break;
 
                 case Phase.Over:
-                    if (timer <= 0f)
-                    {
-                        EndRound(won);
-                    }
+                    if (timer <= 0f) EndRound(won);
                     break;
             }
-            Draw();
+            Draw(dt);
         }
 
-        void Pick(int which)
+        void StartRoll()
         {
-            foreach (var die in dice) die.marker.Show(false);
-            ShowDie(dice[1 - which], dice[1 - which].value, 0.25f);
-            stepsLeft = Mathf.Min(dice[which].value, Last - square[turn]);
-            status.text = NameOf(turn) + (turn == 0 ? " move " : " moves ") + dice[which].value;
-            phase = Phase.Moving;
-            timer = HopSeconds;
+            phase = Phase.Rolling;
+            timer = 0.5f;
+            flicker = 0f;
         }
 
-        void Hop()
+        void AfterRoll()
         {
+            roll = Rand(1, 7);
+            ShowFace(roll);
+            dieBox.SetRot(0f);
+            squash = 1f;
+            Sfx.Blip(roll == 6 ? 990f : 660f, 0.07f, 0.25f);
+
+            if (square[turn] + roll > Last)
+            {
+                // exact roll needed: no move, and say what would have done it
+                var need = Last - square[turn];
+                Pop("Need " + need + "!", DiePos + new Vector2(0f, 210f), Theme.TextDim, 60);
+                Pause(0.9f, NextTurn);
+                return;
+            }
+            stepsLeft = roll;
+            status.text = names[turn] + (Mode.play != GameMode.PassAndPlay && turn == 0 ? " move " : " moves ") + roll;
+            phase = Phase.Hopping;
+            phaseT = 0f;
+        }
+
+        void TickHop()
+        {
+            var from = SquarePos(square[turn]);
+            var to = SquarePos(square[turn] + 1);
+            var k = Mathf.Clamp01(phaseT / HopSeconds);
+            shown[turn] = Vector2.Lerp(from, to, k) + new Vector2(0f, 30f * Mathf.Sin(Mathf.PI * k));
+            focus = shown[turn];
+            if (k < 1f) return;
+
+            phaseT = 0f;
             square[turn]++;
             stepsLeft--;
-            shown[turn] = TokenSpot(turn, square[turn]);
             if (turn == 0) Score += 5;
-            Sfx.Blip(440f + square[turn] * 8f, 0.03f, 0.2f);
-            timer = HopSeconds;
+            Sfx.Blip(440f + (roll - stepsLeft) * 70f, 0.03f, 0.18f); // rising with every hop
             if (stepsLeft > 0) return;
 
-            var to = jump[square[turn]];
-            if (to == 0)
+            var here = square[turn];
+            var to2 = jump[here];
+            if (to2 > here)
             {
-                EndMove();
+                climbing = ladders.Find(x => x.foot == here);
+                climbRung = 0;
+                phase = Phase.Climb;
+                phaseT = 0f;
+                Pop("Ladder!", ToField(SquarePos(here)) + new Vector2(0f, 70f), Theme.Good, 60);
+                return;
+            }
+            if (to2 != 0)
+            {
+                swallowing = snakes.Find(x => x.head == here);
+                phase = Phase.Swallow;
+                phaseT = 0f;
+                Pop("Snake!", ToField(SquarePos(here)) + new Vector2(0f, 80f), Theme.Bad, 64);
+                Sfx.Bad();
                 return;
             }
 
-            var ladder = to > square[turn];
-            var where = SquarePos(square[turn]) + new Vector2(0f, 90f);
-            if (ladder)
+            // near misses: the square just past this one would have been a snake head, or a ladder foot
+            if (here + 1 <= Last && jump[here + 1] != 0)
             {
-                if (turn == 0) Score += (to - square[turn]) * 5;
-                Pop(turn == 0 ? "Ladder! +" + (to - square[turn]) * 5 : "Ladder!", where, Theme.Good, 64);
-                Sfx.Good();
+                var snakeNext = jump[here + 1] < here + 1;
+                Pop(snakeNext ? "Phew!" : "So close!", ToField(SquarePos(here)) + new Vector2(0f, 80f), snakeNext ? Theme.Good : Theme.Coin, 60);
+            }
+            EndMove();
+        }
+
+        void TickClimb()
+        {
+            var l = climbing;
+            var total = Mathf.Max(1, l.rungs) * RungSeconds;
+            var k = Mathf.Clamp01(phaseT / total);
+            shown[turn] = Vector2.Lerp(SquarePos(l.foot), SquarePos(l.top), Mathf.SmoothStep(0f, 1f, k));
+            focus = shown[turn];
+            var rung = Mathf.FloorToInt(k * l.rungs);
+            if (rung > climbRung)
+            {
+                climbRung = rung;
+                Sfx.Blip(500f + rung * 45f, 0.03f, 0.16f); // a step per rung
+            }
+            if (k < 1f) return;
+
+            if (turn == 0) Score += (l.top - l.foot) * 5;
+            square[turn] = l.top;
+            Sfx.Blip(1500f, 0.14f, 0.22f); // whoosh at the top
+            Burst(ToField(SquarePos(l.top)), Theme.Good, 12, 420f, 18f, 0.5f);
+            if (turn == 0 && Mode.play != GameMode.PassAndPlay) Pop("+" + (l.top - l.foot) * 5, ToField(SquarePos(l.top)) + new Vector2(0f, 70f), Theme.Good, 56);
+            else if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, Random.value < 0.5f ? "Wow!" : "Nice!");
+            EndMove();
+        }
+
+        /// <summary>
+        /// The moment players remember: the mouth opens, the token is pulled in and gulped, a bulge in
+        /// the token's colour travels down the body with the camera following, and the token pops out at the tail.
+        /// </summary>
+        void TickSwallow()
+        {
+            var s = swallowing;
+            var t = phaseT;
+            var token = tokens[turn];
+
+            if (t < 0.4f)
+            {
+                var k = t / 0.4f;
+                s.mouth.SetScale(k);
+                s.headImage.SetScale(1f + 0.3f * k);
+                shown[turn] = Vector2.Lerp(SquarePos(s.head), s.path[0], k);
+                token.SetScale(1f - 0.3f * k);
+                focus = s.path[0];
+            }
+            else if (t < 0.6f)
+            {
+                var k = (t - 0.4f) / 0.2f;
+                token.SetScale(0.7f * (1f - k));
+                if (k >= 1f || token.transform.localScale.x <= 0.02f) token.SetScale(0f);
+                if (!bulge.gameObject.activeSelf && k > 0.5f)
+                {
+                    Sfx.Blip(120f, 0.16f, 0.35f); // gulp
+                    bulge.Show(true);
+                    bulge.color = colours[turn];
+                    s.mouth.SetScale(0.3f);
+                }
+            }
+            else if (t < SwallowSeconds - 0.25f)
+            {
+                var k = Mathf.SmoothStep(0f, 1f, (t - 0.6f) / (SwallowSeconds - 0.85f));
+                s.headImage.SetScale(Mathf.Lerp(1.3f, 1f, k * 4f));
+                s.mouth.SetScale(Mathf.Max(0f, 0.3f - k));
+                var at = k * (s.path.Length - 1);
+                var i = Mathf.Min(s.path.Length - 2, Mathf.FloorToInt(at));
+                var pos = Vector2.Lerp(s.path[i], s.path[i + 1], at - i);
+                bulge.SetPos(pos);
+                bulge.transform.SetAsLastSibling();
+                for (var j = 1; j < s.segments.Length; j++)
+                    s.segments[j].SetScale(1f + 0.45f * Mathf.Max(0f, 1f - Mathf.Abs(j - at) / 3f));
+                focus = pos;
+                shown[turn] = pos;
+            }
+            else if (t < SwallowSeconds)
+            {
+                bulge.Show(false);
+                foreach (var seg in s.segments) seg.SetScale(1f);
+                var k = (t - (SwallowSeconds - 0.25f)) / 0.25f;
+                square[turn] = s.tail;
+                shown[turn] = SquarePos(s.tail);
+                token.SetScale(Mathf.Lerp(0f, 1.2f, k));
+                focus = shown[turn];
             }
             else
             {
-                Pop("Snake!", where, Theme.Bad, 64);
-                Sfx.Bad();
+                token.SetScale(1f);
+                Burst(ToField(SquarePos(s.tail)), colours[turn], 10, 360f, 18f, 0.45f);
+                if (turn == 0 && Mode.play != GameMode.PassAndPlay)
+                {
+                    Shake(16f, 0.3f);
+                    for (var p = 1; p < players; p++) if (match[p].Kind == SeatKind.Bot && Random.value < 0.5f) { Emote(p, "Haha!"); break; }
+                }
+                else if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, "Grr!");
+                EndMove();
             }
-            slideFrom = square[turn];
-            square[turn] = to;
-            phase = Phase.Slide;
-            timer = SlideSeconds;
         }
 
         void EndMove()
         {
+            swallowing = null;
+            climbing = null;
             shown[turn] = TokenSpot(turn, square[turn]);
             ShowTallies();
             turnsTaken++;
+            Pause(0.45f, NextTurn);
+        }
+
+        void Pause(float seconds, System.Action then)
+        {
             phase = Phase.Pause;
-            timer = 0.35f;
+            timer = seconds;
+            afterPause = then;
         }
 
         void NextTurn()
         {
             if (square[turn] >= Last)
             {
-                GameOver(turn, turn == 0 ? "YOU WIN!" : bots[turn - 1].Name + " wins");
+                GameOver(turn, turn == 0 && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[turn] + " wins");
                 return;
             }
             if (turnsTaken >= MaxTurns)
             {
                 // should never be needed, but a board game must not run for ever
                 var lead = 0;
-                for (var p = 1; p < Players; p++)
+                for (var p = 1; p < players; p++)
                     if (square[p] > square[lead])
                         lead = p;
-                GameOver(lead, lead == 0 ? "YOU WIN!" : bots[lead - 1].Name + " wins");
+                GameOver(lead, lead == 0 && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[lead] + " wins");
                 return;
             }
-            BeginTurn((turn + 1) % Players);
+            StartTurn((turn + 1) % players);
         }
 
         void GameOver(int winner, string message)
         {
+            match.Stop();
             phase = Phase.Over;
             timer = 2.4f;
             won = winner == 0;
             status.text = "";
-            foreach (var die in dice) die.marker.Show(false);
-            Box(BoardCentre, new Vector2(940f, 280f), Theme.Dark);
-            Label(message, BoardCentre + new Vector2(0f, won ? 40f : 0f), 96, won ? Theme.Coin : Theme.Text, 900f);
+            focus = winner >= 0 ? SquarePos(Last) : Vector2.zero;
+            Box(new Vector2(0f, 200f), new Vector2(940f, 280f), Theme.Dark);
+            var cheer = won || (winner >= 0 && Mode.play == GameMode.PassAndPlay);
+            Label(message, new Vector2(0f, won ? 240f : 200f), 96, cheer ? Theme.Coin : Theme.Text, 900f);
             if (won)
             {
-                // a bigger lead over the nearest bot is worth more
-                var bonus = 300 + (Last - Mathf.Max(square[1], square[2])) * 5;
+                // a bigger lead over the nearest opponent is worth more
+                var nearest = 0;
+                for (var p = 1; p < players; p++) nearest = Mathf.Max(nearest, square[p]);
+                var bonus = 300 + (Last - nearest) * 5;
                 Score += bonus;
-                Label("+" + bonus, BoardCentre + new Vector2(0f, -70f), 64, Theme.Good, 900f);
+                Label("+" + bonus, new Vector2(0f, 130f), 64, Theme.Good, 900f);
                 Flash(Theme.Good, 0.3f);
+            }
+            if (cheer)
+            {
+                Burst(new Vector2(-250f, 300f), Theme.Coin, 20, 800f, 26f, 0.9f);
+                Burst(new Vector2(250f, 300f), colours[Mathf.Max(0, winner)], 20, 800f, 26f, 0.9f);
                 Sfx.Great();
             }
             else Sfx.Bad();
+            for (var p = 1; p < players; p++)
+                if (match[p].Kind == SeatKind.Bot) { Emote(p, "GG"); break; }
+        }
+
+        /// <summary>A bot's sticker above its name. Cosmetic: never decides anything, never free text.</summary>
+        void Emote(int seat, string text)
+        {
+            emote.text = text;
+            emote.color = colours[seat];
+            emote.SetPos(tallies[seat].GetPos() + new Vector2(0f, 60f));
+            emote.Show(true);
+            emote.SetScale(0.6f);
+            emoteLeft = 1.4f;
         }
 
         // ---------- drawing ----------
 
-        void Draw()
+        void Draw(float dt)
         {
-            for (var p = 0; p < Players; p++)
+            // the camera zooms in on the moving token and back out for an overview between turns
+            var moving = phase == Phase.Hopping || phase == Phase.Climb || phase == Phase.Swallow;
+            var targetZoom = moving ? Zoom : 1f;
+            var ease = 1f - Mathf.Exp(-5f * dt);
+            zoom = Mathf.Lerp(zoom, targetZoom, ease);
+            var limit = Half * (zoom - 1f);
+            var want = -focus * zoom;
+            var pan = new Vector2(Mathf.Clamp(want.x, -limit, limit), Mathf.Clamp(want.y, -limit, limit));
+            board.localScale = new Vector3(zoom, zoom, 1f);
+            board.anchoredPosition = Vector2.Lerp(board.anchoredPosition, pan, moving ? ease * 2f : ease);
+            if (!moving && phase != Phase.Over) focus = Vector2.Lerp(focus, Vector2.zero, ease);
+
+            var glide = 1f - Mathf.Exp(-18f * dt);
+            for (var p = 0; p < players; p++)
             {
-                tokens[p].SetPos(shown[p]);
-                tokens[p].SetScale(p == turn && phase != Phase.Over ? 1.15f : 1f);
+                var active = p == turn && moving;
+                var target = active ? shown[p] : TokenSpot(p, square[p]);
+                var current = tokens[p].GetPos();
+                tokens[p].SetPos(active ? target : Vector2.Lerp(current, target, dt > 0f ? glide : 1f));
+                if (!(p == turn && phase == Phase.Swallow))
+                    tokens[p].SetScale(p == turn && phase != Phase.Over ? 1.15f : 1f);
             }
-            var choosing = phase == Phase.Choose;
-            timeBar.Show(choosing);
-            if (choosing) timeBar.SetSize(Mathf.Max(16f, BarWidth * Mathf.Clamp01(timer / HumanSeconds)), 14f);
+            tokens[turn].transform.SetAsLastSibling();
+
+            if (squash > 0f) squash = Mathf.Max(0f, squash - dt * 5f);
+            dieBox.transform.localScale = new Vector3(1f + 0.25f * squash, 1f - 0.2f * squash, 1f);
+
+            var waiting = match.WaitingForMove && match.CurrentPlayer.Kind == SeatKind.Local;
+            ring.Show(waiting);
+            ringBack.Show(waiting);
+            if (waiting)
+            {
+                ring.fillAmount = match.Timer.Fraction;
+                ring.color = match.Timer.Warning ? Theme.Bad : Theme.Coin;
+                ring.SetScale(match.Timer.Warning ? 1f + 0.04f * Mathf.Abs(Mathf.Sin(Elapsed * 10f)) : 1f);
+            }
+            var canRoll = LocalTurn && phase == Phase.Roll;
+            rollHint.Show(canRoll);
+            if (canRoll) rollHint.SetScale(1f + 0.08f * Mathf.Sin(Elapsed * 6f));
+            dieBack.SetScale(canRoll ? 1f + 0.05f * Mathf.Abs(Mathf.Sin(Elapsed * 4f)) : 1f);
+
+            if (emoteLeft > 0f)
+            {
+                emoteLeft -= dt;
+                emote.SetScale(Mathf.Min(1f, emote.transform.localScale.x + dt * 6f));
+                if (emoteLeft <= 0f) emote.Show(false);
+            }
         }
     }
 }

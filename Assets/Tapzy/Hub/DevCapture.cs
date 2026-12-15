@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Reflection;
 using Tapzy.Contract;
 using Tapzy.Core;
 using UnityEngine;
@@ -25,6 +26,7 @@ namespace Tapzy.Hub
             var index = Array.IndexOf(args, "-tapzyShots");
             if (index < 0 || index + 1 >= args.Length) return;
             started = true;
+            Application.runInBackground = true; // keep capturing when the window loses focus
             Directory.CreateDirectory(args[index + 1]);
             Services.Runner.StartCoroutine(Run(args[index + 1]));
         }
@@ -52,6 +54,13 @@ namespace Tapzy.Hub
             hub.Show(HubController.Tab.Home);
             hub.Open(HubController.Page.Mode, board);
             yield return Shot(folder, "page_mode");
+            var multi = Services.Games.Find(g => g.IsBoard && g.variants != null && g.variants.Length > 1);
+            if (multi != null)
+            {
+                hub.Show(HubController.Tab.Home);
+                hub.Open(HubController.Page.Mode, multi);
+                yield return Shot(folder, "page_mode_" + multi.id);
+            }
             hub.Show(HubController.Tab.Home);
             hub.Open(HubController.Page.Leaderboard, board);
             yield return Shot(folder, "page_leaderboard");
@@ -74,11 +83,45 @@ namespace Tapzy.Hub
                 Services.SceneLoader.StartGame(game);
                 while (SceneManager.GetActiveScene().name != game.sceneName) yield return null;
                 yield return Shot(folder, "game_" + game.id);
+
+                // then a few seconds of real play: board games on one phone, with a short turn clock so turns play themselves
+                if (game.IsBoard && game.passAndPlay)
+                {
+                    Round.Abandon();
+                    while (SceneManager.GetActiveScene().name != Services.HubScene) yield return null;
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    Services.SceneLoader.StartGame(game, RoundMode.SamePhone(game.maxBots + 1));
+                    while (SceneManager.GetActiveScene().name != game.sceneName) yield return null;
+                    yield return null;
+                }
+                StartPlaying(0.6f);
+                Time.timeScale = 2f;
+                yield return new WaitForSecondsRealtime(4f);
+                Time.timeScale = 1f;
+                yield return Shot(folder, "game_" + game.id + "_play");
                 Round.Abandon();
                 while (SceneManager.GetActiveScene().name != Services.HubScene) yield return null;
                 yield return new WaitForSecondsRealtime(0.3f);
             }
             Application.Quit();
+        }
+
+        /// <summary>Skips "tap to start" on the running game and shortens its turn clock, through reflection (the hub does not reference GameKit).</summary>
+        static void StartPlaying(float turnSeconds)
+        {
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Instance;
+            foreach (var mb in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            {
+                var baseType = mb.GetType();
+                while (baseType != null && baseType.Name != "MiniGameBase") baseType = baseType.BaseType;
+                if (baseType == null) continue;
+                baseType.GetMethod("CloseOverlay", Any)?.Invoke(mb, null);
+                var state = baseType.GetField("state", Any);
+                state?.SetValue(mb, Enum.ToObject(state.FieldType, 1));
+                var match = mb.GetType().GetField("match", Any)?.GetValue(mb);
+                match?.GetType().GetProperty("TurnSeconds")?.SetValue(match, turnSeconds);
+                return;
+            }
         }
 
         static IEnumerator Shot(string folder, string name)

@@ -38,6 +38,13 @@ namespace Tapzy.UI
         public static void Bad() => Blip(160f, 0.18f, 0.35f);
         public static void Coin() => Blip(1320f, 0.1f);
 
+        /// <summary>
+        /// A note <paramref name="step"/> semitones above <paramref name="baseHz"/>: chains of hits, pops and
+        /// hops climb in pitch so a streak sounds like it is building (GDD feedback toolkit). Capped at two octaves.
+        /// </summary>
+        public static void Rise(int step, float baseHz = 440f, float duration = 0.05f, float volume = 0.22f) =>
+            Blip(baseHz * Mathf.Pow(2f, Mathf.Clamp(step, 0, 24) / 12f), duration, volume);
+
         public static void Blip(float frequency, float duration = 0.08f, float volume = 0.3f)
         {
             if (!Enabled) return;

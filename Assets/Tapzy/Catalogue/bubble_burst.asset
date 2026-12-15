@@ -28,7 +28,11 @@ MonoBehaviour:
   botLevels: 1
   passAndPlay: 0
   maxBots: 1
+  minPlayers: 2
+  variants:
+  - Levels
+  - Endless
   maxScorePerSecond: 200
-  scoreBase: 1500
+  scoreBase: 2500
   minDuration: 5
   missionScore: 600

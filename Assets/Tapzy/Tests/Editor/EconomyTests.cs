@@ -126,6 +126,22 @@ namespace Tapzy.Tests
         }
 
         [Test]
+        public void BubbleLevelsPayByStarsEndlessByScore()
+        {
+            var def = catalogue.Find("bubble_burst");
+            Assert.Greater(def.target1, 0, "Endless has score targets");
+            var endless = new GameResult { mode = GameMode.Solo, score = def.target2 };
+            Assert.AreEqual(2, Rules.DiamondsFor(def, endless, out _), "Endless pays by score");
+
+            var oneStar = new GameResult { mode = GameMode.Solo, score = 99999, ownWin = true, tier = 0, won = true };
+            Assert.AreEqual(0, Rules.DiamondsFor(def, oneStar, out _), "a 1-star clear pays no diamond, however high the score");
+            var threeStars = new GameResult { mode = GameMode.Solo, score = 10, ownWin = true, tier = 2, won = true };
+            Assert.AreEqual(2, Rules.DiamondsFor(def, threeStars, out _), "3 stars pay 2, however low the score");
+            threeStars.usedItem = true;
+            Assert.AreEqual(0, Rules.DiamondsFor(def, threeStars, out _), "a continued round still pays none");
+        }
+
+        [Test]
         public void Rule8_PassAndPlayNeverPaysDiamonds()
         {
             var def = UnityEngine.Object.Instantiate(catalogue.Find("ludo"));
@@ -218,9 +234,13 @@ namespace Tapzy.Tests
             b.SubmitResult(new GameResult { gameId = "block_fit", seed = seed, score = 100, duration = 300f, mode = GameMode.Bot }, x => reply = x);
             Assert.IsFalse(reply.accepted, "a solo game cannot be submitted against a bot");
 
+            b.StartRound("carrom", s => seed = s);
+            b.SubmitResult(new GameResult { gameId = "carrom", seed = seed, score = 100, duration = 300f, mode = GameMode.PassAndPlay, won = true }, x => reply = x);
+            Assert.IsFalse(reply.accepted, "pass-and-play only where the game supports it (Carrom gets it with the 3D rebuild)");
+
             b.StartRound("ludo", s => seed = s);
             b.SubmitResult(new GameResult { gameId = "ludo", seed = seed, score = 100, duration = 300f, mode = GameMode.PassAndPlay, won = true }, x => reply = x);
-            Assert.IsFalse(reply.accepted, "pass-and-play only where the game supports it");
+            Assert.IsTrue(reply.accepted, "Ludo supports pass-and-play");
         }
 
         // ---------- solo targets and coins ----------

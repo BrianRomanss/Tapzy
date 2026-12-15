@@ -6,9 +6,20 @@ using UnityEngine.UI;
 
 namespace Tapzy.Games.BlockFit
 {
-    /// <summary>Drag shapes onto an 8x8 grid and complete rows or columns. Ends when nothing fits.</summary>
+    /// <summary>
+    /// Block Burst: drag the three offered pieces onto an 8x8 grid; a full row or column clears.
+    /// The round ends when none of the offered pieces fits.
+    ///
+    /// Score: 1 per block placed; a clear pays 10 x lines² times the combo (clears on consecutive
+    /// placements); a Perfect Clear (empty board) adds 300. Diamonds at 1,500 and 4,000 points.
+    ///
+    /// Feel (GDD): the piece lifts above the thumb with a ghost preview; lines that would clear light
+    /// up before the drop; cleared blocks pop one by one with a rising note; "Combo x3" grows and
+    /// shakes harder each step; "Double!", "Triple!", "Mega!"; confetti on a Perfect Clear; the
+    /// background pulses red when the grid is over 75% full.
+    /// </summary>
     [MiniGame("block_fit", "Block Burst", Kind = "Arcade", Colour = "4A6CF7", Order = 1, DiamondLimit = 5, Target1 = 1500, Target2 = 4000,
-        MaxScorePerSecond = 40f, ScoreBase = 400f, MinDuration = 5f, MissionScore = 250)]
+        MaxScorePerSecond = 60f, ScoreBase = 600f, MinDuration = 5f, MissionScore = 250)]
     public class BlockFitGame : MiniGameBase
     {
         const int N = 8;
@@ -18,6 +29,9 @@ namespace Tapzy.Games.BlockFit
         const float TrayY = -640f;
         const float PickRadius = 170f;
         const float DragLift = 220f;
+        const int PerfectBonus = 300;
+        const float DangerFill = 0.75f;
+        const float PopGap = 0.028f;
         static readonly Vector2 GridCentre = new Vector2(0f, 180f);
         static readonly float[] SlotX = { -340f, 0f, 340f };
 
@@ -43,16 +57,22 @@ namespace Tapzy.Games.BlockFit
             public readonly List<Image> images = new List<Image>();
         }
 
-        class Fx { public Image image; public float t; }
+        /// <summary>A cleared block waiting for its turn to pop.</summary>
+        class PendingPop { public int x, y, step; public float delay; public Color color; }
 
         readonly Image[,] cellImages = new Image[N, N];
+        readonly Color[,] cellColours = new Color[N, N];
         readonly bool[,] filled = new bool[N, N];
+        readonly bool[,] lit = new bool[N, N];
         readonly Piece[] tray = new Piece[3];
         readonly List<Image> ghost = new List<Image>();
-        readonly List<Fx> fxs = new List<Fx>();
+        readonly List<PendingPop> popQueue = new List<PendingPop>();
         int dragging = -1;
+        int combo;
         bool gameOver;
         float endTimer;
+        Image danger;
+        float dangerLevel;
 
         protected override string Hint => "Drag shapes. Fill lines.";
 
@@ -82,10 +102,15 @@ namespace Tapzy.Games.BlockFit
 
         protected override void OnStart()
         {
+            danger = Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Theme.Bad.Alpha(0f), false);
+            danger.raycastTarget = false;
             Box(GridCentre, new Vector2(N * Pitch + 30f, N * Pitch + 30f), Theme.Dark);
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
+            {
+                cellColours[x, y] = Theme.Panel;
                 cellImages[x, y] = Box(CellPos(x, y), new Vector2(CellSize, CellSize), Theme.Panel);
+            }
             for (var i = 0; i < 9; i++)
             {
                 var g = Box(Vector2.zero, new Vector2(CellSize, CellSize), Color.white);
@@ -98,7 +123,8 @@ namespace Tapzy.Games.BlockFit
 
         protected override void OnTick(float dt)
         {
-            TickFx(dt);
+            TickPops(dt);
+            TickDanger(dt);
             if (gameOver)
             {
                 endTimer -= dt;
@@ -108,20 +134,20 @@ namespace Tapzy.Games.BlockFit
 
             if (PointerDown) PickUp();
             var target = Vector2.zero;
-            var origin = Vector2Int.zero;
-            var fits = false;
             if (dragging >= 0)
             {
                 var p = tray[dragging];
                 target = new Vector2(PointerPos.x, Mathf.Min(PointerPos.y + DragLift, 700f));
-                origin = CellAt(OriginPos(p, target));
-                fits = Fits(p.cells, origin.x, origin.y);
+                var origin = CellAt(OriginPos(p, target));
+                var fits = Fits(p.cells, origin.x, origin.y);
                 ShowGhost(p, origin, fits);
+                LightLines(fits ? p : null, origin);
                 if (PointerUp)
                 {
                     var index = dragging;
                     dragging = -1;
                     ShowGhost(p, origin, false);
+                    LightLines(null, origin);
                     if (fits) Place(index, origin);
                     else Sfx.Bad();
                 }
@@ -129,10 +155,11 @@ namespace Tapzy.Games.BlockFit
                 {
                     dragging = -1;
                     ShowGhost(p, origin, false);
+                    LightLines(null, origin);
                 }
             }
 
-            // everything in the tray glides to where it belongs (dragged piece follows the finger)
+            // everything in the tray glides to where it belongs (the dragged piece follows the finger)
             var k = 1f - Mathf.Exp(-22f * dt);
             for (var i = 0; i < tray.Length; i++)
             {
@@ -162,6 +189,7 @@ namespace Tapzy.Games.BlockFit
             dragging = best;
             tray[best].node.SetAsLastSibling();
             Sfx.Blip(440f, 0.04f, 0.12f);
+            Haptics.Light();
         }
 
         // Where the shape's (0,0) cell sits when its bounding box is centred on 'centre'.
@@ -199,6 +227,52 @@ namespace Tapzy.Games.BlockFit
             }
         }
 
+        /// <summary>Lights up the rows and columns that dropping <paramref name="p"/> here would clear. Null clears the highlight.</summary>
+        void LightLines(Piece p, Vector2Int origin)
+        {
+            var would = new bool[N, N];
+            if (p != null)
+            {
+                var occupied = (bool[,])filled.Clone();
+                foreach (var c in p.cells) occupied[origin.x + c.x, origin.y + c.y] = true;
+                for (var i = 0; i < N; i++)
+                {
+                    bool row = true, col = true;
+                    for (var j = 0; j < N; j++)
+                    {
+                        row &= occupied[j, i];
+                        col &= occupied[i, j];
+                    }
+                    for (var j = 0; j < N; j++)
+                    {
+                        if (row) would[j, i] = true;
+                        if (col) would[i, j] = true;
+                    }
+                }
+            }
+            var glow = 0.65f + 0.35f * Mathf.Abs(Mathf.Sin(Elapsed * 10f));
+            for (var x = 0; x < N; x++)
+            for (var y = 0; y < N; y++)
+            {
+                if (would[x, y])
+                {
+                    lit[x, y] = true;
+                    cellImages[x, y].color = Color.Lerp(Color.Lerp(cellColours[x, y], p.color, 0.6f), Color.white, 0.35f * (1f - glow)).Alpha(1f);
+                }
+                else if (lit[x, y])
+                {
+                    lit[x, y] = false;
+                    cellImages[x, y].color = cellColours[x, y];
+                }
+            }
+        }
+
+        void Paint(int x, int y, Color c)
+        {
+            cellColours[x, y] = c;
+            cellImages[x, y].color = c;
+        }
+
         void Place(int index, Vector2Int origin)
         {
             var p = tray[index];
@@ -207,28 +281,36 @@ namespace Tapzy.Games.BlockFit
             {
                 int x = origin.x + c.x, y = origin.y + c.y;
                 filled[x, y] = true;
-                cellImages[x, y].color = p.color;
+                Paint(x, y, p.color);
+                cellImages[x, y].SetScale(1.15f);
                 mid += CellPos(x, y) / p.cells.Length;
             }
             Score += p.cells.Length;
             Sfx.Blip(520f, 0.06f, 0.25f);
-            Pop("+" + p.cells.Length, mid, p.color, 48);
+            Haptics.Light();
 
             Destroy(p.node.gameObject);
             tray[index] = null;
 
-            ClearLines();
+            if (!ClearLines(mid))
+            {
+                Pop("+" + p.cells.Length, mid, p.color, 48);
+                if (combo >= 2) BreakCombo(); // a combo break fades quietly
+                combo = 0;
+            }
             if (tray[0] == null && tray[1] == null && tray[2] == null) Deal();
             RefreshTray();
 
             foreach (var t in tray)
                 if (t != null && FitsAnywhere(t.cells)) return;
             gameOver = true;
-            endTimer = 0.8f;
+            endTimer = 1.1f;
+            Pop("No room!", new Vector2(0f, TrayY + 200f), Theme.Bad, 80);
             Sfx.Bad();
         }
 
-        void ClearLines()
+        /// <summary>Clears full lines. Returns false when nothing cleared.</summary>
+        bool ClearLines(Vector2 where)
         {
             var clear = new bool[N, N];
             var lines = 0;
@@ -248,38 +330,82 @@ namespace Tapzy.Games.BlockFit
                 if (row) lines++;
                 if (col) lines++;
             }
-            if (lines == 0) return;
+            if (lines == 0) return false;
 
+            // blocks pop one by one, left to right, each a note higher
+            var step = 0;
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
             {
                 if (!clear[x, y]) continue;
-                var img = Box(CellPos(x, y), new Vector2(CellSize, CellSize), cellImages[x, y].color);
-                fxs.Add(new Fx { image = img });
                 filled[x, y] = false;
-                cellImages[x, y].color = Theme.Panel;
+                popQueue.Add(new PendingPop { x = x, y = y, step = step, delay = step * PopGap, color = cellColours[x, y] });
+                step++;
             }
-            var points = 10 * lines * lines;
+
+            combo++;
+            var points = 10 * lines * lines * Mathf.Max(1, combo);
             Score += points;
-            Pop("+" + points, GridCentre, Theme.Text, 96);
-            Sfx.Great();
+            Haptics.Medium();
+            Pop("+" + points, where + new Vector2(0f, 60f), Theme.Text, 84);
+            if (combo >= 2) ShowCombo(combo);
+
+            if (lines >= 2)
+            {
+                var word = lines == 2 ? "Double!" : lines == 3 ? "Triple!" : "Mega!";
+                Pop(word, GridCentre + new Vector2(0f, 160f), lines >= 4 ? Theme.Flame : Theme.Coin, 110);
+                Flash(Color.white, 0.18f + 0.05f * lines);
+                HitStop(0.04f + 0.01f * lines);
+                Shake(8f + 4f * lines, 0.25f);
+                Sfx.Great();
+            }
+            else Sfx.Good();
+
+            var empty = true;
+            foreach (var f in filled) empty &= !f;
+            if (empty)
+            {
+                Score += PerfectBonus;
+                Pop("Perfect Clear! +" + PerfectBonus, GridCentre, Theme.Coin, 96);
+                for (var i = 0; i < Theme.Palette.Length; i++)
+                    Burst(GridCentre + new Vector2(Rand(-380f, 380f), Rand(-200f, 300f)), Theme.Palette[i], 16, 900f, 26f, 1.1f, 1400f);
+                Flash(Theme.Coin, 0.4f);
+                HitStop(0.08f);
+                Haptics.Strong();
+                Sfx.Great();
+            }
+            return true;
         }
 
-        void TickFx(float dt)
+        void TickPops(float dt)
         {
-            for (var i = fxs.Count - 1; i >= 0; i--)
+            for (var i = popQueue.Count - 1; i >= 0; i--)
             {
-                var f = fxs[i];
-                f.t += dt / 0.3f;
-                if (f.t >= 1f)
-                {
-                    Destroy(f.image.gameObject);
-                    fxs.RemoveAt(i);
-                    continue;
-                }
-                f.image.SetScale(1f + 0.5f * f.t);
-                f.image.color = f.image.color.Alpha(1f - f.t);
+                var p = popQueue[i];
+                p.delay -= dt;
+                if (p.delay > 0f) continue;
+                popQueue.RemoveAt(i);
+                Burst(CellPos(p.x, p.y), p.color, 6, 380f, 22f, 0.45f, 900f);
+                Sfx.Rise(p.step, 520f, 0.04f, 0.16f);
+                if (!filled[p.x, p.y]) Paint(p.x, p.y, Theme.Panel); // unless a new piece already sits there
             }
+            for (var x = 0; x < N; x++)
+            for (var y = 0; y < N; y++)
+            {
+                var img = cellImages[x, y];
+                var s = img.transform.localScale.x;
+                if (s != 1f) img.SetScale(Mathf.MoveTowards(s, 1f, dt * 1.5f));
+            }
+        }
+
+        /// <summary>Over 75% full, the background slowly pulses red.</summary>
+        void TickDanger(float dt)
+        {
+            var count = 0;
+            foreach (var f in filled) if (f) count++;
+            var want = count >= N * N * DangerFill ? 1f : 0f;
+            dangerLevel = Mathf.MoveTowards(dangerLevel, want, dt * 1.5f);
+            danger.color = Theme.Bad.Alpha(dangerLevel * (0.08f + 0.1f * (0.5f + 0.5f * Mathf.Sin(Elapsed * 3f))));
         }
 
         void Deal()

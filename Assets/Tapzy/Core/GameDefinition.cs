@@ -28,6 +28,9 @@ namespace Tapzy.Core
         public bool botLevels = true;
         public bool passAndPlay;
         public int maxBots = 1;
+        public int minPlayers = 2;
+        /// <summary>Rule sets for the mode screen, default first. Empty when the game has only one.</summary>
+        public string[] variants = new string[0];
 
         [Header("Score validation (the server owns these once the backend is live)")]
         public float maxScorePerSecond = 100f;

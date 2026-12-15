@@ -18,6 +18,8 @@ namespace Tapzy.Hub
         static readonly string[] WeekNames = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
 
         static readonly Dictionary<string, BotLevel> levels = new Dictionary<string, BotLevel>();
+        static readonly Dictionary<string, int> seatsPicked = new Dictionary<string, int>();
+        static readonly Dictionary<string, int> variantPicked = new Dictionary<string, int>();
         static int restoreDay;        // the missed day picked for restoring (0 = the latest)
         static int justRestored;      // pops in once after a restore
         static int leaderboardGame;
@@ -328,6 +330,22 @@ namespace Tapzy.Hub
             Ui.Label(content, game.title, 76, Theme.Text, new Vector2(-150f, y - 50f), new Vector2(700f, 100f), TextAnchor.MiddleLeft, Ui.Top, true, false);
             y -= 120f;
 
+            // table: how many players and which rules, shared by vs Bot and Pass and Play
+            var maxSeats = game.maxBots + 1;
+            if (!seatsPicked.TryGetValue(game.id, out var seats)) seats = maxSeats;
+            seats = Mathf.Clamp(seats, game.minPlayers, maxSeats);
+            if (!variantPicked.TryGetValue(game.id, out var variant)) variant = 0;
+            var variants = game.variants ?? new string[0];
+            variant = variants.Length > 0 ? Mathf.Clamp(variant, 0, variants.Length - 1) : 0;
+            if (maxSeats > game.minPlayers)
+            {
+                var options = new List<string>();
+                for (var n = game.minPlayers; n <= maxSeats; n++) options.Add(n + " players");
+                y = ChipRow(hub, content, y, options.ToArray(), seats - game.minPlayers, i => seatsPicked[game.id] = game.minPlayers + i);
+            }
+            if (variants.Length > 1)
+                y = ChipRow(hub, content, y, variants, variant, i => variantPicked[game.id] = i);
+
             // vs bot
             if (!levels.TryGetValue(game.id, out var level)) level = BotLevel.Medium;
             var botH = game.botLevels ? 330f : 200f;
@@ -338,7 +356,7 @@ namespace Tapzy.Hub
                     ? "Win on Medium: " + Plural(game.winMedium) + ". Hard: " + game.winHard
                     : "Win: " + Plural(game.winMedium), 32, Theme.TextDim, new Vector2(-150f, top - 40f), new Vector2(660f, 46f));
             Kit.Btn(bot.transform, "Play", Theme.Coin, new Vector2(345f, top - 10f), new Vector2(240f, 120f),
-                () => hub.StartGame(game, RoundMode.VsBot(game.botLevels ? level : BotLevel.Medium, game.maxBots)), null, 46);
+                () => hub.StartGame(game, RoundMode.VsBot(game.botLevels ? level : BotLevel.Medium, seats - 1, variant)), null, 46);
             if (game.botLevels)
             {
                 var names = new[] { "Easy", "Medium", "Hard" };
@@ -365,7 +383,7 @@ namespace Tapzy.Hub
             y -= 270f;
             ModeCard(content, Icon.Phone, "Pass and Play", game.passAndPlay ? "1 phone, coins only" : "Coming soon", new Vector2(-255f, y - 120f), () =>
             {
-                if (game.passAndPlay) hub.StartGame(game, RoundMode.SamePhone());
+                if (game.passAndPlay) hub.StartGame(game, RoundMode.SamePhone(seats, variant));
                 else hub.Toast("Pass and Play is coming for " + game.title + ".");
             });
             var rank = ModeCard(content, Icon.Trophy, "Leaderboard", "This week's ranks", new Vector2(255f, y - 120f), () => hub.Open(HubController.Page.Leaderboard, game));
@@ -378,6 +396,30 @@ namespace Tapzy.Hub
                 30, Theme.TextDim, new Vector2(0f, y - 50f), new Vector2(CardW, 100f), TextAnchor.MiddleCenter, anchor: Ui.Top);
             y -= 120f;
             Ui.SetContentHeight(content, -y + 20f);
+        }
+
+        /// <summary>A row of chips with one picked, on its own card. Returns the y below it.</summary>
+        static float ChipRow(HubController hub, Transform content, float y, string[] options, int picked, System.Action<int> pick)
+        {
+            const float h = 140f;
+            var card = Kit.Card(content, new Vector2(0f, y - h * 0.5f), new Vector2(CardW, h), null, Ui.Top);
+            var w = (CardW - 40f) / options.Length - 20f;
+            for (var i = 0; i < options.Length; i++)
+            {
+                var index = i;
+                var pos = new Vector2(-CardW * 0.5f + 30f + (w + 20f) * (i + 0.5f), 0f);
+                var on = i == picked;
+                var chip = on
+                    ? Kit.OutlinedCard(card.transform, pos, new Vector2(w, 100f), Theme.Coin, Theme.PanelLight, 6f)
+                    : Kit.OutlinedCard(card.transform, pos, new Vector2(w, 100f), Theme.PanelLight, Theme.Panel, 5f);
+                Ui.Label(chip.transform, options[i], 36, on ? Theme.Text : Theme.TextDim, Vector2.zero, new Vector2(w, 100f), bold: true, outline: false);
+                Kit.Tap(chip.transform, () =>
+                {
+                    pick(index);
+                    hub.Redraw();
+                });
+            }
+            return y - h - 30f;
         }
 
         static Text ModeCard(Transform parent, Icon icon, string title, string sub, Vector2 pos, System.Action onClick)

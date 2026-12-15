@@ -76,19 +76,20 @@ namespace Tapzy.Core
                 note = "Continued rounds pay coins only";
                 return 0;
             }
-            note = def.target1 > 0
+            note = def.target1 > 0 && !r.ownWin
                 ? (tier >= 2 ? def.target2 : def.target1).ToString("N0") + " points: " + Plural(tier)
                 : "Target reached: " + Plural(tier);
             return tier;
         }
 
         /// <summary>
-        /// Solo games: 0, 1 or 2. Score-target games compare the score with their targets; the rest
-        /// report their own tier (stars, boss logs), which is capped at 2.
+        /// Solo games: 0, 1 or 2. Score-target games compare the score with their targets; the rest,
+        /// and rounds played in a mode with its own win (<see cref="GameResult.ownWin"/>), report their
+        /// own tier (stars, boss logs), which is capped at 2.
         /// </summary>
         public static int SoloTier(GameDefinition def, GameResult r)
         {
-            if (def.target1 > 0)
+            if (def.target1 > 0 && !r.ownWin)
             {
                 if (def.target2 > 0 && r.score >= def.target2) return 2;
                 return r.score >= def.target1 ? 1 : 0;

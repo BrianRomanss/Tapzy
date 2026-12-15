@@ -28,7 +28,11 @@ MonoBehaviour:
   botLevels: 1
   passAndPlay: 0
   maxBots: 1
-  maxScorePerSecond: 12
-  scoreBase: 10
+  minPlayers: 2
+  variants:
+  - Classic
+  - Timed 60s
+  maxScorePerSecond: 15
+  scoreBase: 60
   minDuration: 3
   missionScore: 60

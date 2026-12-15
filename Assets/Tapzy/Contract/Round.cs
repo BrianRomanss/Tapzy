@@ -20,10 +20,23 @@ namespace Tapzy.Contract
         public string matchId;
         /// <summary>Online private room (a friend typed the code), which pays diamonds for 2 wins a day per opponent.</summary>
         public bool privateRoom;
+        /// <summary>Players at the table, this phone's player included (board games). 0 = the game's default.</summary>
+        public int seats;
+        /// <summary>Game-specific rule set picked on the mode screen, as an index into the game's Variants (Ludo: 0 Quick, 1 Classic).</summary>
+        public int variant;
 
         public static RoundMode Solo => new RoundMode { play = GameMode.Solo };
-        public static RoundMode VsBot(BotLevel level, int bots = 1) => new RoundMode { play = GameMode.Bot, level = level, bots = bots };
-        public static RoundMode SamePhone() => new RoundMode { play = GameMode.PassAndPlay };
+        public static RoundMode VsBot(BotLevel level, int bots = 1, int variant = 0) =>
+            new RoundMode { play = GameMode.Bot, level = level, bots = bots, seats = bots + 1, variant = variant };
+        public static RoundMode SamePhone(int seats = 2, int variant = 0) =>
+            new RoundMode { play = GameMode.PassAndPlay, seats = seats, variant = variant };
+
+        /// <summary>Players at the table: <see cref="seats"/> if set, else bots + 1, never below <paramref name="min"/> or above <paramref name="max"/>.</summary>
+        public int Seats(int min, int max)
+        {
+            var n = seats > 0 ? seats : bots + 1;
+            return n < min ? min : n > max ? max : n;
+        }
     }
 
     /// <summary>The one thing a mini-game hands back to the hub.</summary>
@@ -44,6 +57,11 @@ namespace Tapzy.Contract
         /// Score-target games leave it 0; the backend works it out from the score.
         /// </summary>
         public int tier;
+        /// <summary>
+        /// Solo games with a score target that also have a mode with their own win (Bubble Pop levels):
+        /// true when this round's <see cref="tier"/> decides the diamonds instead of the score.
+        /// </summary>
+        public bool ownWin;
         /// <summary>1 = first. 0 when not ranked.</summary>
         public int placement;
         /// <summary>A gameplay item (continue, undo, extra life) was used: the round pays coins only.</summary>

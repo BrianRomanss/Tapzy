@@ -28,6 +28,8 @@ MonoBehaviour:
   botLevels: 1
   passAndPlay: 0
   maxBots: 1
+  minPlayers: 2
+  variants: []
   maxScorePerSecond: 3
   scoreBase: 600
   minDuration: 15

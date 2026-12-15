@@ -28,7 +28,9 @@ MonoBehaviour:
   botLevels: 1
   passAndPlay: 0
   maxBots: 1
-  maxScorePerSecond: 6
-  scoreBase: 10
+  minPlayers: 2
+  variants: []
+  maxScorePerSecond: 10
+  scoreBase: 60
   minDuration: 2
   missionScore: 30

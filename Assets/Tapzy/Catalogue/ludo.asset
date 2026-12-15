@@ -26,8 +26,12 @@ MonoBehaviour:
   winHard: 2
   winOnline: 2
   botLevels: 1
-  passAndPlay: 0
+  passAndPlay: 1
   maxBots: 3
+  minPlayers: 2
+  variants:
+  - Quick
+  - Classic
   maxScorePerSecond: 20
   scoreBase: 600
   minDuration: 20

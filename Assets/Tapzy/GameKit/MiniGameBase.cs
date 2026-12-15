@@ -72,6 +72,18 @@ namespace Tapzy.GameKit
 
         /// <summary>Solo games that decide their own diamonds: 1 or 2 (0 = none). Score-target games leave it 0.</summary>
         protected int Tier { get; set; }
+
+        /// <summary>
+        /// Score-target games playing a mode with its own win (Bubble Pop levels): set true so the backend
+        /// pays by <see cref="Tier"/> instead of by the score.
+        /// </summary>
+        protected bool OwnWin { get; set; }
+
+        /// <summary>
+        /// The rule set this round plays, an index into [MiniGame] Variants. Board games get it from the
+        /// mode screen; solo games with more than one variant ask on the start screen, before OnStart runs.
+        /// </summary>
+        protected int Variant { get; private set; }
         protected bool Playing => state == State.Playing && !paused;
 
         protected int Score
@@ -144,6 +156,51 @@ namespace Tapzy.GameKit
             shakeLeft = shakeTime = Mathf.Max(0.01f, seconds);
         }
 
+        /// <summary>
+        /// A burst of dots flying out from <paramref name="pos"/> (Field coordinates) and fading: dust,
+        /// sparks, juice, fireworks. Cosmetic, so it uses Unity's random and leaves the seeded Rng alone.
+        /// </summary>
+        /// <param name="gravity">Downward pull in units/s²; 0 for an even burst, ~1500 for falling debris.</param>
+        protected void Burst(Vector2 pos, Color color, int count = 12, float speed = 520f, float size = 24f, float life = 0.6f, float gravity = 0f)
+        {
+            if (fxLayer == null) fxLayer = Ui.Node(Field, "Fx", Vector2.zero, new Vector2(Ui.W, Ui.H));
+            fxLayer.SetAsLastSibling();
+            for (var i = 0; i < count; i++)
+            {
+                var angle = (i + Random.value * 0.8f) / count * Mathf.PI * 2f;
+                var v = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * speed * Random.Range(0.45f, 1f);
+                var dot = Ui.Disc(fxLayer, color, pos, size * Random.Range(0.6f, 1.2f));
+                dot.raycastTarget = false;
+                sparks.Add(new Spark { image = dot, vel = v, life = life * Random.Range(0.7f, 1.1f), gravity = gravity });
+            }
+        }
+
+        /// <summary>
+        /// Freezes the game for a moment (GDD: 2 to 4 frames on big moments) so a hit lands with weight.
+        /// The clock and OnTick stop; effects keep playing.
+        /// </summary>
+        protected void HitStop(float seconds = 0.05f) => hitStopLeft = Mathf.Max(hitStopLeft, seconds);
+
+        /// <summary>
+        /// The combo counter (GDD feedback toolkit): "Combo x3" that grows bigger and shakes harder with
+        /// each step. Call it with the new count; <see cref="BreakCombo"/> fades it out quietly.
+        /// </summary>
+        protected void ShowCombo(int count, string label = "Combo x")
+        {
+            if (comboText == null)
+            {
+                comboText = Ui.Label(popLayer, "", 72, Theme.Coin, new Vector2(0f, 560f), new Vector2(900f, 110f), bold: true);
+                comboText.raycastTarget = false;
+            }
+            comboText.text = label + count;
+            comboText.color = Color.Lerp(Theme.Coin, Theme.Flame, Mathf.Clamp01((count - 2) / 6f));
+            comboStep = Mathf.Min(count, 10);
+            comboPunch = 1f;
+            comboHold = 1.6f;
+        }
+
+        protected void BreakCombo() => comboHold = Mathf.Min(comboHold, 0f);
+
         /// <summary>A full-screen colour flash that fades out in a fraction of a second.</summary>
         protected void Flash(Color color, float alpha = 0.35f)
         {
@@ -187,6 +244,7 @@ namespace Tapzy.GameKit
         const float ContinueBarWidth = 700f;
 
         struct PopText { public Text text; public float age; }
+        struct Spark { public Image image; public Vector2 vel; public float age, life, gravity; }
 
         State state = State.Ready;
         bool paused, continueUsed, swiped, pressValid;
@@ -196,6 +254,14 @@ namespace Tapzy.GameKit
         Text scoreText, timeText;
         GameObject overlay;
         readonly List<PopText> pops = new List<PopText>();
+        readonly List<Spark> sparks = new List<Spark>();
+        RectTransform fxLayer;
+        float hitStopLeft;
+        Text comboText;
+        float comboPunch, comboHold;
+        int comboStep;
+        bool built;
+        string[] soloVariants;
 
         // feedback
         int best, lastSecond = -1;
@@ -216,11 +282,23 @@ namespace Tapzy.GameKit
 
         void Start()
         {
+            var info = GetType().GetCustomAttribute<MiniGameAttribute>();
+            if (info != null && info.Kind != "Board" && !string.IsNullOrEmpty(info.Variants) && info.Variants.Contains(","))
+                soloVariants = info.Variants.Split(',');
+            if (soloVariants == null) Build(info != null && info.Kind == "Board" ? Mode.variant : 0);
+            ShowStart();
+        }
+
+        /// <summary>Builds the round once its variant is known.</summary>
+        void Build(int variant)
+        {
+            if (built) return;
+            built = true;
+            Variant = variant;
             TimeLeft = TimeLimit;
             OnStart();
             Score = score;
             UpdateClock();
-            ShowStart();
         }
 
         void BuildCanvas()
@@ -253,11 +331,13 @@ namespace Tapzy.GameKit
             var dt = Mathf.Min(Time.deltaTime, 0.05f);
             ReadPointer();
             TickPops(dt);
+            TickSparks(dt);
             TickFeedback(dt);
 
+            if (state == State.Playing && !built) Build(0); // started without the start screen (tests, screenshots)
             if (state == State.Ready)
             {
-                if (PointerDown && overlay != null)
+                if (PointerDown && overlay != null && built)
                 {
                     CloseOverlay();
                     state = State.Playing;
@@ -267,6 +347,11 @@ namespace Tapzy.GameKit
                 return;
             }
             if (state != State.Playing || paused) return;
+            if (hitStopLeft > 0f)
+            {
+                hitStopLeft -= Time.unscaledDeltaTime;
+                return;
+            }
 
             Elapsed += dt;
             if (TimeLimit > 0f)
@@ -303,6 +388,16 @@ namespace Tapzy.GameKit
 
         void TickFeedback(float dt)
         {
+            if (comboText != null)
+            {
+                comboPunch = Mathf.Max(0f, comboPunch - dt * 4f);
+                comboHold -= dt;
+                var alpha = Mathf.Clamp01(comboHold < 0f ? 1f + comboHold / 0.4f : 1f);
+                comboText.color = comboText.color.Alpha(alpha);
+                comboText.SetScale((1f + 0.08f * comboStep) * (1f + 0.35f * comboPunch));
+                var jitter = comboPunch * (4f + 2.5f * comboStep); // shakes harder with every step
+                comboText.rectTransform.anchoredPosition = new Vector2(0f, 560f) + new Vector2(Random.Range(-jitter, jitter), Random.Range(-jitter, jitter));
+            }
             if (scorePunch > 0f)
             {
                 scorePunch = Mathf.Max(0f, scorePunch - dt * 6f);
@@ -415,6 +510,28 @@ namespace Tapzy.GameKit
             }
         }
 
+        void TickSparks(float dt)
+        {
+            for (var i = sparks.Count - 1; i >= 0; i--)
+            {
+                var p = sparks[i];
+                p.age += dt;
+                if (p.age >= p.life || p.image == null)
+                {
+                    if (p.image != null) Destroy(p.image.gameObject);
+                    sparks.RemoveAt(i);
+                    continue;
+                }
+                p.vel *= 1f - Mathf.Min(1f, 2.5f * dt); // air drag, so bursts slow down instead of flying off
+                p.vel.y -= p.gravity * dt;
+                p.image.rectTransform.anchoredPosition += p.vel * dt;
+                var k = p.age / p.life;
+                p.image.color = p.image.color.Alpha(1f - k * k);
+                p.image.SetScale(1f - 0.5f * k);
+                sparks[i] = p;
+            }
+        }
+
         // ----- overlays -----
 
         RectTransform OpenOverlay(float dim)
@@ -439,6 +556,28 @@ namespace Tapzy.GameKit
             Ui.Label(root, info != null ? info.Title : name, 110, Theme.Text, new Vector2(0f, 220f), new Vector2(1000f, 160f), bold: true);
             if (!string.IsNullOrEmpty(Hint))
                 Ui.Label(root, Hint, 54, Theme.TextDim, new Vector2(0f, 80f), new Vector2(960f, 80f));
+            if (!built && soloVariants != null)
+            {
+                // solo games with two modes ask which one before the round is built
+                var key = "tapzy_variant_" + (info != null ? info.Id : name);
+                var last = Mathf.Clamp(PlayerPrefs.GetInt(key, 0), 0, soloVariants.Length - 1);
+                for (var i = 0; i < soloVariants.Length; i++)
+                {
+                    var index = i;
+                    var b = Ui.Btn(root, soloVariants[i], i == last ? Theme.Primary : Theme.PanelLight,
+                        new Vector2(0f, -120f - i * 180f), new Vector2(620f, 150f), () =>
+                        {
+                            PlayerPrefs.SetInt(key, index);
+                            Build(index);
+                            CloseOverlay();
+                            ClearPointer();
+                            pressValid = false;
+                            state = State.Playing;
+                        });
+                    if (i == last) b.gameObject.AddComponent<Pulse>();
+                }
+                return;
+            }
             Ui.Label(root, "Tap to start", 60, Theme.Coin, new Vector2(0f, -160f), new Vector2(900f, 90f), bold: true);
         }
 
@@ -462,7 +601,14 @@ namespace Tapzy.GameKit
                 paused = false;
                 TogglePause(); // rebuild with the new label
             });
-            Ui.Btn(root, "Quit", Theme.Bad, new Vector2(0f, -330f), new Vector2(560f, 130f), Quit);
+            Ui.Btn(root, Haptics.Enabled ? "Vibration: On" : "Vibration: Off", Theme.PanelLight, new Vector2(0f, -320f), new Vector2(560f, 130f), () =>
+            {
+                Haptics.Enabled = !Haptics.Enabled;
+                if (Haptics.Enabled) Haptics.Medium();
+                paused = false;
+                TogglePause();
+            });
+            Ui.Btn(root, "Quit", Theme.Bad, new Vector2(0f, -480f), new Vector2(560f, 130f), Quit);
         }
 
         void OnApplicationPause(bool pausing)
@@ -523,7 +669,7 @@ namespace Tapzy.GameKit
                 // a continue is a gameplay item, so the round pays coins only (ground rule 7)
                 Round.Report(new GameResult
                 {
-                    score = score, duration = Elapsed, won = Won || Tier > 0, tier = Tier, usedItem = continueUsed,
+                    score = score, duration = Elapsed, won = Won || Tier > 0, tier = Tier, usedItem = continueUsed, ownWin = OwnWin,
                     placement = Won ? 1 : 0
                 });
                 return;
