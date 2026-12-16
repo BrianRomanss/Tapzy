@@ -47,6 +47,55 @@ namespace Tapzy.Editor
             }
         }
 
+        const string AndroidMonoPath = "Builds/Android/Tapzy-mono-test.apk";
+
+        /// <summary>
+        /// A quick test APK: Mono instead of IL2CPP, 32-bit ARM only, so it builds in minutes and needs far less
+        /// memory. Good for checking ads, billing and online play on a phone; not for the store (Google Play
+        /// wants 64-bit). The store build's settings (IL2CPP, ARM64 + ARMv7) are put back afterwards.
+        /// </summary>
+        [MenuItem("Tapzy/Build Android APK (quick Mono test)")]
+        public static void BuildAndroidMonoTest()
+        {
+            TapzySetup.Run();
+
+            var android = UnityEditor.Build.NamedBuildTarget.Android;
+            if (PlayerSettings.GetApplicationIdentifier(android).StartsWith("com.UnityTechnologies"))
+                PlayerSettings.SetApplicationIdentifier(android, AndroidId);
+            var backend = PlayerSettings.GetScriptingBackend(android);
+            var architectures = PlayerSettings.Android.targetArchitectures;
+            var succeeded = false;
+            try
+            {
+                PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+                PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.Mono2x);
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7; // the only one Mono builds
+                PlayerSettings.Android.useCustomKeystore = false;
+                EditorUserBuildSettings.buildAppBundle = false;
+
+                var summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = EditorBuildSettings.scenes.Where(sc => sc.enabled).Select(sc => sc.path).ToArray(),
+                    locationPathName = AndroidMonoPath,
+                    target = BuildTarget.Android,
+                    options = BuildOptions.None
+                }).summary;
+                succeeded = summary.result == BuildResult.Succeeded;
+                if (succeeded)
+                    Debug.Log("Tapzy: Android Mono test build ready at " + summary.outputPath + " (" + summary.totalSize / (1024 * 1024) + " MB)");
+                else
+                    Debug.LogError("Tapzy: Android Mono test build failed with " + summary.totalErrors + " errors.");
+            }
+            finally
+            {
+                // the store build stays IL2CPP for 64-bit phones
+                PlayerSettings.SetScriptingBackend(android, backend);
+                PlayerSettings.Android.targetArchitectures = architectures;
+                AssetDatabase.SaveAssets();
+            }
+            if (!succeeded && Application.isBatchMode) EditorApplication.Exit(1);
+        }
+
         [MenuItem("Tapzy/Build Windows (test)")]
         public static void BuildWindows()
         {
