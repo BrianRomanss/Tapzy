@@ -79,7 +79,7 @@ namespace Tapzy.Online
             Call<StateResult>("getState", null, r => done?.Invoke(r.state), _ => done?.Invoke(Services.State));
         }
 
-        // ---------- daily systems (GDD v2): these Cloud Functions arrive with milestone 6 ----------
+        // ---------- daily systems (GDD v2): calendar, spin, missions, skins ----------
 
         public void CheckIn(Action<ActionReply> done) =>
             Call<ActionReply>("checkIn", null, done, e => done?.Invoke(Fail(e)));
@@ -101,6 +101,36 @@ namespace Tapzy.Online
 
         public void EquipSkin(string skinId, Action<ActionReply> done) =>
             Call<ActionReply>("equipSkin", new SkinArgs { skinId = skinId }, done, e => done?.Invoke(Fail(e)));
+
+        public void CreditPurchase(PurchaseReceipt receipt, Action<ActionReply> done) =>
+            Call<ActionReply>("creditPurchase", receipt, done, e => done?.Invoke(Fail(e)));
+
+        // ---------- online matches ----------
+
+        public void QuickMatch(string gameId, Action<MatchReply> done) =>
+            Call<MatchReply>("quickMatch", new GameArgs { gameId = gameId }, done, e => done?.Invoke(new MatchReply { status = "error", message = e }));
+
+        public void CancelMatch(string gameId) => Call<MatchReply>("cancelMatch", new GameArgs { gameId = gameId }, null, null);
+
+        public void CreateRoom(string gameId, Action<RoomReply> done) =>
+            Call<RoomReply>("createRoom", new GameArgs { gameId = gameId }, done, e => done?.Invoke(new RoomReply { message = e }));
+
+        public void JoinRoom(string code, Action<MatchReply> done) =>
+            Call<MatchReply>("joinRoom", new CodeArgs { code = code }, r =>
+            {
+                if (r.ok && r.match != null) r.status = "matched";
+                done?.Invoke(r);
+            }, e => done?.Invoke(new MatchReply { status = "error", message = e }));
+
+        public void MatchStatus(Action<MatchReply> done) =>
+            Call<MatchReply>("matchStatus", null, done, e => done?.Invoke(new MatchReply { status = "error", message = e }));
+
+        public void MatchPoll(string matchId, int since, Action<PollReply> done) =>
+            Call<PollReply>("matchPoll", new PollArgs { matchId = matchId, since = since }, done, _ => done?.Invoke(null));
+
+        public void MatchMove(string matchId, int seq, int seat, string data, bool rollDice, Action<MoveReply> done) =>
+            Call<MoveReply>("matchMove", new MoveArgs { matchId = matchId, seq = seq, seat = seat, data = data, rollDice = rollDice }, done,
+                e => done?.Invoke(new MoveReply { message = e, seq = -1 }));
 
         /// <summary>Seed 0 marks a round started without a connection: it can be played, but it won't count.</summary>
         const long OfflineSeed = 0;
@@ -145,8 +175,8 @@ namespace Tapzy.Online
         public void GetGiftCards(Action<List<GiftCard>> done) =>
             Call<CardsResult>("getGiftCards", null, r => done?.Invoke(r.cards), _ => done?.Invoke(new List<GiftCard>()));
 
-        public void RequestRedemption(string cardId, Action<ActionReply> done) =>
-            Call<ActionReply>("requestRedemption", new CardArgs { cardId = cardId }, done, e => done?.Invoke(Fail(e)));
+        public void RequestRedemption(string cardId, bool confirmedAdult, Action<ActionReply> done) =>
+            Call<ActionReply>("requestRedemption", new CardArgs { cardId = cardId, adult = confirmedAdult }, done, e => done?.Invoke(Fail(e)));
 
         public void SetDisplayName(string name, Action<ActionReply> done) =>
             Call<ActionReply>("setDisplayName", new NameArgs { name = name }, done, e => done?.Invoke(Fail(e)));
@@ -444,11 +474,14 @@ namespace Tapzy.Online
 
         [Serializable] class GameArgs { public string gameId; }
         [Serializable] class MissionArgs { public string missionId; }
-        [Serializable] class CardArgs { public string cardId; }
+        [Serializable] class CardArgs { public string cardId; public bool adult; }
         [Serializable] class NameArgs { public string name; }
         [Serializable] class DayArgs { public int day; }
         [Serializable] class IndexArgs { public int index; }
         [Serializable] class SpinArgs { public bool afterAd; }
         [Serializable] class SkinArgs { public string skinId; public bool withDiamonds; }
+        [Serializable] class CodeArgs { public string code; }
+        [Serializable] class PollArgs { public string matchId; public int since; }
+        [Serializable] class MoveArgs { public string matchId; public int seq; public int seat; public string data; public bool rollDice; }
     }
 }

@@ -8,7 +8,9 @@ backend, so nothing breaks while you work through this.
 | Path | What it is |
 |---|---|
 | `functions/` | The server: one Cloud Function (`api`) holding the coin rules, plus a weekly prize job |
-| `functions/src/rules.ts` | The economy (daily cap, missions, streaks, score checks); a port of `LocalBackend.cs` |
+| `functions/src/rules.ts` | The GDD v2 economy (coins, diamonds, Embers, per-game diamond limits, calendar, spin, missions, skins, score checks); a port of `LocalBackend.cs` |
+| `functions/src/purchases.ts` | Coin packs: the Play purchase check and refunds |
+| `functions/src/catalogue.json`, `skins.json` | Games and skins, exported from Unity (Tapzy > Online > Export Catalogue For Server) |
 | `functions/src/catalogue.json` | The server's copy of the games list. Re-export with **Tapzy > Online > Export Catalogue For Server** after changing games |
 | `firestore.rules` | Locks the database so only the server can touch it |
 | `admin/index.html` | Page for approving or rejecting gift card requests |
@@ -99,6 +101,55 @@ sign-in work only on a real Android phone. The smoke tests need the offline back
 4. `firebase deploy` uploads the function, the database rules and indexes, and the admin page.
    The indexes take a few minutes to build after the first deploy.
 
+## 8b. Coin packs (Google Play billing)
+
+The app sells four consumable coin packs. The server checks every purchase with Google before paying
+coins, and a scheduled function (`refundSweep`, every 6 hours) takes the coins of refunded packs back.
+
+1. **Play Console > Monetize > Products > In-app products**: create four products, all managed
+   (consumable), with exactly these ids, then activate them:
+
+   | Product id | Coins | Starting price |
+   |---|---|---|
+   | `tapzy.coins.small` | 1,500 | ₹19 |
+   | `tapzy.coins.medium` | 4,500 | ₹49 |
+   | `tapzy.coins.large` | 10,000 | ₹99 |
+   | `tapzy.coins.mega` | 22,000 | ₹199 |
+
+   The ids are in `Economy.CoinPacks` (Unity) and `functions/src/purchases.ts`; keep all three in step.
+   The shop shows Google's local price once the store answers.
+2. **Play Console > Setup > API access**: link the Google Cloud project of your Firebase project.
+   Then under **Users and permissions**, invite the functions' service account
+   (`<project-id>@appspot.gserviceaccount.com`, or the compute default account shown in Google Cloud)
+   with **View financial data** and **Manage orders and subscriptions**.
+3. In Google Cloud, enable the **Google Play Android Developer API** for the project.
+4. The next `firebase deploy` asks for two more values:
+   - **ANDROID_PACKAGE**: the app's package name, as in the Play Console.
+   - **ALLOW_TEST_PURCHASES**: `true` during the closed test, so license testers' purchases count;
+     `false` for release.
+5. Test with a license tester account (Play Console > Setup > License testing) on the closed-test track.
+
+## 8c. Online matches (Quick Match, Private Room)
+
+Nothing to switch on: the same `api` function serves online play once deployed. How it works:
+
+- **Quick Match** puts the player in `queues/{gameId}` and pairs them with whoever is waiting there. After
+  20 seconds without an opponent the app offers "Play a bot instead" (never a bot posing as a player).
+- **Private Room** makes a 6-digit code (`rooms/{code}`, valid 15 minutes) that a friend types in.
+- **The match** (`matches/{id}`) holds the seats, a shared seed and the move log. Each phone posts its moves
+  and applies the log in order, so both play the same match. Dice are rolled by the server. In Carrom and
+  Pool the shooter's phone uploads where every piece stopped, and the other phone snaps to it.
+- **Disconnects**: a phone that has not checked in for 30 seconds gets a stand-in bot, played by the other
+  phone under the absent player's seat. On return the hub offers "Rejoin", and the app replays the log.
+- **Results** pay diamonds only when both players report the same winner (or the other player left);
+  a win reported first is paid with a notice when the other result confirms it. `matchCleanup` deletes
+  matches after a day.
+- Online play needs a signed-in account (Google or phone), as the GDD asks.
+
+**Cost**: during a match each phone calls the server about once a second (polling). That is fine for the
+closed test; for launch, consider moving the move log to Realtime Database listeners (the GDD's
+recommendation) so phones are pushed new moves instead of asking.
+
 ## 9. Test on a phone
 
 1. Build and run on an Android phone. Playing a round should show coins, and the player
@@ -120,6 +171,9 @@ same coins twice.
 ## How the safety rules work
 
 - The app never writes coins. Every change goes through the `api` function, and `firestore.rules` blocks all direct access.
+- Coin packs pay only after the server has checked the purchase token with Google, once per purchase
+  (keyed by the token). The app consumes the purchase only after the server says yes; if anything fails
+  in between, Google hands the purchase back on the next launch. Refunds take the coins back.
 - Each round needs a seed from the server, can be submitted only once, cannot claim to last
   longer than the time that really passed, and its score must fit the game's limits.
 - Days roll over at midnight India time on the server's clock, so changing the phone's date does nothing.

@@ -1,4 +1,5 @@
 using System;
+using Tapzy.Contract;
 using Tapzy.Core;
 using Tapzy.UI;
 using UnityEngine;
@@ -20,11 +21,13 @@ namespace Tapzy.Hub
             "• Skins only change looks and sounds. A continue, undo or extra life makes that round pay coins only.\n" +
             "• Each game pays diamonds for wins up to its own daily limit. Pass and Play on one phone pays coins only.";
 
+        // keep in step with admin/privacy.html (the full policy, hosted with the admin page)
         public const string PrivacyText =
-            "Draft. The final policy is published before release.\n\n" +
+            "Draft. The full policy is published before release.\n\n" +
             "Tapzy stores your display name, your play history and, once you sign in, your phone number " +
             "or Google email address. It is kept on our servers (Google Firebase, in India) and is used to " +
-            "run the game, prevent abuse and deliver rewards. " +
+            "run the game, prevent abuse and deliver rewards. Coin packs are paid through Google Play: we " +
+            "never see your card details. Ads are shown by Google AdMob, which uses your phone's advertising ID.\n\n" +
             "You can erase your data at any time with Delete my data in Profile.";
 
         static RectTransform Open(HubController hub, float height, out RectTransform panel)
@@ -195,6 +198,194 @@ namespace Tapzy.Hub
             Ui.Label(panel, title, 70, Theme.Text, new Vector2(0f, 550f), new Vector2(880f, 90f), bold: true, outline: false);
             Ui.Label(panel, body, 36, Theme.TextDim, new Vector2(0f, 20f), new Vector2(840f, 900f), TextAnchor.UpperLeft);
             Kit.Btn(panel, "OK", Theme.Primary, new Vector2(0f, -540f), new Vector2(560f, 130f), () => Close(root));
+        }
+
+        /// <summary>
+        /// The last step before diamonds leave the wallet: the card, its price, the balance after, and an
+        /// "I am 18 or older" box that must be ticked before the request can be sent.
+        /// </summary>
+        public static void Redeem(HubController hub, GiftCard card, int diamonds, Action onRequest)
+        {
+            var root = Open(hub, 1040f, out var panel);
+            Kit.Draw(panel, Icon.Gift, new Vector2(0f, 380f), 120f);
+            Ui.Label(panel, "₹" + card.rupees + " " + card.brand, 64, Theme.Text, new Vector2(0f, 250f), new Vector2(880f, 84f), bold: true, outline: false);
+            Ui.Label(panel, Ui.Coins(card.price) + " diamonds now. " + Ui.Coins(Mathf.Max(0, diamonds - card.price)) + " left after.",
+                38, Theme.TextDim, new Vector2(0f, 160f), new Vector2(860f, 60f));
+            Ui.Label(panel, "We review every request and send the code within 3 days. If it is not approved, your diamonds come back.",
+                32, Theme.TextDim, new Vector2(0f, 70f), new Vector2(820f, 110f));
+
+            // the 18+ box: tapping it (or its label) toggles it, and the request button waits for it
+            var adult = false;
+            var box = Kit.Shape(panel, Theme.Inset, new Vector2(-330f, -60f), new Vector2(76f, 76f), 16f);
+            var tick = Kit.Shape(box.transform, Theme.Good, Vector2.zero, new Vector2(48f, 48f), 10f);
+            tick.gameObject.SetActive(false);
+            Ui.Label(panel, "I am 18 or older", 42, Theme.Text, new Vector2(60f, -60f), new Vector2(640f, 76f), TextAnchor.MiddleLeft, bold: true, outline: false);
+            UnityEngine.UI.Button request = null;
+            Kit.Tap(Ui.Node(panel, "AdultToggle", new Vector2(0f, -60f), new Vector2(820f, 100f)), () =>
+            {
+                adult = !adult;
+                tick.gameObject.SetActive(adult);
+                request.interactable = adult;
+                Haptics.Light();
+            });
+
+            request = Kit.Btn(panel, "Request gift card", Theme.Good, new Vector2(0f, -240f), new Vector2(640f, 130f), () =>
+            {
+                if (!adult) return;
+                Close(root);
+                onRequest?.Invoke();
+            });
+            request.interactable = false;
+            Kit.Btn(panel, "Cancel", Theme.PanelLight, new Vector2(0f, -400f), new Vector2(640f, 120f), () => Close(root));
+        }
+
+        // ---------- online lobby (GDD: Quick Match, Private Room, reconnects) ----------
+
+        /// <summary>Runs a callback every frame while a popup is open (the search timer).</summary>
+        class Ticker : MonoBehaviour
+        {
+            public Action<float> tick;
+            void Update() => tick?.Invoke(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>
+        /// Quick Match: searches for a player. After 20 seconds it offers a bot instead; the match is never
+        /// secretly filled with a bot pretending to be a person (GDD).
+        /// </summary>
+        public static void Searching(HubController hub, GameDefinition game)
+        {
+            var root = Open(hub, 820f, out var panel);
+            Kit.Draw(panel, Icon.Globe, new Vector2(0f, 270f), 120f).gameObject.AddComponent<Pulse>();
+            Ui.Label(panel, "Finding a player...", 60, Theme.Text, new Vector2(0f, 140f), new Vector2(880f, 84f), bold: true, outline: false);
+            var line = Ui.Label(panel, game.title + " · online 1v1", 36, Theme.TextDim, new Vector2(0f, 60f), new Vector2(860f, 56f));
+            var botBtn = Kit.Btn(panel, "Play a bot instead", Theme.Coin, new Vector2(0f, -110f), new Vector2(640f, 130f), () =>
+            {
+                Services.Match.CancelSearch(game.id);
+                Close(root);
+                hub.StartGame(game, RoundMode.VsBot(BotLevel.Medium));
+            });
+            botBtn.gameObject.SetActive(false);
+            Kit.Btn(panel, "Cancel", Theme.PanelLight, new Vector2(0f, -280f), new Vector2(640f, 120f), () =>
+            {
+                Services.Match.CancelSearch(game.id);
+                Close(root);
+            });
+
+            var seconds = 0f;
+            root.gameObject.AddComponent<Ticker>().tick = dt =>
+            {
+                seconds += dt;
+                line.text = game.title + " · searching " + Mathf.FloorToInt(seconds) + " s";
+                if (seconds >= MatchService.OfferBotAfterSeconds && !botBtn.gameObject.activeSelf)
+                {
+                    botBtn.gameObject.SetActive(true);
+                    line.text = "No one is free right now. Keep waiting, or play a bot.";
+                }
+            };
+            Services.Match.QuickMatch(game.id, reply =>
+            {
+                if (root == null) return;
+                if (reply.Matched)
+                {
+                    Close(root);
+                    Services.Match.Play(game, reply.match);
+                }
+                else if (reply.status == "signin" || reply.status == "offline")
+                {
+                    Close(root);
+                    hub.Toast(reply.message);
+                }
+            });
+        }
+
+        /// <summary>Private Room: make a 6-digit code for a friend, or type in theirs.</summary>
+        public static void Room(HubController hub, GameDefinition game)
+        {
+            var root = Open(hub, 1000f, out var panel);
+            Ui.Label(panel, "Private Room", 64, Theme.Text, new Vector2(0f, 400f), new Vector2(880f, 84f), bold: true, outline: false);
+            Ui.Label(panel, "Play " + game.title + " with a friend. Wins here pay diamonds twice a day per friend.", 34, Theme.TextDim,
+                new Vector2(0f, 300f), new Vector2(840f, 100f));
+
+            Kit.Btn(panel, "Make a room", Theme.Good, new Vector2(0f, 150f), new Vector2(640f, 130f), () =>
+            {
+                Close(root);
+                HostRoom(hub, game);
+            });
+
+            Ui.Label(panel, "or join with a code", 34, Theme.TextDim, new Vector2(0f, 30f), new Vector2(840f, 50f));
+            var code = "";
+            var field = Ui.Input(panel, "", "6-digit code", new Vector2(0f, -70f), new Vector2(640f, 120f), v => code = v, null, 6);
+            field.contentType = InputField.ContentType.IntegerNumber;
+            field.onValueChanged.AddListener(v => code = v);
+            Kit.Btn(panel, "Join", Theme.Coin, new Vector2(0f, -220f), new Vector2(640f, 120f), () =>
+            {
+                if ((code ?? "").Trim().Length != 6)
+                {
+                    hub.Toast("Room codes have 6 digits.");
+                    return;
+                }
+                Services.Match.JoinRoom(code, reply =>
+                {
+                    if (!reply.Matched)
+                    {
+                        hub.Toast(string.IsNullOrEmpty(reply.message) ? "Could not join that room." : reply.message);
+                        return;
+                    }
+                    Close(root);
+                    var g = Services.Catalogue.Find(reply.match.gameId) ?? game;
+                    Services.Match.Play(g, reply.match);
+                });
+            });
+            Kit.Btn(panel, "Cancel", Theme.PanelLight, new Vector2(0f, -380f), new Vector2(640f, 110f), () => Close(root));
+        }
+
+        static void HostRoom(HubController hub, GameDefinition game)
+        {
+            var root = Open(hub, 820f, out var panel);
+            Ui.Label(panel, "Your room code", 48, Theme.TextDim, new Vector2(0f, 290f), new Vector2(880f, 70f), bold: true, outline: false);
+            var codeText = Ui.Label(panel, "......", 120, Theme.Coin, new Vector2(0f, 160f), new Vector2(880f, 150f), bold: true, outline: false);
+            var line = Ui.Label(panel, "Making a room...", 36, Theme.TextDim, new Vector2(0f, 40f), new Vector2(840f, 60f));
+            string code = null;
+            Kit.Btn(panel, "Copy code", Theme.PanelLight, new Vector2(0f, -110f), new Vector2(640f, 120f), () =>
+            {
+                if (code == null) return;
+                GUIUtility.systemCopyBuffer = code;
+                hub.Toast("Code copied: send it to your friend");
+            });
+            Kit.Btn(panel, "Cancel", Theme.PanelLight, new Vector2(0f, -270f), new Vector2(640f, 110f), () =>
+            {
+                Services.Match.CancelSearch(null);
+                Close(root);
+            });
+            Services.Match.CreateRoom(game.id, room =>
+            {
+                if (root == null) return;
+                if (!room.ok)
+                {
+                    line.text = string.IsNullOrEmpty(room.message) ? "Could not make a room." : room.message;
+                    return;
+                }
+                code = room.code;
+                codeText.text = room.code.Substring(0, 3) + " " + room.code.Substring(3);
+                line.text = "Waiting for your friend to type it in...";
+            }, match =>
+            {
+                if (root == null) return;
+                Close(root);
+                Services.Match.Play(game, match);
+            });
+        }
+
+        /// <summary>A match is still running on the server (the app closed or the connection dropped): back in, or leave it.</summary>
+        public static void Rejoin(HubController hub, MatchInfo match)
+        {
+            var game = Services.Catalogue.Find(match.gameId);
+            if (game == null) return;
+            var opponent = "";
+            for (var i = 0; i < match.names.Count; i++)
+                if (i != match.seat) opponent = match.names[i];
+            Confirm(hub, "Match in progress", game.title + " vs " + opponent + ". A bot has been covering your turns.",
+                "Rejoin", () => Services.Match.Play(game, match));
         }
 
         public static void Confirm(HubController hub, string title, string body, string yes, Action onYes)

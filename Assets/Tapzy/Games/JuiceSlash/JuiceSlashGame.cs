@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Tapzy.GameKit;
 using Tapzy.UI;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace Tapzy.Games.JuiceSlash
@@ -13,7 +14,11 @@ namespace Tapzy.Games.JuiceSlash
     ///
     /// Slicing 3 or more fruit in one swipe is a combo worth +1 per fruit. Special fruit: golden
     /// (slice it again and again for a bonus), frost (slows everything for 3 s), frenzy banana
-    /// (a fruit storm for 4 s). The fruit are flat stand-ins until the 3D fruit arrive (plan step 17).
+    /// (a fruit storm for 4 s).
+    ///
+    /// The fruit are the Blender models (Tools/Blender/fruit.py) on a fixed 2D play plane, seen by an
+    /// orthographic camera lined up with the Field (1 unit = 100 px). A slice swaps the whole fruit for
+    /// its two pre-cut halves, turned so the cut runs along the swipe, and throws them apart (GDD).
     ///
     /// Score: 1 per fruit, the combo bonus, 2 per golden hit and 10 for its last.
     /// </summary>
@@ -21,6 +26,8 @@ namespace Tapzy.Games.JuiceSlash
         Variants = "Classic,Timed 60s", MaxScorePerSecond = 15f, ScoreBase = 60f, MinDuration = 3f, MissionScore = 60)]
     public class JuiceSlashGame : MiniGameBase
     {
+        const float PxPerUnit = 100f;   // the fruit models are sized so 1 unit is 100 px of the Field
+        const float HalfLife = 1.1f;
         const float Gravity = 2200f;
         const float LaunchY = -1050f;
         const float SliceExtra = 20f;   // a little forgiving: a near miss with a thumb should still cut
@@ -52,7 +59,8 @@ namespace Tapzy.Games.JuiceSlash
         class Thing
         {
             public Kind kind;
-            public Image body;
+            public Transform body;
+            public Vector3 axis;        // tumble axis
             public Vector2 pos, vel;
             public float spin, angle, radius, sparkTimer;
             public int hits;
@@ -68,8 +76,17 @@ namespace Tapzy.Games.JuiceSlash
             public bool gravity;
         }
 
+        /// <summary>A pre-cut half flying away after a slice.</summary>
+        class Half
+        {
+            public Transform body;
+            public Vector2 pos, vel;
+            public Vector3 axis;
+            public float spin, age;
+        }
+
         readonly List<Thing> things = new List<Thing>();
-        readonly List<Fade> pieces = new List<Fade>();
+        readonly List<Half> halves = new List<Half>();
         readonly List<Fade> trails = new List<Fade>();
         readonly List<Fade> splats = new List<Fade>();
         readonly List<Image> hearts = new List<Image>();
@@ -80,7 +97,15 @@ namespace Tapzy.Games.JuiceSlash
         bool hasLast;
         Vector2 lastPointer;
 
+        Camera cam;
+        Color trailColour = Theme.Diamond;   // the Trail skin's glow
+        bool fireTrail;                       // the epic Fire Trail also throws embers
+        Transform world;
+        ModelSet models;
+        readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
+
         bool Timed => Variant == 1;
+        protected override bool World3D => true;
         protected override float TimeLimit => Timed ? 60f : 0f;
         protected override bool AllowContinue => !Timed;
         protected override string Hint => "Swipe to slice fruit";
@@ -90,7 +115,15 @@ namespace Tapzy.Games.JuiceSlash
 
         protected override void OnStart()
         {
-            splatLayer = Ui.Node(Field, "Splats", Vector2.zero, new Vector2(Ui.W, Ui.H));
+            trailColour = SkinColour("Trail") ?? Theme.Diamond;
+            fireTrail = SkinOf("Trail") == "fire_trail";
+            BuildWorld();
+            // juice splats stain the background, behind the fruit: on a canvas the camera draws first
+            var back = Ui.Canvas("BackCanvas", -10);
+            back.renderMode = RenderMode.ScreenSpaceCamera;
+            back.worldCamera = cam;
+            back.planeDistance = 40f;
+            splatLayer = Ui.Node(back.transform, "Splats", Vector2.zero, new Vector2(Ui.W, Ui.H));
             tint = Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Theme.Diamond.Alpha(0f), false);
             tint.raycastTarget = false;
             if (!Timed)
@@ -125,7 +158,7 @@ namespace Tapzy.Games.JuiceSlash
 
             HandleSlicing();
             MoveThings(fdt);
-            TickFades(pieces, dt);
+            TickHalves(dt);
             TickFades(trails, dt);
             TickFades(splats, dt);
         }
@@ -176,27 +209,13 @@ namespace Tapzy.Games.JuiceSlash
         {
             var look = LookOf(kind);
             var t = new Thing { kind = kind, pos = pos, vel = vel, spin = Rand(-120f, 120f), radius = look.radius };
-            if (kind == Kind.Bomb)
-            {
-                t.body = Disc(pos, look.radius * 2f, Theme.Dark);
-                Ui.Disc(t.body.transform, Theme.Bad.Alpha(0.6f), Vector2.zero, look.radius * 1.2f);
-                Ui.Box(t.body.transform, Theme.TextDim, new Vector2(0f, look.radius * 0.95f), new Vector2(14f, 36f), null, false);
-                Sfx.Blip(90f, 0.2f, 0.12f); // the fuse hisses as it comes up
-            }
-            else if (kind == Kind.Banana)
-            {
-                t.body = Box(pos, new Vector2(look.radius * 2.4f, look.radius * 0.9f), look.skin);
-                Ui.Box(t.body.transform, look.skin.Shade(0.75f), new Vector2(look.radius * 1.1f, 0f), new Vector2(18f, 22f), null, false);
-            }
-            else
-            {
-                t.body = Disc(pos, look.radius * 2f, look.skin);
-                if (kind == Kind.Watermelon)
-                    for (var s = -1; s <= 1; s++)
-                        Ui.Box(t.body.transform, look.skin.Shade(0.7f), new Vector2(s * 50f, 0f), new Vector2(12f, look.radius * 1.6f), null, false);
-                Ui.Disc(t.body.transform, Color.Lerp(look.skin, Color.white, 0.55f), new Vector2(-look.radius * 0.3f, look.radius * 0.3f), look.radius * 0.7f);
-                if (kind == Kind.Golden) Ui.Disc(t.body.transform, Color.white.Alpha(0.5f), Vector2.zero, look.radius * 0.5f);
-            }
+            // a 3D tumble about a random axis, cosmetic, so Unity's random leaves the round's seed alone
+            t.axis = Random.onUnitSphere;
+            t.spin = Mathf.Sign(t.spin) * (120f + Mathf.Abs(t.spin) * 1.5f);
+            t.body = SpawnModel(kind == Kind.Bomb ? "Bomb" : kind.ToString(), kind);
+            t.body.localRotation = Random.rotation;
+            t.body.localPosition = World(pos);
+            if (kind == Kind.Bomb) Sfx.Blip(90f, 0.2f, 0.12f); // the fuse hisses as it comes up
             things.Add(t);
         }
 
@@ -299,7 +318,7 @@ namespace Tapzy.Games.JuiceSlash
             if (!last)
             {
                 t.vel = new Vector2(t.vel.x * 0.3f + dir.normalized.x * 120f, Mathf.Max(t.vel.y, 700f));
-                t.body.SetScale(1.15f);
+                t.body.localScale = Vector3.one * 1.15f;
                 return;
             }
             things.RemoveAt(index);
@@ -311,32 +330,126 @@ namespace Tapzy.Games.JuiceSlash
             Destroy(t.body.gameObject);
         }
 
-        /// <summary>The fruit splits along the swipe: two halves with a flesh-coloured cut face push apart along the swipe normal and spin.</summary>
+        /// <summary>
+        /// The fruit splits along the swipe: its two pre-cut halves take its place, turned so the cut runs
+        /// along the swipe and tipped so both juicy faces show, then fly apart and tumble under gravity.
+        /// </summary>
         void SplitHalves(Thing t, Vector2 dir, Look look)
         {
             var d = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector2.right;
-            var normal = new Vector2(-d.y, d.x);
-            var cutAngle = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+            var swipe = new Vector3(d.x, d.y, 0f);
+            // the halves separate along the model's x axis: point it across the swipe, with y along it
+            var cut = Quaternion.LookRotation(Vector3.forward, swipe);
+            var name = t.kind.ToString();
             for (var s = -1; s <= 1; s += 2)
             {
-                var half = Disc(t.pos + normal * s * 12f, t.radius * 2f, look.skin);
-                half.type = Image.Type.Filled;
-                half.fillMethod = Image.FillMethod.Radial360;
-                half.fillAmount = 0.5f;
-                half.fillOrigin = (int)Image.Origin360.Left;
-                var face = Ui.Disc(half.transform, look.flesh, Vector2.zero, t.radius * 1.7f);
-                face.type = Image.Type.Filled;
-                face.fillMethod = Image.FillMethod.Radial360;
-                face.fillAmount = 0.5f;
-                face.fillOrigin = (int)Image.Origin360.Left;
-                // the flat side of a half disc filled from the left lies along x; turn it onto the cut
-                half.SetRot(cutAngle + (s > 0 ? 0f : 180f));
-                pieces.Add(new Fade
+                var half = SpawnModel(name + (s < 0 ? "_HalfA" : "_HalfB"), t.kind);
+                // half A's cut face looks along +x, half B's along -x: opposite tips turn both towards the camera
+                half.localRotation = cut * Quaternion.AngleAxis(s < 0 ? 40f : -40f, Vector3.up);
+                half.localPosition = World(t.pos);
+                half.localScale = t.body.localScale;
+                var away = half.localRotation * (s < 0 ? Vector3.left : Vector3.right);
+                halves.Add(new Half
                 {
-                    image = half, vel = t.vel * 0.25f + normal * s * 420f + Vector2.up * 120f, life = 0.9f,
-                    colour = look.skin, gravity = true, spin = s * Rand(180f, 360f)
+                    body = half, pos = t.pos,
+                    vel = t.vel * 0.25f + new Vector2(away.x, away.y).normalized * 420f + Vector2.up * 160f,
+                    axis = swipe, spin = s * Random.Range(160f, 300f)
                 });
             }
+        }
+
+        void TickHalves(float dt)
+        {
+            for (var i = halves.Count - 1; i >= 0; i--)
+            {
+                var h = halves[i];
+                h.age += dt;
+                if (h.age >= HalfLife || h.pos.y < LaunchY - 200f)
+                {
+                    Destroy(h.body.gameObject);
+                    halves.RemoveAt(i);
+                    continue;
+                }
+                h.vel.y -= Gravity * dt;
+                h.pos += h.vel * dt;
+                h.body.localPosition = World(h.pos);
+                h.body.localRotation = Quaternion.AngleAxis(h.spin * dt, h.axis) * h.body.localRotation;
+                var k = h.age / HalfLife;
+                if (k > 0.75f) h.body.localScale = Vector3.one * Mathf.Lerp(1f, 0.2f, (k - 0.75f) / 0.25f);
+            }
+        }
+
+        // ----- the 3D scene -----
+
+        static Vector3 World(Vector2 field) => new Vector3(field.x / PxPerUnit, field.y / PxPerUnit, 0f);
+
+        void BuildWorld()
+        {
+            cam = Camera.main;
+            if (cam == null) cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 100f;
+            cam.transform.rotation = Quaternion.identity;
+
+            world = new GameObject("Fruit3D").transform;
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.3f;
+            sun.transform.rotation = Quaternion.Euler(35f, -25f, 0f);
+            sun.transform.SetParent(world, true);
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.55f, 0.52f, 0.6f);
+
+            models = ModelSet.Load("JuiceSlash");
+            if (models == null) Debug.LogError("Juice Slash: no model set. Run Tapzy > Setup Project.");
+            FrameCamera();
+        }
+
+        /// <summary>Lines the orthographic camera up with the Field, so a fruit at Field (x, y) sits at world (x, y) / 100.</summary>
+        void FrameCamera()
+        {
+            if (cam == null) return;
+            var top = FieldToScreen(new Vector2(0f, Ui.H * 0.5f));
+            var bottom = FieldToScreen(new Vector2(0f, -Ui.H * 0.5f));
+            var pixelsPerUnit = Mathf.Max(1f, top.y - bottom.y) / (Ui.H / PxPerUnit);
+            cam.orthographicSize = Screen.height * 0.5f / pixelsPerUnit;
+            var centre = FieldToScreen(Vector2.zero);
+            var offset = (new Vector2(Screen.width, Screen.height) * 0.5f - centre) / pixelsPerUnit;
+            cam.transform.position = new Vector3(offset.x, offset.y, -20f); // follows the Field, shake included
+        }
+
+        void LateUpdate() => FrameCamera();
+
+        Transform SpawnModel(string mesh, Kind kind)
+        {
+            if (models == null) return new GameObject(mesh).transform;
+            var slots = models.Slots(mesh);
+            var mats = new Material[Mathf.Max(1, slots.Length)];
+            for (var i = 0; i < mats.Length; i++) mats[i] = MaterialFor(i < slots.Length ? slots[i] : "", kind);
+            var go = models.Spawn(mesh, mats, world);
+            go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            return go.transform;
+        }
+
+        /// <summary>One material per Blender slot name: skin and flesh take the fruit's painted textures.</summary>
+        Material MaterialFor(string slot, Kind kind)
+        {
+            var key = kind + "/" + slot;
+            if (materials.TryGetValue(key, out var m)) return m;
+            var id = kind.ToString().ToLowerInvariant();
+            if (slot.Contains("Skin"))
+                m = kind == Kind.Golden ? models.Material(models.Texture("juice_golden_skin"), 0.8f, 0.75f)
+                    : models.Material(models.Texture("juice_" + id + "_skin"), kind == Kind.Frost ? 0.85f : 0.55f);
+            else if (slot.Contains("Flesh")) m = models.Material(models.Texture("juice_" + id + "_flesh"), 0.65f);
+            else if (slot.Contains("Leaf")) m = models.Material(null, 0.4f, 0f, Theme.Hex("43A047"));
+            else if (slot.Contains("Fuse")) m = models.Material(null, 0.2f, 0f, Theme.Hex("C8A26B"));
+            else if (slot.Contains("Metal")) m = models.Material(null, 0.7f, 0.9f, Theme.Hex("8C8C99"));
+            else if (slot.Contains("Spark")) m = models.Material(null, 0.5f, 0f, Theme.Hex("FFE066"));
+            else if (slot.Contains("Bomb")) m = models.Material(models.Texture("juice_bomb"), 0.7f, 0.3f);
+            else m = models.Material(null, 0.3f, 0f, Theme.Hex(kind == Kind.Banana ? "4A3018" : "5D3A1A")); // stems and stalks
+            materials[key] = m;
+            return m;
         }
 
         /// <summary>Juice in the fruit's colour on the background, fading over 2 seconds.</summary>
@@ -379,10 +492,11 @@ namespace Tapzy.Games.JuiceSlash
             var speed = d.magnitude / Mathf.Max(Time.deltaTime, 0.001f);
             var width = Mathf.Clamp(speed / 260f, 8f, 34f);
             var angle = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
-            var glow = Box((from + to) * 0.5f, new Vector2(d.magnitude + width, width * 2.2f), Theme.Diamond.Alpha(0.35f), false);
+            var glow = Box((from + to) * 0.5f, new Vector2(d.magnitude + width, width * 2.2f), trailColour.Alpha(0.35f), false);
             glow.SetRot(angle);
             glow.raycastTarget = false;
-            trails.Add(new Fade { image = glow, life = TrailLife, colour = Theme.Diamond.Alpha(0.35f) });
+            trails.Add(new Fade { image = glow, life = TrailLife, colour = trailColour.Alpha(0.35f) });
+            if (fireTrail && Random.value < 0.6f) Burst(to, Random.value < 0.5f ? Theme.Flame : Theme.Coin, 2, 160f, 14f, 0.3f, -400f); // embers rise
             var core = Box((from + to) * 0.5f, new Vector2(d.magnitude + width, width), Color.white, false);
             core.SetRot(angle);
             core.raycastTarget = false;
@@ -406,9 +520,9 @@ namespace Tapzy.Games.JuiceSlash
                 t.vel.y -= Gravity * dt;
                 t.pos += t.vel * dt;
                 t.angle += t.spin * dt;
-                t.body.SetPos(t.pos);
-                t.body.SetRot(t.angle);
-                if (t.body.transform.localScale.x > 1f) t.body.SetScale(Mathf.MoveTowards(t.body.transform.localScale.x, 1f, dt * 2f));
+                t.body.localPosition = World(t.pos);
+                t.body.localRotation = Quaternion.AngleAxis(t.spin * dt, t.axis) * t.body.localRotation;
+                if (t.body.localScale.x > 1f) t.body.localScale = Vector3.one * Mathf.MoveTowards(t.body.localScale.x, 1f, dt * 2f);
                 if (t.bomb)
                 {
                     // fuse sparkles
@@ -416,8 +530,9 @@ namespace Tapzy.Games.JuiceSlash
                     if (t.sparkTimer <= 0f)
                     {
                         t.sparkTimer = 0.07f;
-                        var rad = (t.angle + 90f) * Mathf.Deg2Rad;
-                        Burst(t.pos + new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)) * (t.radius + 20f), Theme.Coin, 2, 160f, 10f, 0.25f);
+                        // from the tip of the fuse, wherever the tumble has turned it
+                        var tip = t.body.TransformPoint(new Vector3(0f, 1.27f, 0f)) * PxPerUnit;
+                        Burst(new Vector2(tip.x, tip.y), Theme.Coin, 2, 160f, 10f, 0.25f);
                     }
                 }
                 if (t.vel.y >= 0f || t.pos.y > LaunchY - 60f) continue;

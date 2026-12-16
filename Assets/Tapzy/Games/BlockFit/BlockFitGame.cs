@@ -22,6 +22,11 @@ namespace Tapzy.Games.BlockFit
         MaxScorePerSecond = 60f, ScoreBase = 600f, MinDuration = 5f, MissionScore = 250)]
     public class BlockFitGame : MiniGameBase
     {
+        /// <summary>Block colours: the Blocks skin's palette (colour only; blocks have no colour rules).</summary>
+        Color[] palette = Theme.Palette;
+
+        static Color[] Hexes(params string[] hex) => System.Array.ConvertAll(hex, Theme.Hex);
+
         const int N = 8;
         const float Pitch = 120f;
         const float CellSize = 112f;
@@ -102,6 +107,15 @@ namespace Tapzy.Games.BlockFit
 
         protected override void OnStart()
         {
+            palette = SkinOf("Blocks") switch
+            {
+                "pastel_blocks" => Hexes("FFB3C7", "B3E5FF", "C8F7C5", "FFF1A8", "D9C2FF", "FFD1A8"),
+                "wooden_blocks" => Hexes("C8935A", "A9713D", "E0B27A", "8B5A2B", "D9A066", "B07A47"),
+                "jelly_blocks" => Hexes("FF4D8D", "4DD8FF", "7CFF8A", "FFE14D", "C07CFF", "FF9A4D"),
+                "neon_blocks" => Hexes("FF2BD6", "00F0FF", "39FF14", "FFF000", "B026FF", "FF6A00"),
+                "galaxy_blocks" => Hexes("6E3BD8", "3A2A8C", "9B5CFF", "2F5BD3", "C04AE0", "5B3FD0"),
+                _ => Theme.Palette
+            };
             danger = Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Theme.Bad.Alpha(0f), false);
             danger.raycastTarget = false;
             Box(GridCentre, new Vector2(N * Pitch + 30f, N * Pitch + 30f), Theme.Dark);
@@ -367,8 +381,8 @@ namespace Tapzy.Games.BlockFit
             {
                 Score += PerfectBonus;
                 Pop("Perfect Clear! +" + PerfectBonus, GridCentre, Theme.Coin, 96);
-                for (var i = 0; i < Theme.Palette.Length; i++)
-                    Burst(GridCentre + new Vector2(Rand(-380f, 380f), Rand(-200f, 300f)), Theme.Palette[i], 16, 900f, 26f, 1.1f, 1400f);
+                for (var i = 0; i < palette.Length; i++)
+                    Burst(GridCentre + new Vector2(Rand(-380f, 380f), Rand(-200f, 300f)), palette[i], 16, 900f, 26f, 1.1f, 1400f);
                 Flash(Theme.Coin, 0.4f);
                 HitStop(0.08f);
                 Haptics.Strong();
@@ -434,7 +448,7 @@ namespace Tapzy.Games.BlockFit
 
         Piece MakePiece(Vector2Int[] cells, Vector2 pos)
         {
-            var p = new Piece { cells = cells, color = Theme.Palette[Rand(0, Theme.Palette.Length)] };
+            var p = new Piece { cells = cells, color = palette[Rand(0, palette.Length)] };
             foreach (var c in cells)
             {
                 p.w = Mathf.Max(p.w, c.x + 1);

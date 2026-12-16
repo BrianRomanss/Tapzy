@@ -3,12 +3,47 @@ using System.Collections.Generic;
 
 namespace Tapzy.Core
 {
+    /// <summary>A coin pack sold through Google Play billing (GDD: Monetisation). Coins only, never diamonds.</summary>
+    public class CoinPack
+    {
+        /// <summary>The Play Console product id (a consumable).</summary>
+        public string id;
+        public string name;
+        public int coins;
+        /// <summary>The GDD's starting price in rupees, shown until the store reports the real local price.</summary>
+        public int rupees;
+    }
+
+    /// <summary>A purchase the store reported, sent to the backend to be checked and credited once.</summary>
+    [Serializable]
+    public class PurchaseReceipt
+    {
+        public string productId;
+        /// <summary>Google's order id (GPA.xxxx), or the test store's transaction id.</summary>
+        public string orderId;
+        /// <summary>What the server checks with the Google Play Developer API.</summary>
+        public string purchaseToken;
+        /// <summary>"GooglePlay", or "fake" for the editor's test store.</summary>
+        public string store;
+    }
+
     /// <summary>
-    /// Starting values from GDD v2 (Dec 2026). They live on the server once the backend exists
-    /// (Firebase Remote Config); the client copy is used by the local stand-in and for display.
+    /// Starting values from GDD v2 (Dec 2026). The server keeps its own copy (functions/src/rules.ts);
+    /// keep the two in step. The client copy is used by the local stand-in and for display.
     /// </summary>
     public static class Economy
     {
+        // ----- coin packs: Google Play billing, coins only (the GDD's starting prices) -----
+        public static readonly CoinPack[] CoinPacks =
+        {
+            new CoinPack { id = "tapzy.coins.small", name = "Small", coins = 1500, rupees = 19 },
+            new CoinPack { id = "tapzy.coins.medium", name = "Medium", coins = 4500, rupees = 49 },
+            new CoinPack { id = "tapzy.coins.large", name = "Large", coins = 10000, rupees = 99 },
+            new CoinPack { id = "tapzy.coins.mega", name = "Mega", coins = 22000, rupees = 199 },
+        };
+
+        public static CoinPack PackFor(string productId) => System.Array.Find(CoinPacks, p => p.id == productId);
+
         // ----- diamonds: the only currency that becomes a gift card -----
         public const int DiamondsPerRupee = 300;
         /// <summary>Shown on Home as "diamonds today x / 50": the 34 the games can pay plus 16 from daily missions.</summary>
@@ -373,6 +408,70 @@ namespace Tapzy.Core
         public int diamonds; // granted by this action, if any
         public int embers;   // granted by this action, if any
         public PlayerState state;
+    }
+
+    // ---------- online matches ----------
+
+    /// <summary>An online match this player is in: seats are numbered the same on every phone.</summary>
+    [Serializable]
+    public class MatchInfo
+    {
+        public string matchId;
+        public string gameId;
+        /// <summary>This player's seat (0 moves first).</summary>
+        public int seat;
+        public List<string> names = new List<string>();
+        /// <summary>The match's shared seed (the same opening on every phone).</summary>
+        public long seed;
+        public bool privateRoom;
+    }
+
+    [Serializable]
+    public class MatchReply
+    {
+        /// <summary>"waiting", "matched", "none", "signin" (sign in first) or "offline".</summary>
+        public string status;
+        public bool ok;
+        public string message;
+        public MatchInfo match;
+
+        public bool Matched => status == "matched" && match != null && !string.IsNullOrEmpty(match.matchId);
+    }
+
+    [Serializable]
+    public class RoomReply
+    {
+        public bool ok;
+        public string code;
+        public string message;
+    }
+
+    [Serializable]
+    public class LogEntry
+    {
+        public int seq;
+        public int seat;
+        public string data;
+        public int dice;
+    }
+
+    [Serializable]
+    public class PollReply
+    {
+        /// <summary>"live", "over", or "gone".</summary>
+        public string status;
+        public List<LogEntry> moves = new List<LogEntry>();
+        /// <summary>Seconds since each seat's phone was heard from.</summary>
+        public List<int> away = new List<int>();
+    }
+
+    [Serializable]
+    public class MoveReply
+    {
+        public bool ok;
+        public string message;
+        public int dice;
+        public int seq;
     }
 
     /// <summary>Answer to a Google or phone sign-in step.</summary>

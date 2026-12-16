@@ -27,6 +27,8 @@ namespace Tapzy.Core
         public int winOnline = 2;
         public bool botLevels = true;
         public bool passAndPlay;
+        /// <summary>Plays online 1v1 (Quick Match and Private Room).</summary>
+        public bool online;
         public int maxBots = 1;
         public int minPlayers = 2;
         /// <summary>Rule sets for the mode screen, default first. Empty when the game has only one.</summary>

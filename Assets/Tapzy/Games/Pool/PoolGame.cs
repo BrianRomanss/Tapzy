@@ -1,655 +1,835 @@
 using System.Collections.Generic;
+using Tapzy.Contract;
 using Tapzy.GameKit;
+using Tapzy.GameKit.Match;
 using Tapzy.UI;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
+using Ball = Tapzy.Games.Pool.PoolTable.Ball;
 
 namespace Tapzy.Games.Pool
 {
     /// <summary>
-    /// A short game of pool against a computer opponent. You play the four blue balls, the bot
-    /// plays the four pink ones, and the black ball decides the game. Press anywhere, pull back
-    /// and let go to shoot the white cue ball the opposite way.
+    /// Tapzy Pool in 3D (GDD v2): 8-ball, 1v1. The Blender table, balls and cue under a fixed camera
+    /// tilted a little from straight down, with the table's long side up the screen; the physics stays
+    /// flat (<see cref="PoolTable"/>, which also holds the rules).
     ///
-    /// Rules: pot one of your own balls and you shoot again. A ball of the other colour still
-    /// counts for its owner. Potting the cue ball, or hitting nothing at all, is a foul: the
-    /// other side gets two shots. Once your four are down, pot the black to win. Potting the
-    /// black any earlier, or together with a foul, loses the game. After 60 shots in total,
-    /// whoever has potted more wins.
+    /// Controls: drag on the table to turn the cue round the cue ball; pull the power slider on the right
+    /// down and let go to shoot; set spin on the cue-ball icon. With ball in hand, drag the cue ball.
+    /// On the 8, tap a pocket to call it (it is called for you from your aim until you do).
     ///
-    /// Score: 40 per own ball, 300 for winning, minus 20 per foul.
+    /// Modes: vs a bot (aim noise by level), two players on one phone, online 1v1. The guideline
+    /// shows the cue ball's path, the first ball hit and where it goes, and gets shorter on Hard and online.
+    ///
+    /// Score (the phone's first player): 40 per own ball, +50 clean break, +20 per extra ball in a combo,
+    /// +30 for a bank, 300 for winning, minus 20 per foul.
     /// </summary>
-    [MiniGame("pool", "Tapzy Pool", Kind = "Board", Colour = "1E9E6A", Order = 6, DiamondLimit = 5,
-        MaxScorePerSecond = 3f, ScoreBase = 600f, MinDuration = 15f, MissionScore = 200)]
+    [MiniGame("pool", "Tapzy Pool", Kind = "Board", Colour = "1E9E6A", Order = 6, DiamondLimit = 5, PassAndPlay = true, Online = true,
+        MaxScorePerSecond = 3f, ScoreBase = 1000f, MinDuration = 15f, MissionScore = 200)]
     public class PoolGame : MiniGameBase
     {
-        const int Mine = 0, Theirs = 1, Black = 2, Cue = 3;
-        const int BallsEach = 4;
-        const int MaxTurns = 60;
+        const float TurnSeconds = 30f;
+        const int IdleLimit = 3;
+        const int MaxTurns = 160;            // a backstop: then fewer balls left wins
+        const float TableFieldY = 30f;
+        const float TableFieldWidth = 790f;  // the table's short side, rails included
+        const float TableFieldHeight = 1390f;
+        const float CameraElevation = 76f;
+        const float CameraDistance = 34f;
+        const float OutW = PoolTable.W + 2f * 1.6f, OutL = PoolTable.L + 2f * 1.6f; // rails included
 
-        // table, in units from its centre
-        const float HalfW = 380f, HalfH = 570f;
-        const float BallR = 26f;
-        const float PocketCatch = 42f;
-        const float Rail = 36f;
+        static readonly Vector2 SliderTop = new Vector2(470f, 560f), SliderBottom = new Vector2(470f, -600f);
+        static readonly Vector2 SpinAt = new Vector2(-468f, -700f);
+        const float SpinSize = 112f;
 
-        // physics
-        const float Friction = 300f;        // steady slowing, units per second squared
-        const float Drag = 0.5f;            // extra slowing in proportion to speed
-        const float MaxShot = 2800f, MinShot = 350f;
-        const float BallBounce = 0.95f, WallBounce = 0.7f;
-        const float StepSeconds = 1f / 240f;
+        string tableSkin = "classic_green", cueSkin = "classic";
+        bool fireTrail;
+        float trailTimer;
 
-        const float HumanSeconds = 20f;
-        const int IdleLimit = 3;            // turns the player may sleep through before the round is forfeited
-        const float BarWidth = 600f;
+        enum Phase { Aim, Strike, Moving, Pause, Over }
+        enum Drag { None, Aim, Power, Spin, Place }
 
-        static readonly Vector2 TableCentre = new Vector2(0f, 150f);
-        static readonly Vector2 HeadSpot = new Vector2(0f, -HalfH * 0.5f);
-        static readonly Vector2 FootSpot = new Vector2(0f, HalfH * 0.42f);
-        static readonly Vector2[] Pockets =
-        {
-            new Vector2(-HalfW + 20f, -HalfH + 20f), new Vector2(HalfW - 20f, -HalfH + 20f),
-            new Vector2(-HalfW + 20f, HalfH - 20f), new Vector2(HalfW - 20f, HalfH - 20f),
-            new Vector2(-HalfW + 4f, 0f), new Vector2(HalfW - 4f, 0f) // the two side pockets come last
-        };
-
-        enum Phase { Aim, BotThink, Moving, Pause, Over }
-
-        class Piece
-        {
-            public int kind;
-            public Vector2 pos, vel;
-            public bool active = true;
-            public Image image;
-        }
-
-        readonly List<Piece> pieces = new List<Piece>();
-        readonly List<Piece> potted = new List<Piece>();
-        readonly int[] pocketed = new int[2];
-        readonly Image[] aimDots = new Image[10];
-        Image ghost;
-        Piece cue, blackBall;
-        Bot bot;
-
+        PoolTable table;
+        TurnManager<Shot> match;
+        OnlineLink<Shot> online;
         Phase phase;
-        int turn;                // 0 = player, 1 = bot
-        int extraShots;          // shots still owed to the side at the table after a foul
-        int turnsTaken, idleStreak, ownLeftBefore;
-        int winner = -1;         // set by the black ball
-        float timer, moveTime, lastClick = -1f;
-        bool pulling, won, hitSomething, shootAgain;
-        string endReason;
-        Vector2 botShot;
+        Drag drag;
+        int turn, calledPocket = -1, turnsTaken;
+        bool userCalled, won, onEightAtShot;
+        float timer, slowLeft, power, shownPower, pressY, strikeLeft, lastClick = -1f, lastThud = -1f, glow;
+        Vector2 aim = Vector2.right, shownAim = Vector2.right, spin;
+        Shot pending;
+        Shot? botPlan;
+        System.Action afterPause;
+        readonly string[] names = new string[2];
 
-        Text status, myTally, botTally;
-        Image timeBar;
+        // 3D
+        Camera cam;
+        Transform world, cue;
+        readonly Dictionary<Ball, Transform> bodies = new Dictionary<Ball, Transform>();
+        readonly Dictionary<Ball, float> sinking = new Dictionary<Ball, float>();
 
-        protected override string Hint => "Pull back. Pot the blues.";
+        // screen
+        readonly List<Image> dots = new List<Image>();
+        Image ghost, pocketGlow, sliderFill, sliderKnob, spinDot, placeHint;
+        readonly Image[] avatarRing = new Image[2], avatar = new Image[2];
+        readonly Text[] nameText = new Text[2], tallyText = new Text[2];
+        Text status;
+        readonly List<(Image image, float age, float life)> fades = new List<(Image, float, float)>();
+
+        protected override string Hint => "Sink your group, then the 8!";
+        protected override bool World3D => true;
+        protected override Color Background => Theme.Hex("1A1638");
+
+        bool LocalTurn => match != null && match.WaitingForMove && match.CurrentPlayer.Kind == SeatKind.Local;
+
+        /// <summary>How far the guideline reaches: the cue ball's path, then the hit ball's. Shorter on Hard and online (GDD).</summary>
+        (float cuePath, float ballPath) Guide =>
+            Mode.play == GameMode.Online ? (5f, 1f)
+            : Mode.play == GameMode.Bot && Mode.level == BotLevel.Easy ? (40f, 4f)
+            : Mode.play == GameMode.Bot && Mode.level == BotLevel.Hard ? (6f, 1.2f)
+            : (14f, 2.5f);
 
         // ---------- setup ----------
 
         protected override void OnStart()
         {
-            bot = Bots.ForLevel(Rng, 1, Mode.level, 0.25f, 0.8f)[0];
-            BuildTable();
+            table = new PoolTable(Rng);
+            table.Click += (speed, at) => Sound(ref lastClick, 1500f, speed, 0.025f);
+            table.Thud += (speed, at) => Sound(ref lastThud, 170f, speed, 0.06f);
+            table.Dropped += OnDropped;
 
-            // a diamond of nine at the far end: black in the middle, colours mixed around it
-            var layout = new[] { Mine, Theirs, Mine, Mine, Black, Theirs, Theirs, Mine, Theirs };
-            var flip = Rng.Next(2) == 1;
-            var counts = new[] { 1, 2, 3, 2, 1 };
-            var gap = BallR * 2f + 1f;
-            var n = 0;
-            for (var row = 0; row < counts.Length; row++)
+            BuildWorld();
+            BuildScreen();
+
+            var seats = Seats.For<Shot>(Mode, 2, Rng, BotShot, 0f, 1f);
+            for (var i = 0; i < 2; i++) names[i] = seats[i].Name;
+            match = new TurnManager<Shot>(seats, OnMove, TurnSeconds);
+            match.TurnStarted += OnTurnStarted;
+            match.TimedOut += OnTimedOut;
+            // online: shots go through the match log, with where every ball came to rest on the shooter's phone
+            if (OnlinePlay)
+                online = new OnlineLink<Shot>(match, null,
+                    seat => new BotPlayer<Shot>(new Bot(names[seat] + "'s stand-in", BotPreset.Medium), BotShot), PlayAhead);
+            match.Timer.WarningTick += s =>
             {
-                for (var i = 0; i < counts[row]; i++)
-                {
-                    var kind = layout[n++];
-                    if (flip && kind != Black) kind = 1 - kind;
-                    var pos = FootSpot + new Vector2((i - (counts[row] - 1) * 0.5f) * gap, (row - 2) * gap * 0.866f);
-                    AddBall(kind, pos);
-                }
-            }
-            cue = AddBall(Cue, HeadSpot);
-
-            for (var i = 0; i < aimDots.Length; i++)
-            {
-                aimDots[i] = Disc(Vector2.zero, 14f, Color.white);
-                aimDots[i].Show(false);
-            }
-            ghost = Disc(Vector2.zero, BallR * 2f, Color.white.Alpha(0.4f));
-            ghost.Show(false);
-
-            BuildControls();
-            BeginTurn(0);
-            Draw();
-        }
-
-        void BuildTable()
-        {
-            var wood = Theme.Hex("6B3F1D");
-            var felt = Theme.Hex("1F8A5B");
-            Box(TableCentre, new Vector2((HalfW + Rail) * 2f, (HalfH + Rail) * 2f), wood);
-            Box(TableCentre, new Vector2(HalfW * 2f, HalfH * 2f), felt, false);
-            Box(TableCentre + new Vector2(0f, HeadSpot.y), new Vector2(HalfW * 2f, 4f), felt.Shade(1.25f), false);
-            Disc(TableCentre + FootSpot, 14f, felt.Shade(1.25f));
-            foreach (var p in Pockets) Disc(TableCentre + p, 92f, Theme.Dark);
-        }
-
-        void BuildControls()
-        {
-            myTally = Ui.Label(Field, "", 40, Theme.Palette[1], new Vector2(-270f, -540f), new Vector2(500f, 60f), TextAnchor.MiddleLeft, null, true);
-            botTally = Ui.Label(Field, "", 40, Theme.Palette[0], new Vector2(270f, -540f), new Vector2(500f, 60f), TextAnchor.MiddleRight, null, true);
-            status = Label("", new Vector2(0f, -615f), 50, Theme.Text, 1040f);
-            Box(new Vector2(0f, -675f), new Vector2(BarWidth, 14f), Theme.PanelLight);
-            timeBar = Box(new Vector2(0f, -675f), new Vector2(BarWidth, 14f), Theme.Coin);
-            Ui.Label(Field, "Press anywhere, pull back and let go to shoot", 30, Theme.TextDim, new Vector2(0f, -745f), new Vector2(1000f, 44f));
-            Ui.Label(Field, "Pot your four blues, then the black", 30, Theme.TextDim, new Vector2(0f, -790f), new Vector2(1000f, 44f));
+                if (LocalTurn) Sfx.Blip(990f, 0.05f, 0.2f);
+            };
+            for (var i = 0; i < 2; i++) nameText[i].text = names[i];
             ShowTally();
+            match.Start(0);
+            Draw(0f);
         }
 
-        Piece AddBall(int kind, Vector2 pos)
+        void BuildWorld()
         {
-            var colour = kind == Mine ? Theme.Palette[1] : kind == Theirs ? Theme.Palette[0] : kind == Black ? Theme.Hex("15151F") : Color.white;
-            var piece = new Piece { kind = kind, pos = pos };
-            piece.image = Disc(Vector2.zero, BallR * 2f, colour);
-            // the bot's balls and the black carry a white spot, so the sides differ by more than colour
-            if (kind == Mine) Ui.Disc(piece.image.transform, colour.Shade(0.75f), Vector2.zero, BallR);
-            else if (kind == Theirs) Ui.Disc(piece.image.transform, Color.white, Vector2.zero, BallR);
-            else if (kind == Black) Ui.Disc(piece.image.transform, Color.white, Vector2.zero, BallR * 0.7f);
-            pieces.Add(piece);
-            if (kind == Black) blackBall = piece;
-            return piece;
+            cam = Camera.main;
+            if (cam == null) cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            cam.orthographic = false; // game scenes start with the 2D games' orthographic camera
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Background;
+            cam.nearClipPlane = 1f;
+            cam.farClipPlane = 120f;
+
+            // equipped skins: table textures share the skin's key; cue keys drop their "_cue"
+            tableSkin = SkinOf("Table") ?? "classic_green";
+            cueSkin = (SkinOf("Cue") ?? "classic").Replace("_cue", "");
+            fireTrail = cueSkin == "fire_trail";
+            world = new GameObject("Table3D").transform;
+            var sun = new GameObject("Lamp").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.2f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.6f;
+            sun.transform.rotation = Quaternion.Euler(68f, 20f, 0f);
+            sun.transform.SetParent(world, true);
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.5f, 0.5f, 0.56f);
+
+            var models = ModelSet.Load("Pool");
+            if (models == null)
+            {
+                Debug.LogError("Pool: no model set. Run Tapzy > Setup Project.");
+                return;
+            }
+            var felt = models.Material(models.Texture("pool_felt_" + tableSkin), 0.05f);
+            models.Spawn("Table_Bed", felt, world);
+            models.Spawn("Table_Cushions", felt, world);
+            models.Spawn("Table_Rails", models.Material(models.Texture("pool_rail_" + tableSkin), 0.45f), world);
+            models.Spawn("Table_Pockets", models.Material(null, 0.1f, 0f, Theme.Hex("141018")), world);
+
+            foreach (var b in table.Balls)
+            {
+                var go = models.Spawn("Ball", models.Material(models.Texture("pool_ball_" + b.number), 0.85f), world, "Ball_" + b.number);
+                go.transform.localRotation = Quaternion.Euler(Rand(0f, 360f), Rand(0f, 360f), Rand(0f, 360f));
+                bodies[b] = go.transform;
+            }
+            cue = models.Spawn("Cue", models.Material(models.Texture("pool_cue_" + cueSkin), 0.75f), world).transform;
         }
 
-        int Left(int kind) => BallsEach - pocketed[kind];
+        void BuildScreen()
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                var d = Disc(Vector2.zero, 12f, Color.white);
+                d.Show(false);
+                dots.Add(d);
+            }
+            ghost = Ring(Vector2.zero, 30f, Color.white.Alpha(0.75f));
+            ghost.Show(false);
+            pocketGlow = Ring(Vector2.zero, 90f, Theme.Coin);
+            pocketGlow.Show(false);
+            placeHint = Ring(Vector2.zero, 60f, Theme.Good);
+            placeHint.Show(false);
+
+            // the power slider: pull the knob down, let go to shoot
+            var mid = (SliderTop + SliderBottom) * 0.5f;
+            var length = SliderTop.y - SliderBottom.y;
+            Box(mid, new Vector2(70f, length + 30f), Theme.Inset.Alpha(0.85f));
+            sliderFill = Box(SliderTop, new Vector2(46f, 0f), Theme.Good);
+            sliderFill.rectTransform.pivot = new Vector2(0.5f, 1f);
+            sliderKnob = Box(SliderTop, new Vector2(84f, 40f), Theme.Coin);
+            Ui.Label(Field, "POWER", 24, Theme.TextDim, SliderBottom + new Vector2(0f, -44f), new Vector2(140f, 34f), bold: true);
+
+            // the spin icon: a cue ball with a red dot where the cue will strike
+            Disc(SpinAt, SpinSize + 8f, Theme.Inset);
+            Disc(SpinAt, SpinSize, Theme.Hex("F7F3EA"));
+            spinDot = Disc(SpinAt, 22f, Theme.Hex("D7261E"));
+            Ui.Label(Field, "SPIN", 24, Theme.TextDim, SpinAt + new Vector2(0f, -82f), new Vector2(140f, 34f), bold: true);
+
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var side = seat == 0 ? -1f : 1f;
+                var at = new Vector2(side * 450f, -860f);
+                Ring(at, 120f, Theme.PanelLight);
+                avatarRing[seat] = Ring(at, 120f, Theme.Coin);
+                avatarRing[seat].type = Image.Type.Filled;
+                avatarRing[seat].fillMethod = Image.FillMethod.Radial360;
+                avatarRing[seat].fillOrigin = (int)Image.Origin360.Top;
+                avatarRing[seat].fillClockwise = false;
+                avatar[seat] = Disc(at, 80f, seat == 0 ? Theme.Hex("F7C21B") : Theme.Hex("1F4FD1"));
+                var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+                nameText[seat] = Ui.Label(Field, "", 32, Theme.Text, new Vector2(side * 250f, -838f), new Vector2(260f, 44f), align, null, true);
+                tallyText[seat] = Ui.Label(Field, "", 26, Theme.TextDim, new Vector2(side * 250f, -882f), new Vector2(260f, 40f), align);
+            }
+            status = Ui.Label(Field, "", 34, Theme.Text, new Vector2(0f, -790f), new Vector2(700f, 50f), bold: true);
+        }
+
+        Image Ring(Vector2 pos, float size, Color colour)
+        {
+            var img = Disc(pos, size, colour);
+            img.sprite = Kit.RingSprite;
+            return img;
+        }
 
         void ShowTally()
         {
-            myTally.text = "YOU " + pocketed[Mine] + "/" + BallsEach;
-            botTally.text = bot.Label + " " + pocketed[Theirs] + "/" + BallsEach;
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var g = table.GroupOf[seat];
+                tallyText[seat].text = g < 0 ? "Open table"
+                    : table.OnEight(seat) ? "On the 8!"
+                    : (g == PoolTable.Solids ? "Solids" : "Stripes") + " · " + table.Remaining(g) + " left";
+            }
         }
 
-        // ---------- turn flow ----------
+        // ---------- turns ----------
 
-        void BeginTurn(int player)
+        void OnTurnStarted(Turn<Shot> t)
         {
-            turn = player;
-            pulling = false;
-            HideAim();
-            var onBlack = Left(player == 0 ? Mine : Theirs) == 0;
-            var twoShots = extraShots > 0 ? "  (2 shots)" : "";
+            turn = t.Seat;
+            phase = Phase.Aim;
+            drag = Drag.None;
+            power = 0f;
+            spin = Vector2.zero;
+            botPlan = null;
+            userCalled = false;
+            calledPocket = -1;
+            aim = DefaultAim();
+            turnsTaken++;
 
-            if (player == 0)
+            var player = match.CurrentPlayer;
+            string text;
+            if (player.Kind == SeatKind.Local)
             {
-                phase = Phase.Aim;
-                timer = HumanSeconds;
-                status.text = (onBlack ? "Pot the black!" : "Your turn!") + twoShots;
-                status.color = Theme.Text;
+                text = Mode.play == GameMode.PassAndPlay ? names[turn] + " to shoot" : t.Again ? "Shoot again!" : "Your shot";
+                if (match.NeedsHandOff) Pop("Pass to " + names[turn], new Vector2(0f, TableFieldY), Theme.Coin, 84);
             }
             else
             {
-                phase = Phase.BotThink;
-                timer = bot.ThinkTime() + 0.5f;
-                status.text = bot.Name + " is aiming" + twoShots;
-                status.color = Theme.Palette[0];
-                var skill = bot.Blunders(Rng) ? bot.Skill * 0.3f : bot.Skill;
-                botShot = PlanShot(Theirs, skill);
-                ShowAim(botShot.normalized, Mathf.InverseLerp(MinShot, MaxShot, botShot.magnitude));
-            }
-        }
-
-        protected override void OnTick(float dt)
-        {
-            timer -= dt;
-            switch (phase)
-            {
-                case Phase.Aim:
-                    TickAim();
-                    break;
-
-                case Phase.BotThink:
-                    if (timer <= 0f) Shoot(botShot);
-                    break;
-
-                case Phase.Moving:
-                    moveTime += dt;
-                    for (var left = dt; left > 0f; left -= StepSeconds) Step(Mathf.Min(left, StepSeconds));
-                    if (AllStill() || moveTime > 12f) EndShot();
-                    break;
-
-                case Phase.Pause:
-                    if (timer <= 0f) AfterShot();
-                    break;
-
-                case Phase.Over:
-                    if (timer <= 0f)
-                    {
-                        EndRound(won);
-                    }
-                    break;
-            }
-            Draw();
-        }
-
-        void TickAim()
-        {
-            if (PointerDown)
-            {
-                idleStreak = 0;
-                pulling = true;
-            }
-
-            if (pulling && (PointerHeld || PointerUp))
-            {
-                // slingshot: the cue ball flies the opposite way to the pull, harder the further you pull
-                var pull = PointerDownPos - PointerPos;
-                var power = Mathf.Clamp01((pull.magnitude - 20f) / 380f);
-                var valid = power > 0.03f;
-                if (valid)
+                text = player.Name + " is aiming";
+                if (player is BotPlayer<Shot> bp)
                 {
-                    ShowAim(pull.normalized, power);
-                    status.text = "Power " + Mathf.RoundToInt(power * 100f) + "%";
-                }
-                else HideAim();
-
-                if (PointerUp)
-                {
-                    pulling = false;
-                    if (valid) Shoot(pull.normalized * Mathf.Lerp(MinShot, MaxShot, power));
-                    else HideAim();
-                    return;
+                    botPlan = Plan(turn, bp.Bot);
+                    if (table.BallInHand) table.CueBall.pos = botPlan.Value.cue;
+                    calledPocket = botPlan.Value.pocket;
                 }
             }
+            if (table.Breaking) text = player.Kind == SeatKind.Local ? "Break! Place the cue ball, then shoot" : text;
+            else if (table.BallInHand && player.Kind == SeatKind.Local) text = "Ball in hand: drag the cue ball";
+            else if (table.OnEight(turn) && player.Kind == SeatKind.Local) text = "On the 8: tap a pocket to call it";
+            status.text = text;
+            ShowTally();
+        }
 
-            if (timer > 0f) return;
-            // out of time: take a reasonable shot for the player, or forfeit if they have gone
-            idleStreak++;
-            if (idleStreak >= IdleLimit)
+        Vector2 DefaultAim()
+        {
+            if (table.Breaking) return Vector2.right;
+            Ball nearest = null;
+            foreach (var b in table.Balls)
+                if (table.Legal(turn, b) && (nearest == null || (b.pos - table.CueBall.pos).sqrMagnitude < (nearest.pos - table.CueBall.pos).sqrMagnitude))
+                    nearest = b;
+            return nearest != null ? (nearest.pos - table.CueBall.pos).normalized : Vector2.right;
+        }
+
+        Shot BotShot(Bot bot)
+        {
+            var plan = botPlan ?? Plan(turn, bot);
+            botPlan = null;
+            return plan;
+        }
+
+        // pool is less forgiving than carrom, so the preset's aim spread is scaled down
+        Shot Plan(int seat, Bot bot) =>
+            table.PlanShot(seat, bot.Preset.AimNoiseDegrees * 0.4f * (bot.Blunders(Rng) ? 2.5f : 1f), Rng);
+
+        void OnTimedOut(int seat)
+        {
+            if (Mode.play == GameMode.Bot && seat == 0 && match.MissedTurns(0) >= IdleLimit)
             {
                 GameOver(1, "Timed out");
                 return;
             }
-            Shoot(PlanShot(Mine, 0.7f));
+            if (match.CurrentPlayer.Kind != SeatKind.Local) return;
+            match.CurrentTurn.Submit(table.PlanShot(seat, 2f, Rng));
         }
 
-        void Shoot(Vector2 velocity)
+        /// <summary>Online: plays the shot out on a copy of the table and attaches where every ball stopped (GDD).</summary>
+        Shot PlayAhead(int seat, Shot shot)
         {
-            HideAim();
-            cue.vel = velocity;
-            potted.Clear();
-            hitSomething = false;
-            ownLeftBefore = Left(turn == 0 ? Mine : Theirs);
-            phase = Phase.Moving;
-            moveTime = 0f;
+            var ahead = table.Clone();
+            ahead.Shoot(shot);
+            ahead.Settle();
+            shot.final = ahead.Snapshot();
+            return shot;
+        }
+
+        void OnMove(int seat, Shot shot)
+        {
+            if (phase == Phase.Over) return;
+            pending = shot;
+            if (shot.pocket >= 0) calledPocket = shot.pocket;
+            if (table.BallInHand && table.CanPlace(shot.cue)) table.CueBall.pos = shot.cue;
+            aim = shot.vel.normalized;
+            shownPower = Mathf.Max(shownPower, Mathf.InverseLerp(PoolTable.MinShot, PoolTable.MaxShot, shot.vel.magnitude));
+            phase = Phase.Strike;
+            strikeLeft = 0.09f;
+            HideGuide();
             status.text = "";
-            Sfx.Blip(260f, 0.06f, 0.3f);
         }
 
-        // ---------- physics ----------
-
-        void Step(float h)
+        void Strike()
         {
-            foreach (var p in pieces)
+            onEightAtShot = table.OnEight(turn);
+            table.Shoot(pending);
+            phase = Phase.Moving;
+            Sfx.Blip(900f, 0.04f, Mathf.Lerp(0.12f, 0.35f, shownPower));
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
+            shownPower = 0f;
+        }
+
+        // ---------- per frame ----------
+
+        protected override void OnTick(float dt)
+        {
+            timer -= dt;
+            online?.Tick();
+            match.Tick(dt);
+            switch (phase)
             {
-                if (!p.active) continue;
-                var speed = p.vel.magnitude;
-                if (speed <= 0f) continue;
-                var slowed = speed - (Friction + Drag * speed) * h;
-                p.vel = slowed < 10f ? Vector2.zero : p.vel * (slowed / speed);
-                p.pos += p.vel * h;
-            }
-
-            const float min = BallR * 2f;
-            for (var i = 0; i < pieces.Count; i++)
-            {
-                var a = pieces[i];
-                if (!a.active) continue;
-                for (var j = i + 1; j < pieces.Count; j++)
-                {
-                    var b = pieces[j];
-                    if (!b.active) continue;
-                    var d = b.pos - a.pos;
-                    var distSq = d.sqrMagnitude;
-                    if (distSq >= min * min || distSq < 0.0001f) continue;
-
-                    var dist = Mathf.Sqrt(distSq);
-                    var n = d / dist;
-                    var overlap = (min - dist) * 0.5f;
-                    a.pos -= n * overlap;
-                    b.pos += n * overlap;
-
-                    var closing = Vector2.Dot(b.vel - a.vel, n);
-                    if (closing >= 0f) continue;
-                    if (a == cue || b == cue) hitSomething = true;
-                    var impulse = -(1f + BallBounce) * closing * 0.5f; // equal masses
-                    a.vel -= n * impulse;
-                    b.vel += n * impulse;
-                    Click(760f, -closing);
-                }
-            }
-
-            foreach (var p in pieces)
-            {
-                if (!p.active) continue;
-                foreach (var pocket in Pockets)
-                {
-                    if ((p.pos - pocket).sqrMagnitude > PocketCatch * PocketCatch) continue;
-                    p.active = false;
-                    p.vel = Vector2.zero;
-                    potted.Add(p);
-                    Sfx.Blip(p.kind == Cue ? 180f : 990f, 0.1f, 0.3f);
+                case Phase.Aim:
+                    if (LocalTurn) TickInput();
+                    else if (botPlan.HasValue && match.WaitingForMove)
+                    {
+                        // the bot lines up: the cue swings round to its aim and draws back
+                        aim = Vector3.Slerp(aim, botPlan.Value.vel.normalized, 1f - Mathf.Exp(-6f * dt));
+                        power = Mathf.MoveTowards(power, Mathf.InverseLerp(PoolTable.MinShot, PoolTable.MaxShot, botPlan.Value.vel.magnitude), dt);
+                        ShowGuide(false);
+                    }
                     break;
-                }
-                if (!p.active) continue;
 
-                float limitX = HalfW - BallR, limitY = HalfH - BallR;
-                if (p.pos.x < -limitX) { p.pos.x = -limitX; Bounce(ref p.vel.x, 1f); }
-                else if (p.pos.x > limitX) { p.pos.x = limitX; Bounce(ref p.vel.x, -1f); }
-                if (p.pos.y < -limitY) { p.pos.y = -limitY; Bounce(ref p.vel.y, 1f); }
-                else if (p.pos.y > limitY) { p.pos.y = limitY; Bounce(ref p.vel.y, -1f); }
+                case Phase.Strike:
+                    strikeLeft -= dt;
+                    if (strikeLeft <= 0f) Strike();
+                    break;
+
+                case Phase.Moving:
+                    var e = table.Eight;
+                    var tense = onEightAtShot && calledPocket >= 0 && e.active && e.vel.magnitude > 0.5f &&
+                                (e.pos - PoolTable.Pockets[calledPocket]).magnitude < 2.5f;
+                    if (tense && slowLeft <= 0f) slowLeft = 0.6f; // the 8 rolls up to the called pocket in slow motion
+                    var scale = slowLeft > 0f ? 0.3f : 1f;
+                    slowLeft -= dt;
+                    table.Advance(dt * scale);
+                    FireTrail(dt);
+                    if (!table.Moving) EndShot();
+                    break;
+
+                case Phase.Pause:
+                    if (timer <= 0f)
+                    {
+                        var next = afterPause;
+                        afterPause = null;
+                        next?.Invoke();
+                    }
+                    break;
+
+                case Phase.Over:
+                    if (timer <= 0f) EndRound(won);
+                    break;
             }
+            Draw(dt);
         }
 
-        void Bounce(ref float v, float sign)
+        void TickInput()
         {
-            Click(320f, Mathf.Abs(v));
-            v = sign * Mathf.Abs(v) * WallBounce;
+            var board = BoardPoint(PointerScreen);
+            var cueBall = table.CueBall;
+            if (PointerDown)
+            {
+                if (Mathf.Abs(PointerPos.x - SliderTop.x) < 70f && PointerPos.y < SliderTop.y + 50f && PointerPos.y > SliderBottom.y - 50f)
+                {
+                    drag = Drag.Power;
+                    pressY = PointerPos.y;
+                }
+                else if ((PointerPos - SpinAt).magnitude < SpinSize * 0.7f) drag = Drag.Spin;
+                else if (table.BallInHand && (board - cueBall.pos).magnitude < PoolTable.R * 3.5f) drag = Drag.Place;
+                else if (table.OnEight(turn) && NearPocket(board, out var k))
+                {
+                    calledPocket = k;
+                    userCalled = true;
+                    Sfx.Click();
+                    Haptics.Light();
+                    drag = Drag.None;
+                }
+                else drag = Drag.Aim;
+            }
+
+            if (PointerHeld)
+            {
+                switch (drag)
+                {
+                    case Drag.Aim:
+                        if ((board - cueBall.pos).magnitude > 0.25f) aim = (board - cueBall.pos).normalized;
+                        break;
+                    case Drag.Place:
+                        var p = new Vector2(Mathf.Clamp(board.x, -PoolTable.HalfL + PoolTable.R, table.Breaking ? PoolTable.HeadX : PoolTable.HalfL - PoolTable.R),
+                            Mathf.Clamp(board.y, -PoolTable.HalfW + PoolTable.R, PoolTable.HalfW - PoolTable.R));
+                        if (table.CanPlace(p)) cueBall.pos = p;
+                        break;
+                    case Drag.Power:
+                        var before = power;
+                        power = Mathf.Clamp01((pressY - PointerPos.y) / 700f);
+                        if (Mathf.FloorToInt(power * 10f) > Mathf.FloorToInt(before * 10f)) Sfx.Rise(Mathf.FloorToInt(power * 10f), 300f, 0.035f, 0.12f);
+                        break;
+                    case Drag.Spin:
+                        spin = Vector2.ClampMagnitude((PointerPos - SpinAt) / (SpinSize * 0.42f), 1f);
+                        break;
+                }
+            }
+
+            if (PointerUp && drag == Drag.Power)
+            {
+                if (power > 0.03f)
+                {
+                    if (table.BallInHand && !table.CanPlace(cueBall.pos))
+                    {
+                        Pop("Move the cue ball", WorldToField(cam, World(cueBall.pos)) + new Vector2(0f, 80f), Theme.Bad, 50);
+                        Sfx.Bad();
+                    }
+                    else
+                    {
+                        var speed = Mathf.Lerp(PoolTable.MinShot, PoolTable.MaxShot, Mathf.Pow(power, 1.4f));
+                        ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot
+                        {
+                            cue = cueBall.pos, vel = aim * speed, spin = new Vector2(spin.x, spin.y), pocket = calledPocket
+                        });
+                    }
+                }
+                power = 0f;
+            }
+            if (PointerUp) drag = Drag.None;
+            if (phase == Phase.Aim) ShowGuide(Mode.play != GameMode.Online);
         }
 
-        void Click(float pitch, float strength)
+        bool NearPocket(Vector2 board, out int pocket)
         {
-            if (strength < 120f || Elapsed - lastClick < 0.05f) return;
-            lastClick = Elapsed;
-            Sfx.Blip(pitch, 0.03f, Mathf.Lerp(0.08f, 0.3f, strength / MaxShot));
+            pocket = PoolTable.NearestPocket(board);
+            return (PoolTable.Pockets[pocket] - board).magnitude < 1.1f;
         }
 
-        bool AllStill()
+        // ---------- shot events ----------
+
+        void OnDropped(Ball b, int pocket)
         {
-            foreach (var p in pieces)
-                if (p.active && p.vel.sqrMagnitude > 0f)
-                    return false;
-            return true;
+            sinking[b] = 0f;
+            var at = World(PoolTable.Pockets[pocket]);
+            // a deep rattle in the pocket, and the rim flashes
+            Sfx.Blip(120f, 0.05f, 0.35f);
+            Sfx.Blip(95f, 0.12f, 0.25f);
+            Haptics.Strong();
+            var rim = Ring(WorldToField(cam, at), 80f, b == table.CueBall ? Theme.Bad : Theme.Coin);
+            fades.Add((rim, 0f, 0.4f));
+            if (b == table.CueBall) Flash(Theme.Bad, 0.3f);
         }
 
-        // ---------- rules ----------
-
-        /// <summary>Everything has stopped: work out what the shot earned and who plays next.</summary>
         void EndShot()
         {
-            foreach (var p in pieces) p.vel = Vector2.zero;
-            var mine = turn == 0 ? Mine : Theirs;
-            var own = 0;
-            bool scratch = false, black = false;
-            foreach (var p in potted)
+            if (pending.final != null) table.Restore(pending.final); // online: exactly where the shooter's phone saw it stop
+            var o = table.Resolve(turn, calledPocket);
+            var mine = turn == MySeat;
+            var centre = new Vector2(0f, TableFieldY + 120f);
+            var points = 0;
+            if (o.cleanBreak)
             {
-                if (p.kind == Cue) scratch = true;
-                else if (p.kind == Black) black = true;
-                else
-                {
-                    pocketed[p.kind]++;
-                    if (p.kind == mine) own++;
-                }
+                Pop("Clean break!", centre + new Vector2(0f, 110f), Theme.Coin, 90);
+                Sfx.Great();
+                points += 50;
             }
-
-            var foul = scratch || !hitSomething;
-            if (scratch) Respot(cue, HeadSpot);
-            if (black)
+            if (o.respotEight) Pop("The 8 is spotted again", centre - new Vector2(0f, 120f), Theme.TextDim, 54);
+            if (o.combo >= 2 && !o.cleanBreak)
             {
-                if (turnsTaken == 0) Respot(blackBall, FootSpot); // on the opening shot the black just goes back
-                else
-                {
-                    var legal = !foul && ownLeftBefore == 0;
-                    winner = legal ? turn : 1 - turn;
-                    endReason = legal ? null : "Black potted too early";
-                    if (foul && ownLeftBefore == 0) endReason = "Foul on the black";
-                }
+                Pop("Combo x" + o.combo + "!", centre, Theme.Coin, 84);
+                points += 20 * (o.combo - 1);
             }
-
-            var where = TableCentre + new Vector2(0f, turn == 0 ? -200f : 200f);
-            if (foul && winner < 0)
+            if (o.bank && !o.foul)
             {
-                Pop(scratch ? "Foul! Cue ball potted" : "Foul! Nothing hit", where, Theme.Bad, 64);
+                Pop("Bank shot!", centre - new Vector2(0f, 90f), Theme.Diamond, 80);
+                points += 30;
+            }
+            if (o.groupsAssigned)
+            {
+                var g = table.GroupOf[turn] == PoolTable.Solids ? "solids" : "stripes";
+                Pop((Mode.play == GameMode.PassAndPlay ? names[turn] + ": " : mine ? "You're " : names[turn] + " takes ") + g,
+                    centre + new Vector2(0f, 200f), Theme.Text, 64);
+            }
+            if (o.foul && o.winner < 0)
+            {
+                Pop(o.foulReason, centre, Theme.Bad, 84);
+                Pop("Ball in hand", centre - new Vector2(0f, 100f), Theme.TextDim, 56);
                 Sfx.Bad();
-                if (turn == 0) Score -= 20;
+                if (mine) Score -= 20;
             }
-            if (turn == 0 && own > 0)
-            {
-                Score += own * 40;
-                Pop("+" + own * 40, where + new Vector2(0f, foul ? -100f : 0f), Theme.Good, 90);
-                if (!foul) Sfx.Great();
-            }
-            else if (turn == 1 && !foul && own > 0) Pop(bot.Name + " pots", where, Theme.Palette[0], 60);
-
+            if (mine && !o.foul) Score += points + o.own * 40;
             ShowTally();
-            turnsTaken++;
-            if (foul)
-            {
-                shootAgain = false;
-                extraShots = 1; // the other side gets two shots
-            }
-            else if (own > 0) shootAgain = true;
-            else if (extraShots > 0)
-            {
-                extraShots--;
-                shootAgain = true;
-            }
-            else shootAgain = false;
 
             phase = Phase.Pause;
             timer = 0.7f;
-        }
-
-        void AfterShot()
-        {
-            if (winner >= 0)
-                GameOver(winner, winner == 0 ? "YOU WIN!" : bot.Name + " wins");
-            else if (turnsTaken >= MaxTurns)
+            afterPause = () =>
             {
-                var ahead = pocketed[Mine] > pocketed[Theirs] ? 0 : pocketed[Mine] < pocketed[Theirs] ? 1 : -1;
-                GameOver(ahead, ahead == 0 ? "YOU WIN!" : ahead == 1 ? bot.Name + " wins" : "Draw");
-            }
-            else BeginTurn(shootAgain ? turn : 1 - turn);
+                if (o.winner >= 0) GameOver(o.winner, o.winner == turn ? WinText(o.winner) : names[turn] + (o.eight ? " sank the 8 too soon" : " lost on the 8"));
+                else if (turnsTaken >= MaxTurns) GameOver(FewerLeft(), "Out of shots");
+                else if (o.extraTurn) match.Again();
+                else match.Next();
+            };
         }
 
-        /// <summary>Puts a potted ball back on the table, as near the given spot as there is room.</summary>
-        void Respot(Piece ball, Vector2 spot)
+        int FewerLeft()
         {
-            var pos = spot;
-            for (var i = 1; i < 300 && !Free(pos, ball); i++)
-            {
-                var angle = i * 2.4f; // spiral outwards
-                pos = spot + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * (14f * Mathf.Sqrt(i));
-            }
-            ball.pos = pos;
-            ball.vel = Vector2.zero;
-            ball.active = true;
+            int Left(int seat) => table.GroupOf[seat] < 0 ? 7 : table.Remaining(table.GroupOf[seat]);
+            int a = Left(0), b = Left(1);
+            return a < b ? 0 : b < a ? 1 : -1;
         }
 
-        bool Free(Vector2 pos, Piece ignore)
-        {
-            if (Mathf.Abs(pos.x) > HalfW - BallR - 30f || Mathf.Abs(pos.y) > HalfH - BallR - 30f) return false;
-            foreach (var p in pieces)
-            {
-                if (!p.active || p == ignore) continue;
-                if ((p.pos - pos).sqrMagnitude < BallR * BallR * 4.2f) return false;
-            }
-            return true;
-        }
+        string WinText(int seat) =>
+            Mode.play == GameMode.PassAndPlay ? names[seat] + " wins!" : seat == MySeat ? "YOU WIN!" : names[seat] + " wins";
 
-        void GameOver(int who, string message)
+        void GameOver(int winner, string message)
         {
+            if (phase == Phase.Over) return;
             phase = Phase.Over;
-            timer = 2.4f;
-            won = who == 0;
+            match.Stop();
+            timer = 2.8f;
+            won = winner == MySeat;
             status.text = "";
-            HideAim();
-            Box(TableCentre, new Vector2(940f, 300f), Theme.Dark);
-            Label(message, TableCentre + new Vector2(0f, 50f), 96, won ? Theme.Coin : Theme.Text, 900f);
+            HideGuide();
+            var line = winner >= 0 && message.Contains("8") ? WinText(winner) : message;
+            Box(new Vector2(0f, TableFieldY), new Vector2(900f, 300f), Theme.Dark.Alpha(0.92f));
+            Label(line, new Vector2(0f, TableFieldY + 50f), 84, won ? Theme.Coin : Theme.Text, 860f);
+            if (line != message) Label(message, new Vector2(0f, TableFieldY - 40f), 40, Theme.TextDim, 860f);
+            if (winner >= 0) Celebrate();
             if (won)
             {
                 Score += 300;
-                Label(endReason ?? "+300", TableCentre + new Vector2(0f, -70f), endReason == null ? 64 : 44, Theme.Good, 900f);
-                Flash(Theme.Good, 0.3f);
+                Label("+300", new Vector2(0f, TableFieldY - 100f), 60, Theme.Good, 860f);
                 Sfx.Great();
             }
-            else
-            {
-                if (endReason != null) Label(endReason, TableCentre + new Vector2(0f, -70f), 44, Theme.TextDim, 900f);
-                Sfx.Bad();
-            }
+            else if (winner != 0 && Mode.play == GameMode.Bot) Sfx.Bad();
         }
 
-        // ---------- computer player ----------
-
-        /// <summary>
-        /// Finds a shot for the side playing <paramref name="mine"/>. It looks for a ball it can
-        /// knock straight into a pocket: the cue ball has to reach the point directly behind the
-        /// ball (seen from the pocket) with nothing in the way. Lower skill means a wobblier aim.
-        /// </summary>
-        Vector2 PlanShot(int mine, float skill)
+        void Celebrate()
         {
-            var target = Left(mine) > 0 ? mine : Black;
-            var best = Vector2.zero;
-            var bestRating = float.MinValue;
-            var slow = Friction + Drag * 500f; // rough slowing over a typical shot
-
-            foreach (var ball in pieces)
+            // confetti from the top corners and a trophy that pops up over the table
+            foreach (var x in new[] { -380f, 0f, 380f })
+            foreach (var colour in Theme.Palette)
+                Burst(new Vector2(x, TableFieldY + 420f), colour, 6, 900f, 22f, 1.4f, 1400f);
+            var root = Ui.Node(Field, "Trophy", new Vector2(0f, TableFieldY + 260f), new Vector2(200f, 200f));
+            var gold = Theme.Coin;
+            Ui.Box(root, gold.Shade(0.8f), new Vector2(0f, -80f), new Vector2(110f, 24f));
+            Ui.Box(root, gold, new Vector2(0f, -55f), new Vector2(26f, 40f), null, false);
+            Ui.Disc(root, gold, new Vector2(0f, 10f), 120f);
+            Ui.Box(root, gold, new Vector2(0f, 40f), new Vector2(124f, 60f), null, false);
+            foreach (var side in new[] { -1f, 1f })
             {
-                if (!ball.active || ball.kind != target) continue;
-                for (var k = 0; k < Pockets.Length; k++)
-                {
-                    var toPocket = Pockets[k] - ball.pos;
-                    var ballRun = toPocket.magnitude;
-                    if (ballRun < 1f) continue;
-                    var push = toPocket / ballRun;
-                    if (k >= 4 && Mathf.Abs(push.x) < 0.55f) continue; // too shallow an angle into a side pocket
-                    if (PathBlocked(ball.pos, Pockets[k], BallR * 2f - 4f, ball)) continue;
-
-                    var contact = ball.pos - push * (BallR * 2f);
-                    if (Mathf.Abs(contact.x) > HalfW - BallR || Mathf.Abs(contact.y) > HalfH - BallR) continue;
-                    var path = contact - cue.pos;
-                    var run = path.magnitude;
-                    if (run < 1f) continue;
-                    var dir = path / run;
-                    var straight = Vector2.Dot(dir, push);
-                    if (straight < 0.3f) continue; // too thin a cut to trust
-                    if (PathBlocked(cue.pos, contact, BallR * 2f - 2f, ball)) continue;
-
-                    var rating = straight * 100f - run * 0.03f - ballRun * 0.05f;
-                    if (rating <= bestRating) continue;
-                    bestRating = rating;
-
-                    // enough speed for the ball to reach the pocket with some to spare
-                    var ballSpeed = Mathf.Sqrt(2f * slow * ballRun) * 1.4f + 250f;
-                    var hitSpeed = ballSpeed / straight;
-                    var speed = Mathf.Sqrt(hitSpeed * hitSpeed + 2f * slow * run) * 1.1f;
-                    best = dir * Mathf.Clamp(speed, 600f, MaxShot);
-                }
+                var handle = Ui.Disc(root, gold, new Vector2(side * 66f, 30f), 54f);
+                handle.sprite = Kit.RingSprite;
             }
-
-            if (bestRating == float.MinValue)
-            {
-                // nothing lines up: hit the nearest legal ball, one with a clear path if there is one
-                Piece pick = null;
-                var nearest = float.MaxValue;
-                foreach (var ball in pieces)
-                {
-                    if (!ball.active || ball.kind != target) continue;
-                    var d = (ball.pos - cue.pos).magnitude;
-                    if (PathBlocked(cue.pos, ball.pos, BallR * 2f - 2f, ball)) d += 5000f;
-                    if (d >= nearest) continue;
-                    nearest = d;
-                    pick = ball;
-                }
-                var dir = pick != null ? (pick.pos - cue.pos).normalized : Vector2.up;
-                best = dir * (turnsTaken == 0 ? MaxShot * 0.9f : 1500f); // the opening shot is a hard break
-            }
-
-            // aim error: up to a few degrees for a weak player, almost none for a strong one
-            var wobble = (float)(Rng.NextDouble() + Rng.NextDouble() - 1.0) * (1f - skill) * 4f * Mathf.Deg2Rad;
-            float cos = Mathf.Cos(wobble), sin = Mathf.Sin(wobble);
-            return new Vector2(best.x * cos - best.y * sin, best.x * sin + best.y * cos);
+            Ui.Label(root, "8", 64, Theme.Dark, new Vector2(0f, 20f), new Vector2(100f, 80f), bold: true, outline: false);
+            root.localScale = Vector3.one * 0.2f;
+            var img = root.gameObject.AddComponent<Image>();
+            img.color = Color.clear;
+            fades.Add((img, 0f, 2.6f));
         }
 
-        /// <summary>True if any ball other than <paramref name="ignore"/> sits within <paramref name="width"/> of the line from a to b.</summary>
-        bool PathBlocked(Vector2 a, Vector2 b, float width, Piece ignore)
+        /// <summary>The Fire Trail cue (epic skin): embers stream off the cue ball while it runs.</summary>
+        void FireTrail(float dt)
         {
-            var ab = b - a;
-            var lenSq = ab.sqrMagnitude;
-            foreach (var p in pieces)
-            {
-                if (!p.active || p == ignore || p == cue) continue;
-                var t = lenSq > 0f ? Mathf.Clamp01(Vector2.Dot(p.pos - a, ab) / lenSq) : 0f;
-                if ((a + ab * t - p.pos).sqrMagnitude < width * width) return true;
-            }
-            return false;
+            var b = table.CueBall;
+            if (!fireTrail || !b.active || b.vel.magnitude < 3f) return;
+            trailTimer -= dt;
+            if (trailTimer > 0f) return;
+            trailTimer = 0.03f;
+            var at = WorldToField(cam, World(b.pos, PoolTable.BallH));
+            Burst(at, Random.value < 0.5f ? Theme.Flame : Theme.Coin, 2, 90f, 16f, 0.35f);
+        }
+
+        void Sound(ref float last, float pitch, float speed, float length)
+        {
+            if (speed < 0.6f || Elapsed - last < 0.035f) return;
+            last = Elapsed;
+            var k = Mathf.Clamp01(speed / 20f);
+            Sfx.Blip(pitch * (0.9f + 0.25f * k), length, Mathf.Lerp(0.06f, 0.32f, k));
         }
 
         // ---------- drawing ----------
 
-        /// <summary>How far the cue ball travels along dir before it touches a ball or a cushion.</summary>
-        float CueRun(Vector2 dir, out bool hitsBall)
-        {
-            hitsBall = false;
-            var run = float.MaxValue;
-            if (dir.x > 0.0001f) run = Mathf.Min(run, (HalfW - BallR - cue.pos.x) / dir.x);
-            else if (dir.x < -0.0001f) run = Mathf.Min(run, (-HalfW + BallR - cue.pos.x) / dir.x);
-            if (dir.y > 0.0001f) run = Mathf.Min(run, (HalfH - BallR - cue.pos.y) / dir.y);
-            else if (dir.y < -0.0001f) run = Mathf.Min(run, (-HalfH + BallR - cue.pos.y) / dir.y);
+        static Vector3 World(Vector2 p, float h = 0f) => new Vector3(p.x, h, p.y);
 
-            const float reach = BallR * 2f;
-            foreach (var p in pieces)
-            {
-                if (!p.active || p == cue) continue;
-                var to = p.pos - cue.pos;
-                var along = Vector2.Dot(to, dir);
-                if (along <= 0f) continue;
-                var offSq = to.sqrMagnitude - along * along;
-                if (offSq >= reach * reach) continue;
-                var t = along - Mathf.Sqrt(reach * reach - offSq);
-                if (t >= run) continue;
-                run = Mathf.Max(0f, t);
-                hitsBall = true;
-            }
-            return run;
+        Vector2 BoardPoint(Vector2 screen)
+        {
+            var ray = cam.ScreenPointToRay(screen);
+            if (Mathf.Abs(ray.direction.y) < 1e-4f) return Vector2.zero;
+            var t = (PoolTable.BallH - ray.origin.y) / ray.direction.y;
+            var p = ray.origin + ray.direction * t;
+            return new Vector2(p.x, p.z);
         }
 
-        void ShowAim(Vector2 dir, float power)
+        void ShowGuide(bool show)
         {
-            var colour = Color.Lerp(Theme.Good, Theme.Bad, power);
-            var run = CueRun(dir, out var hitsBall);
-            for (var i = 0; i < aimDots.Length; i++)
+            var used = 0;
+            var (cuePath, ballPath) = Guide;
+            var trace = table.TraceShot(table.CueBall.pos, aim, cuePath);
+            if (show)
             {
-                var along = BallR + 16f + i * 46f;
-                var show = along < run - 10f;
-                aimDots[i].Show(show);
-                aimDots[i].color = colour;
-                if (show) aimDots[i].SetPos(TableCentre + cue.pos + dir * along);
+                used = DotLine(trace.start, trace.end, 0.42f, Color.white.Alpha(0.85f), used);
+                if (trace.hit != null)
+                {
+                    ghost.Show(true);
+                    var c = WorldToField(cam, World(trace.end, PoolTable.BallH));
+                    ghost.SetPos(c);
+                    ghost.SetSize(Vector2.one * (WorldToField(cam, World(trace.end + Vector2.up * PoolTable.R, PoolTable.BallH)) - c).magnitude * 2f);
+                    var legal = table.Legal(turn, trace.hit) || table.Breaking;
+                    ghost.color = (legal ? Color.white : Theme.Bad).Alpha(0.8f);
+                    used = DotLine(trace.hit.pos, trace.hit.pos + trace.hitDir * ballPath, 0.32f, (legal ? Theme.Coin : Theme.Bad).Alpha(0.95f), used);
+                    if (trace.cueAfter != Vector2.zero && ballPath > 2f)
+                        used = DotLine(trace.end, trace.end + trace.cueAfter * 1.4f, 0.3f, Color.white.Alpha(0.4f), used);
+                    // on the 8, the pocket it is heading for is called until the player taps one
+                    if (trace.hit == table.Eight && table.OnEight(turn) && !userCalled)
+                        calledPocket = BestPocket(trace.hit.pos, trace.hitDir);
+                }
+                else ghost.Show(false);
             }
-            // a pale ball marks where the cue ball will be when it first touches something
-            ghost.Show(true);
-            ghost.color = (hitsBall ? Color.white : colour).Alpha(0.4f);
-            ghost.SetPos(TableCentre + cue.pos + dir * run);
+            else ghost.Show(false);
+            for (var i = used; i < dots.Count; i++) dots[i].Show(false);
         }
 
-        void HideAim()
+        static int BestPocket(Vector2 from, Vector2 dir)
         {
-            foreach (var d in aimDots) d.Show(false);
-            if (ghost != null) ghost.Show(false);
+            var best = 0;
+            var bestDot = -2f;
+            for (var k = 0; k < PoolTable.Pockets.Length; k++)
+            {
+                var d = Vector2.Dot((PoolTable.PocketAims[k] - from).normalized, dir);
+                if (d > bestDot)
+                {
+                    bestDot = d;
+                    best = k;
+                }
+            }
+            return best;
         }
 
-        void Draw()
+        int DotLine(Vector2 a, Vector2 b, float gap, Color colour, int used)
         {
-            foreach (var p in pieces)
+            var len = (b - a).magnitude;
+            for (var d = gap; d < len && used < dots.Count; d += gap)
             {
-                p.image.Show(p.active);
-                if (p.active) p.image.SetPos(TableCentre + p.pos);
+                var dot = dots[used++];
+                dot.Show(true);
+                dot.color = colour;
+                dot.SetPos(WorldToField(cam, World(Vector2.Lerp(a, b, d / len), PoolTable.BallH)));
+            }
+            return used;
+        }
+
+        void HideGuide()
+        {
+            foreach (var d in dots) d.Show(false);
+            ghost.Show(false);
+        }
+
+        /// <summary>Framed every frame, in every state, so the table is right behind the start screen too.</summary>
+        void LateUpdate() => FrameCamera();
+
+        void Draw(float dt)
+        {
+
+            foreach (var pair in bodies)
+            {
+                var b = pair.Key;
+                var body = pair.Value;
+                if (b.active) sinking.Remove(b);
+                if (sinking.TryGetValue(b, out var age))
+                {
+                    age += dt;
+                    sinking[b] = age;
+                    var k = Mathf.Clamp01(age / 0.3f);
+                    body.gameObject.SetActive(k < 1f);
+                    body.localPosition = World(b.pos, Mathf.Lerp(PoolTable.BallH, -0.7f, k * k));
+                    continue;
+                }
+                body.gameObject.SetActive(b.active);
+                if (!b.active) continue;
+                // roll: turn about the axis across the direction of travel, one radian per radius travelled
+                var v = World(b.vel);
+                if (v.sqrMagnitude > 1e-6f)
+                {
+                    var axis = Vector3.Cross(Vector3.up, v).normalized;
+                    body.localRotation = Quaternion.AngleAxis(v.magnitude * dt / PoolTable.R * Mathf.Rad2Deg, axis) * body.localRotation;
+                }
+                body.localPosition = World(b.pos, PoolTable.BallH);
             }
 
-            var myAim = phase == Phase.Aim;
-            timeBar.Show(myAim);
-            if (myAim) timeBar.SetSize(Mathf.Max(16f, BarWidth * Mathf.Clamp01(timer / HumanSeconds)), 14f);
+            // the cue: behind the cue ball along the aim, drawn back with the power, thrust forward on the strike
+            var showCue = (phase == Phase.Aim || phase == Phase.Strike) && table.CueBall.active;
+            if (cue != null)
+            {
+                cue.gameObject.SetActive(showCue);
+                if (showCue)
+                {
+                    shownAim = aim;
+                    if (phase == Phase.Aim) shownPower = power;
+                    var pull = phase == Phase.Strike ? Mathf.Lerp(-0.1f, shownPower * 3f, strikeLeft / 0.09f) : shownPower * 3f;
+                    var dir = World(shownAim).normalized;
+                    var tip = World(table.CueBall.pos, PoolTable.BallH) - dir * (PoolTable.R + 0.15f + pull);
+                    cue.localPosition = tip;
+                    cue.localRotation = Quaternion.LookRotation(dir + Vector3.down * 0.1f, Vector3.up);
+                }
+            }
+
+            // the power slider follows the pull
+            var shown = phase == Phase.Aim ? power : 0f;
+            var length = SliderTop.y - SliderBottom.y;
+            sliderFill.SetSize(46f, length * shown);
+            sliderFill.color = Color.Lerp(Theme.Good, Theme.Bad, shown);
+            sliderKnob.SetPos(SliderTop.x, SliderTop.y - length * shown);
+            spinDot.SetPos(SpinAt + spin * (SpinSize * 0.38f));
+
+            // ball in hand: a pulsing ring round the cue ball
+            var placing = Playing && phase == Phase.Aim && LocalTurn && table.BallInHand;
+            placeHint.Show(placing);
+            if (placing)
+            {
+                var c = WorldToField(cam, World(table.CueBall.pos, PoolTable.BallH));
+                placeHint.SetPos(c);
+                placeHint.SetScale(1f + 0.15f * Mathf.Sin(Elapsed * 6f));
+                placeHint.color = table.CanPlace(table.CueBall.pos) ? Theme.Good : Theme.Bad;
+            }
+
+            // the called pocket glows while the 8 is in play
+            glow += dt;
+            var calling = calledPocket >= 0 && (phase == Phase.Aim && table.OnEight(turn) || phase == Phase.Moving && onEightAtShot);
+            pocketGlow.Show(calling);
+            if (calling)
+            {
+                pocketGlow.SetPos(WorldToField(cam, World(PoolTable.Pockets[calledPocket])));
+                pocketGlow.SetScale(1f + 0.2f * Mathf.Sin(glow * 7f));
+            }
+
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var active = seat == turn && phase != Phase.Over;
+                var waiting = active && match.WaitingForMove;
+                avatarRing[seat].fillAmount = waiting ? match.Timer.Fraction : active ? 1f : 0f;
+                avatarRing[seat].color = waiting && match.Timer.Warning ? Theme.Bad : Theme.Coin;
+                avatar[seat].SetScale(active ? 1f : 0.85f);
+                nameText[seat].color = active ? Theme.Text : Theme.TextDim;
+            }
+
+            for (var i = fades.Count - 1; i >= 0; i--)
+            {
+                var (img, age, life) = fades[i];
+                age += dt;
+                if (age >= life || img == null)
+                {
+                    if (img != null) Destroy(img.gameObject);
+                    fades.RemoveAt(i);
+                    continue;
+                }
+                var k = age / life;
+                if (img.name == "Trophy")
+                {
+                    var pop = age < 0.25f ? Mathf.Lerp(0.2f, 1.25f, age / 0.25f) : Mathf.Lerp(1.25f, 1f, Mathf.Clamp01((age - 0.25f) / 0.2f));
+                    img.transform.localScale = Vector3.one * pop;
+                }
+                else
+                {
+                    img.SetScale(1f + 0.8f * k);
+                    img.color = img.color.Alpha(1f - k);
+                }
+                fades[i] = (img, age, life);
+            }
+        }
+
+        /// <summary>Fits the table (long side up the screen) into its slot of the field on any screen shape.</summary>
+        void FrameCamera()
+        {
+            if (cam == null) return;
+            var left = FieldToScreen(new Vector2(-TableFieldWidth * 0.5f, TableFieldY));
+            var right = FieldToScreen(new Vector2(TableFieldWidth * 0.5f, TableFieldY));
+            var top = FieldToScreen(new Vector2(0f, TableFieldY + TableFieldHeight * 0.5f));
+            var bottom = FieldToScreen(new Vector2(0f, TableFieldY - TableFieldHeight * 0.5f));
+            var wantY = FieldToScreen(new Vector2(0f, TableFieldY)).y / Mathf.Max(1f, Screen.height);
+            var fracW = Mathf.Clamp((right.x - left.x) / Mathf.Max(1f, Screen.width), 0.2f, 1f);
+            var fracH = Mathf.Clamp((top.y - bottom.y) / Mathf.Max(1f, Screen.height), 0.2f, 1f);
+            var el = CameraElevation * Mathf.Deg2Rad;
+            var tanFromWidth = OutW * 0.5f / (CameraDistance * fracW) / Mathf.Max(0.1f, cam.aspect);
+            var tanFromHeight = OutL * Mathf.Sin(el) * 0.5f / (CameraDistance * fracH);
+            cam.fieldOfView = 2f * Mathf.Atan(Mathf.Max(tanFromWidth, tanFromHeight)) * Mathf.Rad2Deg;
+
+            var turnRot = Quaternion.Euler(0f, 90f, 0f); // the long side (x) runs up the screen, head end at the bottom
+            var back = turnRot * new Vector3(0f, Mathf.Sin(el), -Mathf.Cos(el)) * CameraDistance;
+            var ahead = turnRot * Vector3.forward;
+            var offset = 0f;
+            for (var i = 0; i < 8; i++)
+            {
+                var target = ahead * offset;
+                cam.transform.position = target + back;
+                cam.transform.rotation = Quaternion.LookRotation(target - cam.transform.position, ahead);
+                var vy = cam.WorldToViewportPoint(Vector3.zero).y;
+                offset += (vy - wantY) * CameraDistance * 0.8f;
+            }
         }
     }
 }

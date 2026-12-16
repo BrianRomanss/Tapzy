@@ -23,6 +23,56 @@ namespace Tapzy.Tests
         [UnityTest, Timeout(60000)] public IEnumerator JuiceSlashClassic() => Run("juice_slash", "Game_JuiceSlash", 0);
         [UnityTest, Timeout(60000)] public IEnumerator JuiceSlashTimed() => Run("juice_slash", "Game_JuiceSlash", 1);
 
+        /// <summary>A slice swaps the 3D fruit for its two pre-cut halves, fully dressed, which fly apart.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashSlicesFruitIntoTwoHalves()
+        {
+            Round.Begin("juice_slash", 777, RoundMode.Solo, r => { }, () => { });
+            SceneManager.LoadScene("Game_JuiceSlash");
+            yield return null;
+            yield return null;
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Instance;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("Build", Any).Invoke(game, new object[] { 0 });
+            typeof(MiniGameBase).GetMethod("CloseOverlay", Any).Invoke(game, null);
+            var state = typeof(MiniGameBase).GetField("state", Any);
+            state.SetValue(game, Enum.ToObject(state.FieldType, 1));
+
+            var things = (IList)game.GetType().GetField("things", Any).GetValue(game);
+            object fruit = null;
+            for (var t = 0f; t < 10f && fruit == null; t += Time.deltaTime)
+            {
+                foreach (var thing in things)
+                {
+                    var kind = thing.GetType().GetField("kind").GetValue(thing).ToString();
+                    if (kind != "Bomb" && kind != "Golden") fruit = thing;
+                }
+                yield return null;
+            }
+            Assert.IsNotNull(fruit, "a fruit was thrown up");
+            var body = (Transform)fruit.GetType().GetField("body").GetValue(fruit);
+            Assert.IsNotNull(body.GetComponent<MeshFilter>().sharedMesh, "the fruit is a 3D model");
+
+            things.Remove(fruit);
+            game.GetType().GetMethod("SliceFruit", Any).Invoke(game, new object[] { fruit, Vector2.right });
+            var halves = (IList)game.GetType().GetField("halves", Any).GetValue(game);
+            Assert.AreEqual(2, halves.Count, "two halves replace the fruit");
+            var parts = new Transform[2];
+            for (var i = 0; i < 2; i++)
+            {
+                parts[i] = (Transform)halves[i].GetType().GetField("body").GetValue(halves[i]);
+                var mesh = parts[i].GetComponent<MeshFilter>().sharedMesh;
+                var mats = parts[i].GetComponent<MeshRenderer>().sharedMaterials;
+                Assert.IsNotNull(mesh, "half " + i + " has its mesh");
+                Assert.AreEqual(mesh.subMeshCount, mats.Length, "a material for every part of the half (skin, flesh...)");
+                foreach (var m in mats) Assert.IsNotNull(m);
+            }
+            var gap = Vector3.Distance(parts[0].position, parts[1].position);
+            for (var i = 0; i < 10; i++) yield return null;
+            Assert.Greater(Vector3.Distance(parts[0].position, parts[1].position), gap + 0.3f, "the halves fly apart");
+            if (Round.Active) Round.Abandon();
+        }
+
         static IEnumerator Run(string gameId, string scene, int variant)
         {
             GameResult? result = null;

@@ -129,9 +129,10 @@ class Canvas:
             d = np.abs(d) - width * 0.5
         return self.blend(self.coverage(d), color)
 
-    def line(self, x0, y0, x1, y1, width, color):
-        p = np.stack([self.u - x0, self.v - y0], -1)
-        ab = np.array([x1 - x0, y1 - y0], dtype=np.float32)
+    def line(self, x0, y0, x1, y1, width, color, sx=1.0):
+        """A capsule-ended stroke. sx stretches x as in circle(); width is measured in v."""
+        p = np.stack([(self.u - x0) / sx, self.v - y0], -1)
+        ab = np.array([(x1 - x0) / sx, y1 - y0], dtype=np.float32)
         t = np.clip((p @ ab) / max(float(ab @ ab), 1e-9), 0.0, 1.0)
         closest = t[..., None] * ab
         d = np.linalg.norm(p - closest, axis=-1) - width * 0.5

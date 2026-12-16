@@ -20,7 +20,7 @@ namespace Tapzy.Games.SnakesLadders
     /// Score (the phone's first player): 5 per square gained (ladders included), 300 for winning plus 5 per square of lead.
     /// </summary>
     [MiniGame("snakes_ladders", "Snakes & Ladders", Kind = "Board", Colour = "3DDC84", Order = 8, DiamondLimit = 3, WinMedium = 1, WinHard = 1, WinOnline = 2,
-        BotLevels = false, MaxBots = 3, PassAndPlay = true,
+        BotLevels = false, MaxBots = 3, PassAndPlay = true, Online = true,
         MaxScorePerSecond = 20f, ScoreBase = 600f, MinDuration = 30f, MissionScore = 200)]
     public class SnakesLaddersGame : MiniGameBase
     {
@@ -76,8 +76,22 @@ namespace Tapzy.Games.SnakesLadders
                 name = "Space", cellA = Theme.Hex("283593"), cellB = Theme.Hex("3949AB"), frame = Theme.Hex("12123A"),
                 number = Theme.Hex("B9B0E8"), ladder = Theme.Hex("B0BEC5"),
                 snakes = new[] { Theme.Hex("FF4D6D"), Theme.Hex("3DDC84"), Theme.Hex("FFC233"), Theme.Hex("3FE0F5") }
+            },
+            new BoardTheme
+            {
+                name = "Desert", cellA = Theme.Hex("D9A35B"), cellB = Theme.Hex("E8BE7D"), frame = Theme.Hex("8A5A2B"),
+                number = Theme.Hex("5A3A1A"), ladder = Theme.Hex("6D4C41"),
+                snakes = new[] { Theme.Hex("2E7D32"), Theme.Hex("C62828"), Theme.Hex("6A1B9A"), Theme.Hex("1565C0") }
             }
         };
+
+        /// <summary>The free looks rotate weekly; Space and Desert are board skins from the shop.</summary>
+        const int FreeThemes = 2;
+        const int SpaceTheme = 2, DesertTheme = 3;
+
+        /// <summary>Snake skins replace every theme's snake colours.</summary>
+        static readonly Color[] CoralSnakes = { Theme.Hex("FF7F6E"), Theme.Hex("FF9E80"), Theme.Hex("F06292"), Theme.Hex("FFAB91") };
+        static readonly Color[] NeonSnakes = { Theme.Hex("3FE0F5"), Theme.Hex("FF4DB8"), Theme.Hex("A6F04A"), Theme.Hex("FFE14D") };
 
         enum Phase { Roll, Rolling, Hopping, Climb, Swallow, Pause, Over }
 
@@ -107,11 +121,15 @@ namespace Tapzy.Games.SnakesLadders
         readonly List<Ladder> ladders = new List<Ladder>();
         readonly Image[] pips = new Image[7];
         BoardTheme look;
+        Color[] snakeColours;
+        Color dieTint = Color.white;
 
         TurnManager<int> match;
+        OnlineLink<int> online;
         Phase phase = Phase.Pause;
         int turn, turnsTaken, roll = 1, stepsLeft;
         float timer, flicker, squash, phaseT;
+        int tumble;
         Snake swallowing;
         Ladder climbing;
         int climbRung;
@@ -144,7 +162,7 @@ namespace Tapzy.Games.SnakesLadders
             var palette = new[] { Theme.Palette[1], Theme.Palette[0], Theme.Palette[3], Theme.Palette[4] };
             for (var p = 0; p < players; p++)
             {
-                names[p] = p == 0 && Mode.play != GameMode.PassAndPlay ? "YOU" : seats[p].Name;
+                names[p] = p == MySeat && Mode.play != GameMode.PassAndPlay ? "YOU" : seats[p].Name;
                 colours[p] = palette[p];
             }
 
@@ -152,10 +170,19 @@ namespace Tapzy.Games.SnakesLadders
             match.TurnStarted += OnTurnStarted;
             match.TimedOut += OnTimedOut;
             match.Timer.WarningTick += s => { if (LocalTurn) Sfx.Blip(990f, 0.05f, 0.2f); };
+            // online: every move is a roll, and the server rolls it; an absent player gets a stand-in
+            if (OnlinePlay)
+                online = new OnlineLink<int>(match, _ => true,
+                    seat => new BotPlayer<int>(new Bot(names[seat] + "'s stand-in", BotPreset.Medium), _ => 0));
 
-            // the theme changes every Monday, the same for everyone
+            // the free theme changes every Monday, the same for everyone; a board skin overrides it
             var week = (int)((System.DateTime.Now.Date - new System.DateTime(2026, 1, 5)).TotalDays / 7.0);
-            look = Themes[((week % Themes.Length) + Themes.Length) % Themes.Length];
+            var boardSkin = SkinOf("Board");
+            look = boardSkin == "space_board" ? Themes[SpaceTheme]
+                : boardSkin == "desert_board" ? Themes[DesertTheme]
+                : Themes[((week % FreeThemes) + FreeThemes) % FreeThemes];
+            snakeColours = SkinOf("Snake") == "coral_snakes" ? CoralSnakes : SkinOf("Snake") == "neon_snakes" ? NeonSnakes : look.snakes;
+            dieTint = SkinColour("Dice") ?? Color.white;
 
             PlaceSnakesAndLadders();
             BuildBoard();
@@ -164,10 +191,22 @@ namespace Tapzy.Games.SnakesLadders
             for (var p = players - 1; p >= 0; p--)
             {
                 square[p] = 1;
-                tokens[p] = Ui.Disc(board, Theme.Dark, Vector2.zero, 62f);
-                Ui.Disc(tokens[p].transform, colours[p], Vector2.zero, 50f);
-                if (p == 0 && Mode.play != GameMode.PassAndPlay)
-                    Ui.Label(tokens[p].transform, "YOU", 18, Theme.Dark, Vector2.zero, new Vector2(70f, 26f));
+                // the rendered pawn is white and takes the player's colour; without it, a ringed disc
+                var pawn = Art.Get("snake_token");
+                if (pawn != null)
+                {
+                    tokens[p] = Ui.Disc(board, colours[p], Vector2.zero, 80f);
+                    tokens[p].sprite = pawn;
+                    tokens[p].preserveAspect = true;
+                }
+                else
+                {
+                    tokens[p] = Ui.Disc(board, Theme.Dark, Vector2.zero, 62f);
+                    Ui.Disc(tokens[p].transform, colours[p], Vector2.zero, 50f);
+                }
+                if (p == MySeat && Mode.play != GameMode.PassAndPlay)
+                    Ui.Label(tokens[p].transform, "YOU", 18, pawn != null ? Theme.Text : Theme.Dark,
+                        pawn != null ? new Vector2(0f, -42f) : Vector2.zero, new Vector2(70f, 26f));
                 shown[p] = TokenSpot(p, 1);
             }
             bulge = Ui.Disc(board, Color.white, Vector2.zero, 44f);
@@ -259,7 +298,7 @@ namespace Tapzy.Games.SnakesLadders
             }
 
             foreach (var ladder in ladders) DrawLadder(ladder);
-            for (var i = 0; i < snakes.Count; i++) DrawSnake(snakes[i], look.snakes[i % look.snakes.Length]);
+            for (var i = 0; i < snakes.Count; i++) DrawSnake(snakes[i], snakeColours[i % snakeColours.Length]);
 
             Ui.Label(Field, look.name + " board", 26, Theme.TextDim, BoardCentre + new Vector2(380f, Half + 22f), new Vector2(300f, 36f));
         }
@@ -326,7 +365,7 @@ namespace Tapzy.Games.SnakesLadders
             Disc(DiePos, RingSize - 76f, Theme.GameBg);
 
             dieBack = Box(DiePos, new Vector2(DieSize + 22f, DieSize + 22f), colours[0]);
-            dieBox = Box(DiePos, new Vector2(DieSize, DieSize), Color.white);
+            dieBox = Box(DiePos, new Vector2(DieSize, DieSize), dieTint);
             const float o = 44f;
             var spots = new[]
             {
@@ -334,6 +373,7 @@ namespace Tapzy.Games.SnakesLadders
                 new Vector2(-o, -o), new Vector2(o, -o), Vector2.zero
             };
             for (var i = 0; i < pips.Length; i++) pips[i] = Ui.Disc(dieBox.transform, Theme.Dark, spots[i], 30f);
+            if (DiceArt.Ready) dieBox.rectTransform.sizeDelta = new Vector2(DieSize + 50f, DieSize + 50f); // the render has a margin round the die
             ShowFace(1);
 
             rollHint = Label("TAP OR SWIPE TO ROLL", new Vector2(0f, -850f), 44, Theme.Coin);
@@ -343,7 +383,8 @@ namespace Tapzy.Games.SnakesLadders
         void ShowFace(int value)
         {
             var face = Faces[Mathf.Clamp(value, 1, 6) - 1];
-            for (var i = 0; i < pips.Length; i++) pips[i].Show(face[i]);
+            var rendered = DiceArt.ShowFace(dieBox, value, dieTint);
+            for (var i = 0; i < pips.Length; i++) pips[i].Show(!rendered && face[i]);
         }
 
         void ShowTallies()
@@ -374,7 +415,7 @@ namespace Tapzy.Games.SnakesLadders
 
         void OnTimedOut(int seat)
         {
-            if (seat == 0 && Mode.play != GameMode.PassAndPlay && match.MissedTurns(0) >= IdleLimit)
+            if (seat == 0 && Mode.play == GameMode.Bot && match.MissedTurns(0) >= IdleLimit)
             {
                 GameOver(-1, "Timed out");
                 return;
@@ -386,6 +427,7 @@ namespace Tapzy.Games.SnakesLadders
         {
             timer -= dt;
             phaseT += dt;
+            online?.Tick();
             match.Tick(dt);
 
             switch (phase)
@@ -400,8 +442,13 @@ namespace Tapzy.Games.SnakesLadders
                     if (flicker <= 0f)
                     {
                         flicker = 0.06f;
-                        ShowFace(Random.Range(1, 7)); // cosmetic tumble; the real roll comes from the seeded generator
-                        dieBox.SetRot(Random.Range(-18f, 18f));
+                        // cosmetic tumble; the real roll comes from the seeded generator
+                        if (DiceArt.ShowTumble(dieBox, tumble++, dieTint)) foreach (var pip in pips) pip.Show(false);
+                        else
+                        {
+                            ShowFace(Random.Range(1, 7));
+                            dieBox.SetRot(Random.Range(-18f, 18f));
+                        }
                         Sfx.Blip(Random.Range(260f, 380f), 0.025f, 0.12f);
                     }
                     if (timer <= 0f) AfterRoll();
@@ -444,7 +491,7 @@ namespace Tapzy.Games.SnakesLadders
 
         void AfterRoll()
         {
-            roll = Rand(1, 7);
+            roll = online != null ? Mathf.Clamp(online.LastDice, 1, 6) : Rand(1, 7); // online, the server rolled it
             ShowFace(roll);
             dieBox.SetRot(0f);
             squash = 1f;
@@ -459,7 +506,7 @@ namespace Tapzy.Games.SnakesLadders
                 return;
             }
             stepsLeft = roll;
-            status.text = names[turn] + (Mode.play != GameMode.PassAndPlay && turn == 0 ? " move " : " moves ") + roll;
+            status.text = names[turn] + (Mode.play != GameMode.PassAndPlay && turn == MySeat ? " move " : " moves ") + roll;
             phase = Phase.Hopping;
             phaseT = 0f;
         }
@@ -476,7 +523,7 @@ namespace Tapzy.Games.SnakesLadders
             phaseT = 0f;
             square[turn]++;
             stepsLeft--;
-            if (turn == 0) Score += 5;
+            if (turn == MySeat) Score += 5;
             Sfx.Blip(440f + (roll - stepsLeft) * 70f, 0.03f, 0.18f); // rising with every hop
             if (stepsLeft > 0) return;
 
@@ -525,11 +572,11 @@ namespace Tapzy.Games.SnakesLadders
             }
             if (k < 1f) return;
 
-            if (turn == 0) Score += (l.top - l.foot) * 5;
+            if (turn == MySeat) Score += (l.top - l.foot) * 5;
             square[turn] = l.top;
             Sfx.Blip(1500f, 0.14f, 0.22f); // whoosh at the top
             Burst(ToField(SquarePos(l.top)), Theme.Good, 12, 420f, 18f, 0.5f);
-            if (turn == 0 && Mode.play != GameMode.PassAndPlay) Pop("+" + (l.top - l.foot) * 5, ToField(SquarePos(l.top)) + new Vector2(0f, 70f), Theme.Good, 56);
+            if (turn == MySeat && Mode.play != GameMode.PassAndPlay) Pop("+" + (l.top - l.foot) * 5, ToField(SquarePos(l.top)) + new Vector2(0f, 70f), Theme.Good, 56);
             else if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, Random.value < 0.5f ? "Wow!" : "Nice!");
             EndMove();
         }
@@ -595,7 +642,7 @@ namespace Tapzy.Games.SnakesLadders
             {
                 token.SetScale(1f);
                 Burst(ToField(SquarePos(s.tail)), colours[turn], 10, 360f, 18f, 0.45f);
-                if (turn == 0 && Mode.play != GameMode.PassAndPlay)
+                if (turn == MySeat && Mode.play != GameMode.PassAndPlay)
                 {
                     Shake(16f, 0.3f);
                     for (var p = 1; p < players; p++) if (match[p].Kind == SeatKind.Bot && Random.value < 0.5f) { Emote(p, "Haha!"); break; }
@@ -626,7 +673,7 @@ namespace Tapzy.Games.SnakesLadders
         {
             if (square[turn] >= Last)
             {
-                GameOver(turn, turn == 0 && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[turn] + " wins");
+                GameOver(turn, turn == MySeat && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[turn] + " wins");
                 return;
             }
             if (turnsTaken >= MaxTurns)
@@ -636,7 +683,7 @@ namespace Tapzy.Games.SnakesLadders
                 for (var p = 1; p < players; p++)
                     if (square[p] > square[lead])
                         lead = p;
-                GameOver(lead, lead == 0 && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[lead] + " wins");
+                GameOver(lead, lead == MySeat && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[lead] + " wins");
                 return;
             }
             StartTurn((turn + 1) % players);
@@ -647,7 +694,7 @@ namespace Tapzy.Games.SnakesLadders
             match.Stop();
             phase = Phase.Over;
             timer = 2.4f;
-            won = winner == 0;
+            won = winner == MySeat;
             status.text = "";
             focus = winner >= 0 ? SquarePos(Last) : Vector2.zero;
             Box(new Vector2(0f, 200f), new Vector2(940f, 280f), Theme.Dark);

@@ -24,6 +24,14 @@ namespace Tapzy.Contract
         public int seats;
         /// <summary>Game-specific rule set picked on the mode screen, as an index into the game's Variants (Ludo: 0 Quick, 1 Classic).</summary>
         public int variant;
+        /// <summary>
+        /// Online: this phone's seat. Seats are numbered the same on every phone (the player who queued
+        /// or opened the room first is seat 0 and moves first), so a match plays out identically everywhere.
+        /// </summary>
+        public int localSeat;
+
+        public static RoundMode OnlineMatch(string matchId, int localSeat, int seats, bool privateRoom) =>
+            new RoundMode { play = GameMode.Online, matchId = matchId, localSeat = localSeat, seats = seats, privateRoom = privateRoom };
 
         public static RoundMode Solo => new RoundMode { play = GameMode.Solo };
         public static RoundMode VsBot(BotLevel level, int bots = 1, int variant = 0) =>
@@ -69,6 +77,17 @@ namespace Tapzy.Contract
         /// <summary>Online opponent's player id, for the private-room limit.</summary>
         public string opponentId;
         public bool privateRoom;
+        /// <summary>Online: the match this result belongs to. The server pays diamonds only when both players' results agree.</summary>
+        public string matchId;
+    }
+
+    /// <summary>The look the player equipped for one slot of a game ("Board", "Dice", "Trail"...). Cosmetic only.</summary>
+    public struct SkinChoice
+    {
+        /// <summary>The skin's key without the game id: "red_lacquer", "gold_dice".</summary>
+        public string id;
+        /// <summary>Its main colour, RRGGBB.</summary>
+        public string colour;
     }
 
     /// <summary>
@@ -88,13 +107,27 @@ namespace Tapzy.Contract
         /// <summary>Set by the hub. Shows a rewarded ad and calls back with whether it was watched.</summary>
         public static Action<Action<bool>> ContinueProvider;
 
+        static readonly System.Collections.Generic.Dictionary<string, SkinChoice> skins =
+            new System.Collections.Generic.Dictionary<string, SkinChoice>();
+
+        /// <summary>
+        /// The skin equipped for a slot of this game, or null for the default look. Skins change looks and
+        /// sounds only, never physics, aim lines, dice or score.
+        /// </summary>
+        public static SkinChoice? Skin(string slot) => skins.TryGetValue(slot, out var s) ? s : (SkinChoice?)null;
+
         static Action<GameResult> onResult;
         static Action onAbandon;
 
         public static bool CanOfferContinue => Active && ContinueProvider != null;
 
-        public static void Begin(string gameId, long seed, RoundMode mode, Action<GameResult> result, Action abandon, int best = 0)
+        public static void Begin(string gameId, long seed, RoundMode mode, Action<GameResult> result, Action abandon, int best = 0,
+            System.Collections.Generic.IDictionary<string, SkinChoice> equipped = null)
         {
+            skins.Clear();
+            if (equipped != null)
+                foreach (var pair in equipped)
+                    skins[pair.Key] = pair.Value;
             GameId = gameId;
             Seed = seed;
             Mode = mode;
@@ -117,6 +150,7 @@ namespace Tapzy.Contract
             result.mode = Mode.play;
             result.level = Mode.level;
             result.privateRoom = Mode.privateRoom;
+            result.matchId = Mode.matchId;
             cb?.Invoke(result);
         }
 

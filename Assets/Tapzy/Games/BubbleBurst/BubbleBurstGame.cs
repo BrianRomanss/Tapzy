@@ -23,6 +23,11 @@ namespace Tapzy.Games.BubbleBurst
         Variants = "Levels,Endless", MaxScorePerSecond = 200f, ScoreBase = 2500f, MinDuration = 5f, MissionScore = 600)]
     public class BubbleBurstGame : MiniGameBase
     {
+        /// <summary>Bubble colours from the Bubbles skin: same six hues, restyled.</summary>
+        Color[] palette = Theme.Palette;
+
+        static Color[] Hexes(params string[] hex) => System.Array.ConvertAll(hex, Theme.Hex);
+
         public const int LevelCount = 60;
         const string LevelKey = "tapzy_bubble_level";
 
@@ -153,6 +158,17 @@ namespace Tapzy.Games.BubbleBurst
 
         protected override void OnStart()
         {
+            // bubble skins restyle the six colours but keep each hue in its place (pink, blue, green,
+            // yellow, purple, orange), so colour matching and the colour names never change
+            palette = SkinOf("Bubbles") switch
+            {
+                "fruit_bubbles" => Hexes("E8304F", "3B5BDB", "8BD13A", "FFE03A", "7B3FA0", "FF8C1A"),
+                "glass_bubbles" => Hexes("FF8FB5", "8FEAFF", "B5FF9A", "FFE98A", "CFAEFF", "FFC28A"),
+                "planet_bubbles" => Hexes("D9467A", "2F80ED", "3FAE5A", "E8B93A", "7A4FD0", "E06A2C"),
+                "candy_bubbles" => Hexes("FF6FB5", "6FD8FF", "8CF27A", "FFE66F", "C48CFF", "FFB36F"),
+                "rainbow_bubbles" => Hexes("FF1F6B", "1FD1FF", "4DFF1F", "FFE600", "A64DFF", "FF7A00"),
+                _ => Theme.Palette
+            };
             levels = Variant == 0;
             OwnWin = levels;
 
@@ -278,7 +294,7 @@ namespace Tapzy.Games.BubbleBurst
                     for (var i = 0; i < 6; i++)
                     {
                         var a = i * Mathf.PI / 3f;
-                        Ui.Disc(img.transform, Theme.Palette[i], new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 24f, 26f);
+                        Ui.Disc(img.transform, palette[i], new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 24f, 26f);
                     }
                     break;
                 case Lightning:
@@ -288,7 +304,7 @@ namespace Tapzy.Games.BubbleBurst
                     Ui.Box(img.transform, Color.white, Vector2.zero, new Vector2(30f, 10f), null, false);
                     break;
                 default:
-                    img.color = Theme.Palette[colour];
+                    img.color = palette[colour];
                     Ui.Disc(img.transform, Color.white.Alpha(0.35f), new Vector2(-16f, 16f), 26f); // shine
                     break;
             }
@@ -561,7 +577,7 @@ namespace Tapzy.Games.BubbleBurst
                     if (!unique.Add(g) || rows[g.x][g.y] == null) continue;
                     var b = rows[g.x][g.y];
                     rows[g.x][g.y] = null;
-                    popQueue.Add(new PendingPop { img = b.img, delay = step * PopGap, step = step, color = b.color >= 0 ? Theme.Palette[b.color] : Color.white });
+                    popQueue.Add(new PendingPop { img = b.img, delay = step * PopGap, step = step, color = b.color >= 0 ? palette[b.color] : Color.white });
                     step++;
                 }
                 Score += step * 10;

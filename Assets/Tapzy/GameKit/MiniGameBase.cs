@@ -54,6 +54,12 @@ namespace Tapzy.GameKit
 
         protected virtual Color Background => Theme.GameBg;
 
+        /// <summary>
+        /// 3D games (Carrom, Pool): the canvas background turns see-through so the scene camera shows
+        /// behind the HUD, and the camera clears to <see cref="Background"/> instead.
+        /// </summary>
+        protected virtual bool World3D => false;
+
         // ----- what a game uses -----
 
         protected RectTransform Field { get; private set; }
@@ -119,6 +125,8 @@ namespace Tapzy.GameKit
 
         /// <summary>Pointer in Field coordinates. Valid whenever a finger or mouse exists.</summary>
         protected Vector2 PointerPos { get; private set; }
+        /// <summary>Pointer in screen pixels, for ray casts into a 3D scene.</summary>
+        protected Vector2 PointerScreen { get; private set; }
         /// <summary>True on the frame a press begins.</summary>
         protected bool PointerDown { get; private set; }
         /// <summary>True while pressed.</summary>
@@ -132,12 +140,39 @@ namespace Tapzy.GameKit
         /// <summary>True on the frame a press ends without having become a swipe.</summary>
         protected bool Tapped { get; private set; }
 
+        /// <summary>This phone's seat at a board game: 0, except in an online match (where seats match on every phone).</summary>
+        protected int MySeat => Mode.play == GameMode.Online ? Mode.localSeat : 0;
+
+        /// <summary>An online match is being played (moves go through <see cref="Tapzy.Contract.MatchLink"/>).</summary>
+        protected bool OnlinePlay => Mode.play == GameMode.Online && MatchLink.Active;
+
+        /// <summary>The equipped skin's key for a slot ("red_lacquer"), or null for the game's default look.</summary>
+        protected string SkinOf(string slot) => Round.Active ? Round.Skin(slot)?.id : null;
+
+        /// <summary>The equipped skin's main colour for a slot, or null for the default look.</summary>
+        protected Color? SkinColour(string slot)
+        {
+            var s = Round.Active ? Round.Skin(slot) : null;
+            return s.HasValue && !string.IsNullOrEmpty(s.Value.colour) ? Theme.Hex(s.Value.colour) : (Color?)null;
+        }
+
         protected float Rand(float min, float max) => min + (float)Rng.NextDouble() * (max - min);
         /// <summary>min inclusive, max exclusive.</summary>
         protected int Rand(int min, int max) => Rng.Next(min, max);
 
         protected Image Box(Vector2 pos, Vector2 size, Color color, bool rounded = true) => Ui.Box(Field, color, pos, size, null, rounded);
         protected Image Disc(Vector2 pos, float diameter, Color color) => Ui.Disc(Field, color, pos, diameter);
+        /// <summary>Where a point of the 3D scene appears, in Field coordinates (for pops, bursts and aim dots).</summary>
+        protected Vector2 WorldToField(Camera cam, Vector3 world)
+        {
+            var screen = cam.WorldToScreenPoint(world);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(Field, screen, null, out var local);
+            return local;
+        }
+
+        /// <summary>Where a point of the Field appears on screen, in pixels.</summary>
+        protected Vector2 FieldToScreen(Vector2 local) => RectTransformUtility.WorldToScreenPoint(null, Field.TransformPoint(local));
+
         protected Text Label(string text, Vector2 pos, int size, Color color, float width = 900f) =>
             Ui.Label(Field, text, size, color, pos, new Vector2(width, size * 1.4f), bold: true);
 
@@ -308,7 +343,17 @@ namespace Tapzy.GameKit
             bg.color = Background;
             bg.raycastTarget = false;
             var info = GetType().GetCustomAttribute<MiniGameAttribute>();
-            if (info != null) Ui.Backdrop(bg, "bg_" + info.Id); // optional per-game backdrop art
+            if (World3D)
+            {
+                bg.color = Color.clear;
+                var cam = Camera.main;
+                if (cam != null)
+                {
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = Background;
+                }
+            }
+            else if (info != null) Ui.Backdrop(bg, "bg_" + info.Id); // optional per-game backdrop art
 
             Field = Ui.Node(canvas.transform, "Field", Vector2.zero, new Vector2(Ui.W, Ui.H));
             Field.gameObject.AddComponent<RectMask2D>();
@@ -442,6 +487,7 @@ namespace Tapzy.GameKit
                 return;
             }
             Vector2 screen = p.position.ReadValue();
+            PointerScreen = screen;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(Field, screen, null, out var local);
             PointerPos = local;
 

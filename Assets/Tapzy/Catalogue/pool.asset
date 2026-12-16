@@ -26,11 +26,12 @@ MonoBehaviour:
   winHard: 2
   winOnline: 2
   botLevels: 1
-  passAndPlay: 0
+  passAndPlay: 1
+  online: 1
   maxBots: 1
   minPlayers: 2
   variants: []
   maxScorePerSecond: 3
-  scoreBase: 600
+  scoreBase: 1000
   minDuration: 15
   missionScore: 200

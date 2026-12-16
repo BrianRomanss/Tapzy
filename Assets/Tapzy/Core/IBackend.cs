@@ -53,12 +53,41 @@ namespace Tapzy.Core
         void BuySkin(string skinId, bool withDiamonds, Action<ActionReply> done);
         void EquipSkin(string skinId, Action<ActionReply> done);
 
+        // ---------- coin packs ----------
+
+        /// <summary>
+        /// Checks a coin-pack purchase and credits its coins, exactly once per order (a repeat answers ok
+        /// with 0 coins, so the store can be told the purchase is done). Coins only: a purchase never pays
+        /// diamonds or Embers. The server checks the token with Google Play and logs every order, so a
+        /// refunded pack takes its coins back.
+        /// </summary>
+        void CreditPurchase(PurchaseReceipt receipt, Action<ActionReply> done);
+
+        // ---------- online matches (GDD: Quick Match, Private Room, reconnects) ----------
+
+        /// <summary>Pairs with the player waiting in this game's queue, or waits there. Call again every few seconds while searching.</summary>
+        void QuickMatch(string gameId, Action<MatchReply> done);
+        void CancelMatch(string gameId);
+        /// <summary>Opens a private room: a 6-digit code for a friend. Then <see cref="MatchStatus"/> shows when they join.</summary>
+        void CreateRoom(string gameId, Action<RoomReply> done);
+        void JoinRoom(string code, Action<MatchReply> done);
+        /// <summary>The live match this player is in, if any (a room that filled, or a match to rejoin).</summary>
+        void MatchStatus(Action<MatchReply> done);
+        /// <summary>The match log from entry <paramref name="since"/>, and how long each seat has been away. Also says this phone is here.</summary>
+        void MatchPoll(string matchId, int since, Action<PollReply> done);
+        /// <summary>Appends a move as log entry <paramref name="seq"/>; the server rolls a die if asked.</summary>
+        void MatchMove(string matchId, int seq, int seat, string data, bool rollDice, Action<MoveReply> done);
+
         // ---------- the rest ----------
 
         void GetLeaderboard(string gameId, Action<Leaderboard> done);
 
         void GetGiftCards(Action<List<GiftCard>> done);
-        void RequestRedemption(string cardId, Action<ActionReply> done);
+        /// <summary>
+        /// Requests a gift card, paid in diamonds now (returned if the request is not approved).
+        /// <paramref name="confirmedAdult"/>: the player ticked "I am 18 or older"; the server refuses without it.
+        /// </summary>
+        void RequestRedemption(string cardId, bool confirmedAdult, Action<ActionReply> done);
 
         void SetDisplayName(string name, Action<ActionReply> done);
         void DeleteMyData(Action<ActionReply> done);

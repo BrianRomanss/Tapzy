@@ -1,653 +1,795 @@
 using System.Collections.Generic;
+using Tapzy.Contract;
 using Tapzy.GameKit;
+using Tapzy.GameKit.Match;
 using Tapzy.UI;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
+using Piece = Tapzy.Games.Carrom.CarromTable.Piece;
 
 namespace Tapzy.Games.Carrom
 {
     /// <summary>
-    /// Quick carrom against a computer opponent. You play the white coins from the bottom edge,
-    /// the bot plays the dark coins from the top. Slide the striker along your line, then pull
-    /// back on the board and let go to shoot.
+    /// Tapzy Carrom in 3D (GDD v2). The board and pieces are the Blender models, seen by a fixed camera
+    /// tilted a little from straight down; the physics stays flat (<see cref="CarromTable"/>), so shots
+    /// are predictable and replay the same everywhere.
     ///
-    /// Rules: pocket one of your own coins or the red queen and you shoot again. A coin of the
-    /// other colour still counts for its owner. Pocketing the striker is a foul: one of your
-    /// pocketed coins comes back and the turn passes. The first to pocket all six of their
-    /// coins wins; after 30 turns each, whoever has pocketed more wins.
+    /// Controls: drag along your baseline to place the striker; press anywhere else (or on the striker),
+    /// pull back and let go to shoot. The dotted line shows the striker's path and its first bounce
+    /// (on Easy also where the coin it hits will go); the ring round the striker shows the power.
     ///
-    /// Score: 30 per own coin, 80 for the queen, 300 for winning, minus 20 per foul.
+    /// Modes: vs a bot (Easy / Medium / Hard: aim noise, and Hard banks off the walls), two players
+    /// on one phone (the view turns to whoever shoots), online seats (v1.1). Quick rules: first to
+    /// pocket all nine, or the most points when the 5-minute clock runs out (see CarromTable).
+    ///
+    /// Score (the phone's first player): 30 per own coin, 80 for a covered queen, 300 for winning,
+    /// minus 20 per foul.
     /// </summary>
-    [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "C8873A", Order = 5, DiamondLimit = 5,
-        MaxScorePerSecond = 3f, ScoreBase = 600f, MinDuration = 20f, MissionScore = 200)]
+    [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "C8873A", Order = 5, DiamondLimit = 5, PassAndPlay = true, Online = true,
+        MaxScorePerSecond = 3f, ScoreBase = 700f, MinDuration = 20f, MissionScore = 200)]
     public class CarromGame : MiniGameBase
     {
-        const int White = 0, Black = 1, Queen = 2, Striker = 3;
-        const int CoinsEach = 6;
-        const int MaxTurns = 60;
+        const float TurnSeconds = 20f;
+        const int IdleLimit = 3;            // turns the player may sleep through against a bot before forfeiting
+        const float MatchSeconds = 300f;    // Quick mode: the most points when the clock runs out
+        const float BoardFieldY = 210f;     // where the board's centre sits on the 1080 x 1920 field
+        const float BoardFieldWidth = 1010f;
+        const float CameraElevation = 72f;  // degrees above the board: nearly top-down, a little tilt
+        const float CameraDistance = 16f;
+        const float SlideBand = 0.5f;       // presses this close to your baseline slide the striker
 
-        // board, in units from its centre
-        const float Half = 470f;            // playing surface half-size
-        const float CoinR = 30f, StrikerR = 38f;
-        const float PocketInset = 30f, PocketCatch = 40f;
-        const float BaseY = Half - 115f;    // striker lines sit this far from the centre
-        const float BaseHalf = 290f;        // and the striker may slide this far along them
+        /// <summary>The board skin: a texture set from Tools/Blender/carrom.py ("red_lacquer"...).</summary>
+        string boardSkin = "classic_wood";
+        Color strikerTint = Color.white;
 
-        // physics
-        const float Friction = 380f;        // steady slowing, units per second squared
-        const float Drag = 0.5f;            // extra slowing in proportion to speed
-        const float MaxShot = 2600f, MinShot = 500f;
-        const float CoinBounce = 0.92f, WallBounce = 0.75f;
-        const float StepSeconds = 1f / 240f;
+        enum Phase { Aim, Moving, Pause, Over }
 
-        const float HumanSeconds = 20f;
-        const int IdleLimit = 3;            // turns the player may sleep through before the round is forfeited
-        const float BarWidth = 600f;
-        const float SliderTop = -370f;      // presses below this move the striker instead of aiming
-
-        static readonly Vector2 BoardCentre = new Vector2(0f, 150f);
-        static readonly Vector2[] Pockets =
-        {
-            new Vector2(-Half + PocketInset, -Half + PocketInset), new Vector2(Half - PocketInset, -Half + PocketInset),
-            new Vector2(-Half + PocketInset, Half - PocketInset), new Vector2(Half - PocketInset, Half - PocketInset)
-        };
-
-        enum Phase { Aim, BotThink, Moving, Pause, Over }
-
-        class Piece
-        {
-            public int kind;
-            public float r, mass;
-            public Vector2 pos, vel;
-            public bool active = true;
-            public Image image;
-        }
-
-        struct Shot
-        {
-            public float x;
-            public Vector2 vel;
-        }
-
-        readonly List<Piece> pieces = new List<Piece>();
-        readonly List<Piece> potted = new List<Piece>();
-        readonly int[] pocketed = new int[2];
-        readonly Image[] aimDots = new Image[8];
-        Piece striker;
-        Bot bot;
-
+        CarromTable table;
+        TurnManager<Shot> match;
+        OnlineLink<Shot> online;
+        float[] pendingFinal;
         Phase phase;
-        int turn;                // 0 = player, 1 = bot
-        int turnsTaken, idleStreak;
-        float timer, moveTime, lastClick = -1f;
-        bool pulling, won;
-        Shot botShot;
+        int turn;
+        float timer, slowLeft, camShake, yaw, yawTarget, powderTimer, lastTickX, lastClick = -1f;
+        int potsThisShot, powerStep;
+        bool won, sliding, aiming;
+        Vector2 pressBoard;
+        Shot? botPlan;
+        System.Action afterPause;
+        readonly string[] names = new string[2];
 
-        Text status, myTally, botTally;
-        Image timeBar, sliderKnob;
+        // 3D
+        Camera cam;
+        Transform world;
+        readonly Dictionary<Piece, Transform> bodies = new Dictionary<Piece, Transform>();
+        readonly Dictionary<Piece, float> yawOf = new Dictionary<Piece, float>();
+        readonly Dictionary<Piece, float> sinking = new Dictionary<Piece, float>();
+        Material strikerMat;
+        float strikerShownX;
 
-        protected override string Hint => "Pull back. Pocket the whites.";
+        // screen
+        readonly List<Image> aimDots = new List<Image>();
+        Image ghost, powerBack, powerRing;
+        readonly Image[] avatarRing = new Image[2], avatar = new Image[2], queenBadge = new Image[2];
+        readonly Text[] nameText = new Text[2], tallyText = new Text[2];
+        Text status;
+        float ringPulse;
 
-        float MyBaseY => -BaseY;
-        float BotBaseY => BaseY;
+        struct Fx
+        {
+            public Image image;
+            public Vector3 world;      // follows this point of the board (the camera may turn)
+            public float age, life, grow;
+            public bool crown;
+        }
+        readonly List<Fx> fx = new List<Fx>();
+
+        protected override string Hint => "Pull back to shoot. Pocket all 9!";
+        protected override bool World3D => true;
+        // online there is no shared clock between phones, so the match runs to nine coins
+        protected override float TimeLimit => OnlinePlay ? 0f : MatchSeconds;
+        protected override Color Background => Theme.Hex("221A44");
+
+        static Color SeatColour(int seat) => seat == 0 ? Theme.Hex("F2E6C9") : Theme.Hex("2E2A28");
+
+        bool LocalTurn => match != null && match.WaitingForMove && match.CurrentPlayer.Kind == SeatKind.Local;
 
         // ---------- setup ----------
 
         protected override void OnStart()
         {
-            bot = Bots.ForLevel(Rng, 1, Mode.level, 0.25f, 0.7f)[0]; // even Hard stays beatable: a perfect bot would clear the board first
-            BuildBoard();
-
-            // queen in the middle, a ring of six around it, six more outside, colours alternating
-            var spin = Rand(0f, Mathf.PI * 2f);
-            AddCoin(Queen, Vector2.zero);
-            for (var i = 0; i < 6; i++)
+            table = new CarromTable(Rand(0f, Mathf.PI * 2f));
+            table.Hit += (speed, at) =>
             {
-                var a = spin + i * Mathf.PI / 3f;
-                AddCoin(i % 2 == 0 ? White : Black, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (CoinR * 2f + 2f));
-                var b = a + Mathf.PI / 6f;
-                AddCoin(i % 2 == 0 ? Black : White, new Vector2(Mathf.Cos(b), Mathf.Sin(b)) * (CoinR * 4f + 4f));
-            }
+                Click(700f, speed);
+                if (speed > 9f) camShake = Mathf.Max(camShake, 0.05f);
+            };
+            table.Wall += (speed, at) => Click(330f, speed);
+            table.Dropped += OnDropped;
 
-            striker = new Piece { kind = Striker, r = StrikerR, mass = 1.6f };
-            striker.image = Disc(Vector2.zero, StrikerR * 2f, Theme.Coin);
-            Ui.Disc(striker.image.transform, Theme.Coin.Shade(0.75f), Vector2.zero, StrikerR);
-            pieces.Add(striker);
+            BuildWorld();
+            BuildScreen();
 
-            for (var i = 0; i < aimDots.Length; i++)
+            var seats = Seats.For<Shot>(Mode, 2, Rng, BotShot, 0f, 1f);
+            for (var i = 0; i < 2; i++) names[i] = seats[i].Name;
+            match = new TurnManager<Shot>(seats, OnMove, TurnSeconds);
+            match.TurnStarted += OnTurnStarted;
+            match.TimedOut += OnTimedOut;
+            if (OnlinePlay)
             {
-                aimDots[i] = Disc(Vector2.zero, 22f - i * 1.5f, Color.white);
-                aimDots[i].Show(false);
+                // online: shots go through the match log, with where everything came to rest on the shooter's phone
+                online = new OnlineLink<Shot>(match, null,
+                    seat => new BotPlayer<Shot>(new Bot(names[seat] + "'s stand-in", BotPreset.Medium), BotShot), PlayAhead);
+                yaw = yawTarget = MySeat == 1 ? 180f : 0f; // seat 1 shoots from the far side: the board turns to face them
             }
-
-            BuildControls();
-            BeginTurn(0);
-            Draw();
-        }
-
-        void BuildBoard()
-        {
-            var wood = Theme.Hex("8A5A2B");
-            var felt = Theme.Hex("F2D9A0");
-            var mark = Theme.Hex("B5834A");
-            Box(BoardCentre, new Vector2(Half * 2f + 70f, Half * 2f + 70f), wood);
-            Box(BoardCentre, new Vector2(Half * 2f, Half * 2f), felt, false);
-            foreach (var p in Pockets) Disc(BoardCentre + p, 112f, Theme.Dark);
-            Disc(BoardCentre, 330f, mark);
-            Disc(BoardCentre, 300f, felt);
-            foreach (var y in new[] { -BaseY, BaseY })
+            match.Timer.WarningTick += s =>
             {
-                Box(BoardCentre + new Vector2(0f, y), new Vector2(BaseHalf * 2f + StrikerR * 2f, StrikerR * 2f + 10f), mark);
-                Box(BoardCentre + new Vector2(0f, y), new Vector2(BaseHalf * 2f + StrikerR * 2f - 14f, StrikerR * 2f - 4f), felt, false);
-            }
-        }
-
-        void BuildControls()
-        {
-            myTally = Ui.Label(Field, "", 40, Theme.Text, new Vector2(-270f, -420f), new Vector2(500f, 60f), TextAnchor.MiddleLeft, null, true);
-            botTally = Ui.Label(Field, "", 40, Theme.Palette[0], new Vector2(270f, -420f), new Vector2(500f, 60f), TextAnchor.MiddleRight, null, true);
-            status = Label("", new Vector2(0f, -495f), 50, Theme.Text, 1040f);
-            Box(new Vector2(0f, -555f), new Vector2(BarWidth, 14f), Theme.PanelLight);
-            timeBar = Box(new Vector2(0f, -555f), new Vector2(BarWidth, 14f), Theme.Coin);
-
-            Box(new Vector2(0f, -670f), new Vector2(BaseHalf * 2f + 120f, 80f), Theme.Panel);
-            sliderKnob = Disc(new Vector2(0f, -670f), 100f, Theme.Coin);
-            Ui.Label(Field, "Slide here to place the striker", 30, Theme.TextDim, new Vector2(0f, -760f), new Vector2(1000f, 44f));
-            Ui.Label(Field, "Pull back on the board and let go to shoot", 30, Theme.TextDim, new Vector2(0f, -805f), new Vector2(1000f, 44f));
+                if (!LocalTurn) return;
+                ringPulse = 1f;
+                Sfx.Blip(990f, 0.05f, 0.2f);
+            };
+            for (var i = 0; i < 2; i++) nameText[i].text = names[i];
             ShowTally();
+            match.Start(0);
+            Draw(0f);
         }
 
-        void AddCoin(int kind, Vector2 pos)
+        void BuildWorld()
         {
-            var colour = kind == White ? Theme.Hex("F4F6FF") : kind == Black ? Theme.Hex("3A3F5C") : Theme.Bad;
-            var piece = new Piece { kind = kind, r = CoinR, mass = 1f, pos = pos };
-            piece.image = Disc(Vector2.zero, CoinR * 2f, colour);
-            Ui.Disc(piece.image.transform, colour.Shade(0.8f), Vector2.zero, CoinR);
-            pieces.Add(piece);
+            cam = Camera.main;
+            if (cam == null) cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Background;
+            cam.orthographic = false; // game scenes start with the 2D games' orthographic camera
+            cam.nearClipPlane = 0.5f;
+            cam.farClipPlane = 60f;
+
+            boardSkin = SkinOf("Board") ?? "classic_wood";
+            world = new GameObject("Board3D").transform;
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.25f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.55f;
+            sun.transform.rotation = Quaternion.Euler(62f, -30f, 0f);
+            sun.transform.SetParent(world, true);
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.52f, 0.5f, 0.6f);
+
+            var models = ModelSet.Load("Carrom");
+            if (models == null)
+            {
+                Debug.LogError("Carrom: no model set. Run Tapzy > Setup Project.");
+                return;
+            }
+            models.Spawn("Board_Surface", models.Material(models.Texture("carrom_surface_" + boardSkin), 0.45f), world);
+            models.Spawn("Board_Frame", models.Material(models.Texture("carrom_frame_" + boardSkin), 0.7f), world);
+            models.Spawn("Board_Pockets", models.Material(null, 0.1f, 0f, Theme.Hex("141018")), world);
+
+            var looks = new Dictionary<int, (string mesh, string tex)>
+            {
+                { CarromTable.White, ("Coin_White", "carrom_coin_white") },
+                { CarromTable.Black, ("Coin_Black", "carrom_coin_black") },
+                { CarromTable.Queen, ("Queen", "carrom_coin_queen") },
+                { CarromTable.Striker, ("Striker", "carrom_coin_striker") },
+            };
+            var mats = new Dictionary<int, Material>();
+            foreach (var p in table.Pieces)
+            {
+                var look = looks[p.kind];
+                if (!mats.TryGetValue(p.kind, out var mat))
+                {
+                    mat = models.Material(models.Texture(look.tex), 0.65f);
+                    if (p.kind == CarromTable.Striker)
+                    {
+                        strikerMat = mat;
+                        if (SkinOf("Striker") == "gold_striker")
+                        {
+                            // a polished gold striker
+                            strikerTint = Theme.Hex("FFD966");
+                            mat.SetFloat("_Metallic", 0.8f);
+                            mat.SetFloat("_Smoothness", 0.85f);
+                        }
+                    }
+                    mats[p.kind] = mat;
+                }
+                var go = models.Spawn(look.mesh, mat, world, look.mesh + "_" + p.id);
+                go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.On;
+                bodies[p] = go.transform;
+                yawOf[p] = Rand(0f, 360f);
+            }
+        }
+
+        void BuildScreen()
+        {
+            for (var i = 0; i < 26; i++)
+            {
+                var d = Disc(Vector2.zero, 15f, Color.white);
+                d.Show(false);
+                aimDots.Add(d);
+            }
+            ghost = Ring(Vector2.zero, 40f, Color.white.Alpha(0.7f));
+            ghost.Show(false);
+            powerBack = Ring(Vector2.zero, 100f, Color.white.Alpha(0.18f));
+            powerRing = Ring(Vector2.zero, 100f, Theme.Good);
+            powerRing.type = Image.Type.Filled;
+            powerRing.fillMethod = Image.FillMethod.Radial360;
+            powerRing.fillOrigin = (int)Image.Origin360.Top;
+            powerBack.Show(false);
+            powerRing.Show(false);
+
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var side = seat == 0 ? -1f : 1f;
+                var at = new Vector2(side * 390f, -420f);
+                Ring(at, 156f, Theme.PanelLight);
+                avatarRing[seat] = Ring(at, 156f, Theme.Coin);
+                avatarRing[seat].type = Image.Type.Filled;
+                avatarRing[seat].fillMethod = Image.FillMethod.Radial360;
+                avatarRing[seat].fillOrigin = (int)Image.Origin360.Top;
+                avatarRing[seat].fillClockwise = false;
+                avatar[seat] = Disc(at, 104f, SeatColour(seat));
+                Ui.Disc(avatar[seat].transform, SeatColour(seat) * 0.85f, Vector2.zero, 56f);
+                queenBadge[seat] = Disc(at + new Vector2(side * -44f, 40f), 40f, Theme.Hex("D32F2F"));
+                Ui.Label(queenBadge[seat].transform, "Q", 26, Color.white, Vector2.zero, new Vector2(40f, 40f), bold: true);
+                queenBadge[seat].Show(false);
+
+                var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+                nameText[seat] = Ui.Label(Field, "", 36, Theme.Text, new Vector2(side * 140f, -395f), new Vector2(360f, 50f), align, null, true);
+                tallyText[seat] = Ui.Label(Field, "", 32, Theme.TextDim, new Vector2(side * 140f, -445f), new Vector2(360f, 46f), align);
+            }
+            status = Label("", new Vector2(0f, -575f), 52, Theme.Text, 1040f);
+            Ui.Label(Field, "Drag along your line to place the striker", 30, Theme.TextDim, new Vector2(0f, -770f), new Vector2(1040f, 44f));
+            Ui.Label(Field, "Pull back anywhere and let go to shoot", 30, Theme.TextDim, new Vector2(0f, -815f), new Vector2(1040f, 44f));
+        }
+
+        Image Ring(Vector2 pos, float size, Color colour)
+        {
+            var img = Disc(pos, size, colour);
+            img.sprite = Kit.RingSprite;
+            return img;
         }
 
         void ShowTally()
         {
-            myTally.text = "YOU " + pocketed[White] + "/" + CoinsEach;
-            botTally.text = bot.Label + " " + pocketed[Black] + "/" + CoinsEach;
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var n = table.Pocketed[CarromTable.ColourOf(seat)];
+                var pts = table.Points(seat);
+                tallyText[seat].text = n + "/" + CarromTable.CoinsEach + " coins  ·  " + pts + " pts";
+                queenBadge[seat].Show(table.QueenOwner == seat);
+            }
         }
 
-        // ---------- turn flow ----------
+        // ---------- turns ----------
 
-        void BeginTurn(int player)
+        void OnTurnStarted(Turn<Shot> t)
         {
-            turn = player;
-            pulling = false;
-            striker.active = true;
-            striker.vel = Vector2.zero;
-            striker.pos = new Vector2(FreeSpotOnLine(player == 0 ? MyBaseY : BotBaseY, 0f), player == 0 ? MyBaseY : BotBaseY);
+            turn = t.Seat;
+            phase = Phase.Aim;
+            sliding = aiming = false;
+            botPlan = null;
             HideAim();
+            table.PlaceStriker(turn, table.FreeSpot(turn, 0f));
+            strikerShownX = table.StrikerPiece.pos.x;
+            if (Mode.play == GameMode.PassAndPlay) yawTarget = turn == 0 ? 0f : 180f;
 
-            if (player == 0)
+            var player = match.CurrentPlayer;
+            if (player.Kind == SeatKind.Local)
             {
-                phase = Phase.Aim;
-                timer = HumanSeconds;
-                status.text = "Your turn!";
-                status.color = Theme.Text;
+                status.text = Mode.play == GameMode.PassAndPlay ? names[turn] + ": your shot" : t.Again ? "Shoot again!" : "Your turn!";
+                if (match.NeedsHandOff) Pop("Pass to " + names[turn], new Vector2(0f, BoardFieldY), Theme.Coin, 84);
             }
             else
             {
-                phase = Phase.BotThink;
-                timer = bot.ThinkTime() + 0.4f;
-                status.text = bot.Name + " is aiming";
-                status.color = Theme.Palette[0];
-                var skill = bot.Blunders(Rng) ? bot.Skill * 0.3f : bot.Skill;
-                botShot = PlanShot(Black, BotBaseY, skill);
-                striker.pos.x = botShot.x;
-                ShowAim(botShot.vel.normalized, Mathf.InverseLerp(MinShot, MaxShot, botShot.vel.magnitude));
-            }
-        }
-
-        protected override void OnTick(float dt)
-        {
-            timer -= dt;
-            switch (phase)
-            {
-                case Phase.Aim:
-                    TickAim();
-                    break;
-
-                case Phase.BotThink:
-                    if (timer <= 0f) Shoot(botShot.vel);
-                    break;
-
-                case Phase.Moving:
-                    moveTime += dt;
-                    for (var left = dt; left > 0f; left -= StepSeconds) Step(Mathf.Min(left, StepSeconds));
-                    if (AllStill() || moveTime > 10f) EndShot();
-                    break;
-
-                case Phase.Pause:
-                    if (timer <= 0f) AfterShot();
-                    break;
-
-                case Phase.Over:
-                    if (timer <= 0f)
-                    {
-                        EndRound(won);
-                    }
-                    break;
-            }
-            Draw();
-        }
-
-        void TickAim()
-        {
-            if (PointerDown)
-            {
-                idleStreak = 0;
-                pulling = PointerDownPos.y >= SliderTop;
-            }
-
-            if (PointerHeld && !pulling)
-            {
-                striker.pos.x = Mathf.Clamp(PointerPos.x, -BaseHalf, BaseHalf);
-                HideAim();
-            }
-            else if (pulling && (PointerHeld || PointerUp))
-            {
-                // slingshot: the striker flies the opposite way to the pull, harder the further you pull
-                var pull = PointerDownPos - PointerPos;
-                var power = Mathf.Clamp01((pull.magnitude - 20f) / 380f);
-                var dir = pull.normalized;
-                var valid = power > 0.05f && dir.y > 0.05f; // the striker must leave the line forwards
-                if (valid) ShowAim(dir, power);
-                else HideAim();
-
-                if (PointerUp)
+                status.text = player.Name + " is aiming";
+                if (player is BotPlayer<Shot> bp)
                 {
-                    pulling = false;
-                    if (!valid) HideAim();
-                    else if (Overlapping(striker.pos, StrikerR, striker))
-                    {
-                        HideAim();
-                        Pop("Move the striker", BoardCentre + striker.pos + new Vector2(0f, 90f), Theme.Bad, 52);
-                        Sfx.Bad();
-                    }
-                    else Shoot(dir * Mathf.Lerp(MinShot, MaxShot, power));
-                    return;
+                    // decided now so the bot can be seen lining it up; the board cannot change while it thinks
+                    botPlan = Plan(turn, bp.Bot);
+                    table.PlaceStriker(turn, botPlan.Value.x);
                 }
             }
+            if (table.QueenPending == turn) status.text = "Cover the queen!";
+            status.color = turn == MySeat ? Theme.Text : Theme.TextDim;
+        }
 
-            if (timer > 0f) return;
-            // out of time: take a reasonable shot for the player, or forfeit if they have gone
-            idleStreak++;
-            if (idleStreak >= IdleLimit)
+        Shot BotShot(Bot bot)
+        {
+            var plan = botPlan ?? Plan(turn, bot);
+            botPlan = null;
+            return plan;
+        }
+
+        Shot Plan(int seat, Bot bot)
+        {
+            var noise = bot.Preset.AimNoiseDegrees * (bot.Blunders(Rng) ? 3f : 1f);
+            return table.PlanShot(seat, noise, bot.Preset.BanksShots, Rng);
+        }
+
+        void OnTimedOut(int seat)
+        {
+            // against a bot, a player who keeps sleeping through turns forfeits; otherwise a fair shot is played for them
+            if (Mode.play == GameMode.Bot && seat == 0 && match.MissedTurns(0) >= IdleLimit)
             {
                 GameOver(1, "Timed out");
                 return;
             }
-            var shot = PlanShot(White, MyBaseY, 0.7f);
-            striker.pos.x = shot.x;
-            Shoot(shot.vel);
+            if (match.CurrentPlayer.Kind != SeatKind.Local) return;
+            match.CurrentTurn.Submit(table.PlanShot(seat, 6f, false, Rng));
         }
 
-        void Shoot(Vector2 velocity)
+        /// <summary>Online: plays the shot out on a copy of the table and attaches where every piece stopped (GDD).</summary>
+        Shot PlayAhead(int seat, Shot shot)
         {
+            var ahead = table.Clone();
+            ahead.Shoot(seat, shot);
+            ahead.Settle();
+            shot.final = ahead.Snapshot();
+            return shot;
+        }
+
+        void OnMove(int seat, Shot shot)
+        {
+            pendingFinal = shot.final;
+            if (phase == Phase.Over) return;
             HideAim();
-            striker.vel = velocity;
-            potted.Clear();
+            table.Shoot(seat, shot);
+            strikerShownX = table.StrikerPiece.pos.x;
             phase = Phase.Moving;
-            moveTime = 0f;
+            potsThisShot = 0;
             status.text = "";
             Sfx.Blip(260f, 0.06f, 0.3f);
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
         }
 
-        // ---------- physics ----------
+        // ---------- per frame ----------
 
-        void Step(float h)
+        protected override void OnTick(float dt)
         {
-            foreach (var p in pieces)
+            timer -= dt;
+            online?.Tick();
+            match.Tick(dt);
+            switch (phase)
             {
-                if (!p.active) continue;
-                var speed = p.vel.magnitude;
-                if (speed <= 0f) continue;
-                var slowed = speed - (Friction + Drag * speed) * h;
-                p.vel = slowed < 12f ? Vector2.zero : p.vel * (slowed / speed);
-                p.pos += p.vel * h;
-            }
-
-            for (var i = 0; i < pieces.Count; i++)
-            {
-                var a = pieces[i];
-                if (!a.active) continue;
-                for (var j = i + 1; j < pieces.Count; j++)
-                {
-                    var b = pieces[j];
-                    if (!b.active) continue;
-                    var d = b.pos - a.pos;
-                    var min = a.r + b.r;
-                    var distSq = d.sqrMagnitude;
-                    if (distSq >= min * min || distSq < 0.0001f) continue;
-
-                    var dist = Mathf.Sqrt(distSq);
-                    var n = d / dist;
-                    var total = a.mass + b.mass;
-                    var overlap = min - dist;
-                    a.pos -= n * (overlap * b.mass / total);
-                    b.pos += n * (overlap * a.mass / total);
-
-                    var closing = Vector2.Dot(b.vel - a.vel, n);
-                    if (closing >= 0f) continue;
-                    var impulse = -(1f + CoinBounce) * closing / (1f / a.mass + 1f / b.mass);
-                    a.vel -= n * (impulse / a.mass);
-                    b.vel += n * (impulse / b.mass);
-                    Click(700f, -closing);
-                }
-            }
-
-            foreach (var p in pieces)
-            {
-                if (!p.active) continue;
-                foreach (var pocket in Pockets)
-                {
-                    if ((p.pos - pocket).sqrMagnitude > PocketCatch * PocketCatch) continue;
-                    p.active = false;
-                    p.vel = Vector2.zero;
-                    potted.Add(p);
-                    Sfx.Blip(p.kind == Striker ? 180f : 990f, 0.1f, 0.3f);
+                case Phase.Aim:
+                    if (LocalTurn) TickInput();
+                    else if (botPlan.HasValue && match.WaitingForMove) ShowAim(botPlan.Value.vel.normalized, PowerOf(botPlan.Value.vel), false);
                     break;
-                }
-                if (!p.active) continue;
 
-                var limit = Half - p.r;
-                if (p.pos.x < -limit) { p.pos.x = -limit; Bounce(ref p.vel.x, 1f); }
-                else if (p.pos.x > limit) { p.pos.x = limit; Bounce(ref p.vel.x, -1f); }
-                if (p.pos.y < -limit) { p.pos.y = -limit; Bounce(ref p.vel.y, 1f); }
-                else if (p.pos.y > limit) { p.pos.y = limit; Bounce(ref p.vel.y, -1f); }
+                case Phase.Moving:
+                    var scale = slowLeft > 0f ? 0.3f : 1f;
+                    slowLeft -= dt;
+                    table.Advance(dt * scale);
+                    Powder(dt);
+                    if (!table.Moving) EndShot();
+                    break;
+
+                case Phase.Pause:
+                    if (timer <= 0f)
+                    {
+                        var next = afterPause;
+                        afterPause = null;
+                        next?.Invoke();
+                    }
+                    break;
+
+                case Phase.Over:
+                    if (timer <= 0f) EndRound(won);
+                    break;
+            }
+            Draw(dt);
+        }
+
+        protected override void OnTimeUp()
+        {
+            // the clock runs out mid-match: the most points wins (a shot in flight does not count)
+            if (phase != Phase.Over)
+            {
+                int a = table.Points(0), b = table.Points(1);
+                var winner = a > b ? 0 : b > a ? 1 : -1;
+                GameOver(winner, winner < 0 ? "Time! A draw" : "Time! " + WinText(winner));
+                return;
+            }
+            timer -= Time.deltaTime;
+            Draw(Time.deltaTime);
+            if (timer <= 0f) EndRound(won);
+        }
+
+        void TickInput()
+        {
+            var board = BoardPoint(PointerScreen);
+            var s = table.StrikerPiece;
+            if (PointerDown)
+            {
+                var onLine = Mathf.Abs(board.y - CarromTable.BaseOf(turn)) < SlideBand && Mathf.Abs(board.x) < CarromTable.BaseHalf + 0.6f;
+                var onStriker = (board - s.pos).magnitude < CarromTable.StrikerR * 1.6f;
+                sliding = onLine && !onStriker;
+                aiming = !sliding;
+                pressBoard = board;
+                powerStep = 0;
+            }
+
+            if (sliding && PointerHeld)
+            {
+                var x = Mathf.Clamp(board.x, -CarromTable.BaseHalf, CarromTable.BaseHalf);
+                if (Mathf.Abs(x - lastTickX) > 0.3f)
+                {
+                    lastTickX = x; // a light tick every few centimetres of travel
+                    Haptics.Light();
+                }
+                table.PlaceStriker(turn, x);
+            }
+            if (sliding && PointerUp) sliding = false;
+
+            if (!aiming || !(PointerHeld || PointerUp)) return;
+            // slingshot: the striker flies the opposite way to the pull, harder the further you pull
+            var pull = pressBoard - board;
+            var power = Mathf.Clamp01((pull.magnitude - 0.12f) / 2.6f);
+            var dir = pull.normalized;
+            var valid = power > 0.04f && dir.y * CarromTable.ForwardOf(turn) > 0.05f;
+            if (valid)
+            {
+                ShowAim(dir, power, Mode.play == GameMode.Bot && Mode.level == BotLevel.Easy);
+                var step = Mathf.FloorToInt(power * 10f);
+                if (step > powerStep) Sfx.Rise(step, 330f, 0.04f, 0.15f);
+                powerStep = step;
+            }
+            else HideAim();
+
+            if (!PointerUp) return;
+            aiming = false;
+            if (!valid) HideAim();
+            else if (table.StrikerBlocked)
+            {
+                HideAim();
+                Pop("Move the striker", WorldToField(cam, World(s.pos)) + new Vector2(0f, 90f), Theme.Bad, 52);
+                Sfx.Bad();
+            }
+            else ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot { x = s.pos.x, vel = dir * Mathf.Lerp(CarromTable.MinShot, CarromTable.MaxShot, power) });
+        }
+
+        static float PowerOf(Vector2 vel) => Mathf.InverseLerp(CarromTable.MinShot, CarromTable.MaxShot, vel.magnitude);
+
+        // ---------- shot events ----------
+
+        void OnDropped(Piece p, int pocket)
+        {
+            sinking[p] = 0f;
+            var at = World(CarromTable.Pockets[pocket]);
+            var field = WorldToField(cam, at);
+            if (p.kind == CarromTable.Striker)
+            {
+                Flash(Theme.Bad, 0.35f);
+                Sfx.Blip(140f, 0.25f, 0.4f); // short buzzer
+                return;
+            }
+
+            Sfx.Blip(210f, 0.12f, 0.4f); // a soft thud
+            Haptics.Strong();
+            AddRim(at);
+            potsThisShot++;
+            Pop("+1", field + new Vector2(0f, 70f), Theme.Good, 64);
+            if (potsThisShot == 2)
+            {
+                Pop("Double!", new Vector2(0f, BoardFieldY + 120f), Theme.Coin, 96);
+                Sfx.Great();
+            }
+            else if (potsThisShot >= 3)
+            {
+                Pop("Triple!", new Vector2(0f, BoardFieldY + 120f), Theme.Coin, 110);
+                Burst(field, Theme.Coin, 26, 700f, 26f, 0.8f);
+                Flash(Theme.Coin, 0.25f);
+                Sfx.Great();
+            }
+            if (p.kind == CarromTable.Queen)
+            {
+                slowLeft = 0.5f;
+                AddCrown(at);
+                Pop("Cover the queen!", new Vector2(0f, BoardFieldY - 60f), Theme.Hex("FF6B6B"), 84);
             }
         }
 
-        void Bounce(ref float v, float sign)
-        {
-            Click(320f, Mathf.Abs(v));
-            v = sign * Mathf.Abs(v) * WallBounce;
-        }
-
-        void Click(float pitch, float strength)
-        {
-            if (strength < 120f || Elapsed - lastClick < 0.05f) return;
-            lastClick = Elapsed;
-            Sfx.Blip(pitch, 0.03f, Mathf.Lerp(0.08f, 0.3f, strength / MaxShot));
-        }
-
-        bool AllStill()
-        {
-            foreach (var p in pieces)
-                if (p.active && p.vel.sqrMagnitude > 0f)
-                    return false;
-            return true;
-        }
-
-        // ---------- rules ----------
-
-        /// <summary>Everything has stopped: work out what the shot earned and who plays next.</summary>
         void EndShot()
         {
-            foreach (var p in pieces) p.vel = Vector2.zero;
-            var mine = turn == 0 ? White : Black;
-            int own = 0;
-            bool queen = false, foul = false;
-            foreach (var p in potted)
+            if (pendingFinal != null) table.Restore(pendingFinal); // online: exactly where the shooter's phone saw it stop
+            pendingFinal = null;
+            var o = table.Resolve(turn);
+            var mine = turn == MySeat;
+            var centre = new Vector2(0f, BoardFieldY);
+            var points = 0;
+            if (o.foul)
             {
-                if (p.kind == Striker) foul = true;
-                else if (p.kind == Queen) queen = true;
-                else
-                {
-                    pocketed[p.kind]++;
-                    if (p.kind == mine) own++;
-                }
-            }
-
-            var where = BoardCentre + new Vector2(0f, turn == 0 ? -200f : 200f);
-            if (foul)
-            {
-                // the queen does not count on a foul, and one pocketed coin of the shooter's comes back
-                if (queen) Respawn(Queen);
-                if (pocketed[mine] > 0)
-                {
-                    pocketed[mine]--;
-                    Respawn(mine);
-                }
-                queen = false;
-                Pop("Foul!", where, Theme.Bad, 90);
+                Pop("Foul!", centre + new Vector2(0f, 80f), Theme.Bad, 100);
                 Sfx.Bad();
-                if (turn == 0) Score -= 20;
+                if (mine) Score -= 20;
             }
-            if (turn == 0)
+            if (o.queenCovered)
             {
-                var points = own * 30 + (queen ? 80 : 0);
-                if (points > 0)
-                {
-                    Score += points;
-                    Pop("+" + points, where + new Vector2(0f, foul ? -100f : 0f), Theme.Good, 90);
-                    if (!foul) Sfx.Great();
-                }
+                Pop("Queen covered!", centre, Theme.Coin, 90);
+                Sfx.Great();
+                points += 80;
             }
-            else if (!foul && (own > 0 || queen)) Pop(bot.Name + " pockets", where, Theme.Palette[0], 60);
-
+            else if (o.queenReturned && !o.foul) Pop("The queen goes back", centre, Theme.TextDim, 64);
+            if (o.lastCoinEarly) Pop("Pocket the queen first!", centre - new Vector2(0f, 90f), Theme.Bad, 64);
+            points += o.own * 30;
+            if (mine && points > 0) Score += points;
             ShowTally();
-            turnsTaken++;
-            shootAgain = !foul && (own > 0 || queen);
+
             phase = Phase.Pause;
-            timer = 0.7f;
+            timer = 0.8f;
+            afterPause = () =>
+            {
+                if (o.winner >= 0) GameOver(o.winner, WinText(o.winner));
+                else if (o.extraTurn) match.Again();
+                else match.Next();
+            };
         }
 
-        bool shootAgain;
-
-        void AfterShot()
-        {
-            bool whiteDone = pocketed[White] >= CoinsEach, blackDone = pocketed[Black] >= CoinsEach;
-            if (whiteDone || blackDone)
-            {
-                var winner = whiteDone && blackDone ? turn : whiteDone ? 0 : 1;
-                GameOver(winner, winner == 0 ? "YOU WIN!" : bot.Name + " wins");
-            }
-            else if (turnsTaken >= MaxTurns)
-            {
-                var winner = pocketed[White] > pocketed[Black] ? 0 : pocketed[White] < pocketed[Black] ? 1 : -1;
-                GameOver(winner, winner == 0 ? "YOU WIN!" : winner == 1 ? bot.Name + " wins" : "Draw");
-            }
-            else BeginTurn(shootAgain ? turn : 1 - turn);
-        }
-
-        /// <summary>Puts a pocketed coin back on the board, as near the centre as there is room.</summary>
-        void Respawn(int kind)
-        {
-            Piece coin = null;
-            foreach (var p in pieces)
-                if (!p.active && p.kind == kind)
-                    coin = p;
-            if (coin == null) return;
-
-            var spot = Vector2.zero;
-            for (var i = 1; i < 200 && Overlapping(spot, CoinR, coin); i++)
-            {
-                var angle = i * 2.4f; // spiral outwards
-                spot = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * (6f * Mathf.Sqrt(i) * 3f);
-            }
-            coin.pos = spot;
-            coin.vel = Vector2.zero;
-            coin.active = true;
-        }
-
-        bool Overlapping(Vector2 pos, float r, Piece ignore)
-        {
-            foreach (var p in pieces)
-            {
-                if (!p.active || p == ignore || p == striker) continue;
-                var min = r + p.r;
-                if ((p.pos - pos).sqrMagnitude < min * min) return true;
-            }
-            return false;
-        }
-
-        /// <summary>The spot on a striker line nearest to x where the striker touches no coin.</summary>
-        float FreeSpotOnLine(float y, float x)
-        {
-            for (var off = 0f; off <= BaseHalf * 2f; off += 20f)
-            {
-                foreach (var sign in new[] { 1f, -1f })
-                {
-                    var tryX = x + off * sign;
-                    if (Mathf.Abs(tryX) <= BaseHalf && !Overlapping(new Vector2(tryX, y), StrikerR, striker)) return tryX;
-                }
-            }
-            return x;
-        }
+        string WinText(int seat) =>
+            Mode.play == GameMode.PassAndPlay ? names[seat] + " wins!" : seat == MySeat ? "YOU WIN!" : names[seat] + " wins";
 
         void GameOver(int winner, string message)
         {
+            if (phase == Phase.Over) return;
             phase = Phase.Over;
+            match.Stop();
             timer = 2.4f;
-            won = winner == 0;
+            won = winner == MySeat;
             status.text = "";
             HideAim();
-            Box(BoardCentre, new Vector2(940f, 280f), Theme.Dark);
-            Label(message, BoardCentre + new Vector2(0f, won ? 40f : 0f), 96, won ? Theme.Coin : Theme.Text, 900f);
+            Box(new Vector2(0f, BoardFieldY), new Vector2(940f, 280f), Theme.Dark.Alpha(0.92f));
+            Label(message, new Vector2(0f, BoardFieldY + (won ? 40f : 0f)), 88, won ? Theme.Coin : Theme.Text, 900f);
             if (won)
             {
                 Score += 300;
-                Label("+300", BoardCentre + new Vector2(0f, -70f), 64, Theme.Good, 900f);
+                Label("+300", new Vector2(0f, BoardFieldY - 70f), 64, Theme.Good, 900f);
                 Flash(Theme.Good, 0.3f);
                 Sfx.Great();
             }
             else Sfx.Bad();
         }
 
-        // ---------- computer player ----------
-
-        /// <summary>
-        /// Finds a shot for the side playing <paramref name="mine"/> from the striker line at
-        /// <paramref name="baseY"/>. It looks for a coin it can knock straight into a pocket: the
-        /// striker has to reach the point directly behind the coin (seen from the pocket) with
-        /// nothing in the way. Lower skill means a wobblier aim.
-        /// </summary>
-        Shot PlanShot(int mine, float baseY, float skill)
+        void Click(float pitch, float strength)
         {
-            var forward = baseY < 0f ? 1f : -1f;
-            var best = new Shot();
-            var bestRating = float.MinValue;
-            var slow = Friction + Drag * 500f; // rough slowing over a typical shot
-
-            foreach (var coin in pieces)
-            {
-                if (!coin.active || (coin.kind != mine && coin.kind != Queen)) continue;
-                foreach (var pocket in Pockets)
-                {
-                    var toPocket = pocket - coin.pos;
-                    var coinRun = toPocket.magnitude;
-                    if (coinRun < 1f) continue;
-                    var push = toPocket / coinRun;
-                    if (PathBlocked(coin.pos, pocket, CoinR * 2f - 4f, coin)) continue;
-                    var contact = coin.pos - push * (CoinR + StrikerR);
-
-                    for (var x = -BaseHalf; x <= BaseHalf; x += BaseHalf / 5f)
-                    {
-                        var from = new Vector2(x, baseY);
-                        if (Overlapping(from, StrikerR, striker)) continue;
-                        var path = contact - from;
-                        var run = path.magnitude;
-                        if (run < 1f) continue;
-                        var dir = path / run;
-                        if (dir.y * forward < 0.12f) continue;       // must shoot forwards
-                        var straight = Vector2.Dot(dir, push);
-                        if (straight < 0.35f) continue;              // too thin a cut to trust
-                        if (PathBlocked(from, contact, StrikerR + CoinR - 2f, coin)) continue;
-
-                        var rating = straight * 100f - run * 0.03f - coinRun * 0.05f + (coin.kind == Queen ? 15f : 0f);
-                        if (rating <= bestRating) continue;
-                        bestRating = rating;
-
-                        // enough speed for the coin to reach the pocket with some to spare
-                        var coinSpeed = Mathf.Sqrt(2f * slow * coinRun) * 1.5f + 250f;
-                        var hitSpeed = coinSpeed / (straight * 1.2f);
-                        var speed = Mathf.Sqrt(hitSpeed * hitSpeed + 2f * slow * run) * 1.1f;
-                        best = new Shot { x = x, vel = dir * Mathf.Clamp(speed, 700f, MaxShot) };
-                    }
-                }
-            }
-
-            if (bestRating == float.MinValue)
-            {
-                // nothing lines up: just hit the nearest coin of our own and hope
-                var x = FreeSpotOnLine(baseY, 0f);
-                var from = new Vector2(x, baseY);
-                var aimAt = new Vector2(0f, 0f);
-                var nearest = float.MaxValue;
-                foreach (var coin in pieces)
-                {
-                    if (!coin.active || coin.kind != mine) continue;
-                    var d = (coin.pos - from).sqrMagnitude;
-                    if ((coin.pos.y - baseY) * forward < 40f || d >= nearest) continue;
-                    nearest = d;
-                    aimAt = coin.pos;
-                }
-                var dir = (aimAt - from).normalized;
-                if (dir.y * forward < 0.12f) dir = new Vector2(0f, forward);
-                best = new Shot { x = x, vel = dir * 1500f };
-            }
-
-            // aim error: up to a few degrees for a weak player, almost none for a strong one
-            var wobble = (float)(Rng.NextDouble() + Rng.NextDouble() - 1.0) * (1f - skill) * 7f * Mathf.Deg2Rad;
-            float cos = Mathf.Cos(wobble), sin = Mathf.Sin(wobble);
-            best.vel = new Vector2(best.vel.x * cos - best.vel.y * sin, best.vel.x * sin + best.vel.y * cos);
-            return best;
+            if (strength < 0.9f || Elapsed - lastClick < 0.04f) return;
+            lastClick = Elapsed;
+            // a wooden clack, louder and a little higher on a harder hit
+            var k = Mathf.Clamp01(strength / CarromTable.MaxShot);
+            Sfx.Blip(pitch * (0.9f + 0.3f * k), 0.03f, Mathf.Lerp(0.08f, 0.32f, k));
         }
 
-        /// <summary>True if any coin other than <paramref name="ignore"/> sits within <paramref name="width"/> of the line from a to b.</summary>
-        bool PathBlocked(Vector2 a, Vector2 b, float width, Piece ignore)
+        void Powder(float dt)
         {
-            var ab = b - a;
-            var lenSq = ab.sqrMagnitude;
-            foreach (var p in pieces)
+            var s = table.StrikerPiece;
+            if (!s.active || s.vel.magnitude < 2f) return;
+            powderTimer -= dt;
+            if (powderTimer > 0f) return;
+            powderTimer = 0.035f;
+            var img = Disc(Vector2.zero, 30f, Color.white.Alpha(0.16f));
+            img.raycastTarget = false;
+            fx.Add(new Fx { image = img, world = World(s.pos) + Vector3.down * 0.03f, life = 0.7f, grow = 0.6f });
+        }
+
+        void AddRim(Vector3 at)
+        {
+            var img = Ring(Vector2.zero, 70f, Theme.Coin);
+            fx.Add(new Fx { image = img, world = at, life = 0.45f, grow = 1.2f });
+        }
+
+        void AddCrown(Vector3 at)
+        {
+            // a little crown built from boxes, spun by squashing it sideways
+            var root = Ui.Node(Field, "Crown", Vector2.zero, new Vector2(120f, 100f));
+            var gold = Theme.Coin;
+            var baseBar = Ui.Box(root, gold, new Vector2(0f, -22f), new Vector2(96f, 26f));
+            for (var i = -1; i <= 1; i++)
             {
-                if (!p.active || p == ignore || p == striker) continue;
-                var t = lenSq > 0f ? Mathf.Clamp01(Vector2.Dot(p.pos - a, ab) / lenSq) : 0f;
-                if ((a + ab * t - p.pos).sqrMagnitude < width * width) return true;
+                var spike = Ui.Box(root, gold, new Vector2(i * 34f, 8f), new Vector2(26f, 26f), null, false);
+                spike.SetRot(45f);
+                Ui.Disc(root, gold, new Vector2(i * 34f, 30f), 18f);
             }
-            return false;
+            Ui.Disc(root, Theme.Hex("D32F2F"), new Vector2(0f, -22f), 16f);
+            var img = root.gameObject.AddComponent<Image>();
+            img.color = Color.clear;
+            img.raycastTarget = false;
+            fx.Add(new Fx { image = img, world = at, life = 1.3f, crown = true });
         }
 
         // ---------- drawing ----------
 
-        void ShowAim(Vector2 dir, float power)
+        static Vector3 World(Vector2 board, float height = 0f) => new Vector3(board.x, height, board.y);
+
+        Vector2 BoardPoint(Vector2 screen)
         {
-            var colour = Color.Lerp(Theme.Good, Theme.Bad, power);
-            for (var i = 0; i < aimDots.Length; i++)
+            var ray = cam.ScreenPointToRay(screen);
+            if (Mathf.Abs(ray.direction.y) < 1e-4f) return Vector2.zero;
+            var t = -ray.origin.y / ray.direction.y;
+            var p = ray.origin + ray.direction * t;
+            return new Vector2(p.x, p.z);
+        }
+
+        void ShowAim(Vector2 dir, float power, bool coinLine)
+        {
+            var s = table.StrikerPiece;
+            var trace = table.TraceShot(s.pos, dir);
+            var used = 0;
+            const float gap = 0.26f;
+            var carry = gap * 0.8f;
+            for (var i = 1; i < trace.points.Count && used < aimDots.Count; i++)
             {
-                aimDots[i].Show(true);
-                aimDots[i].color = colour;
-                aimDots[i].SetPos(BoardCentre + striker.pos + dir * (StrikerR + 30f + i * (34f + power * 50f)));
+                var a = trace.points[i - 1];
+                var b = trace.points[i];
+                var len = (b - a).magnitude;
+                for (var d = carry; d < len && used < aimDots.Count; d += gap)
+                {
+                    var dot = aimDots[used++];
+                    dot.Show(true);
+                    dot.color = Color.white.Alpha(0.9f - 0.025f * used);
+                    dot.SetPos(WorldToField(cam, World(Vector2.Lerp(a, b, d / len), 0.02f)));
+                    dot.SetScale(1f);
+                }
+                carry = gap - (len - carry) % gap;
             }
+            var end = trace.points[trace.points.Count - 1];
+            if (trace.hit != null)
+            {
+                // a ghost striker where it meets the coin, and on Easy the way that coin will go
+                ghost.Show(true);
+                var c = WorldToField(cam, World(end));
+                ghost.SetPos(c);
+                var edge = WorldToField(cam, World(end + Vector2.right * CarromTable.StrikerR));
+                ghost.SetSize(Vector2.one * (edge - c).magnitude * 2f);
+                if (coinLine)
+                    for (var k = 1; k <= 5 && used < aimDots.Count; k++)
+                    {
+                        var dot = aimDots[used++];
+                        dot.Show(true);
+                        dot.color = Theme.Coin.Alpha(1f - k * 0.15f);
+                        dot.SetPos(WorldToField(cam, World(trace.hit.pos + trace.hitDir * (trace.hit.r + k * 0.22f), 0.02f)));
+                        dot.SetScale(1.2f);
+                    }
+            }
+            else ghost.Show(false);
+            for (var i = used; i < aimDots.Count; i++) aimDots[i].Show(false);
+
+            var centre = WorldToField(cam, World(s.pos));
+            var r = (WorldToField(cam, World(s.pos + Vector2.right * CarromTable.StrikerR)) - centre).magnitude;
+            var size = r * 2f + 60f;
+            powerBack.Show(true);
+            powerRing.Show(true);
+            powerBack.SetPos(centre);
+            powerRing.SetPos(centre);
+            powerBack.SetSize(size, size);
+            powerRing.SetSize(size, size);
+            powerRing.fillAmount = power;
+            powerRing.color = Color.Lerp(Theme.Good, Theme.Bad, power);
         }
 
         void HideAim()
         {
             foreach (var d in aimDots) d.Show(false);
+            ghost.Show(false);
+            powerBack.Show(false);
+            powerRing.Show(false);
         }
 
-        void Draw()
+        /// <summary>Framed every frame, in every state, so the board is right behind the start screen too.</summary>
+        void LateUpdate() => FrameCamera(Time.deltaTime);
+
+        void Draw(float dt)
         {
-            foreach (var p in pieces)
+
+            var s = table.StrikerPiece;
+            strikerShownX = phase == Phase.Moving ? s.pos.x : Mathf.Lerp(strikerShownX, s.pos.x, 1f - Mathf.Exp(-14f * dt));
+            foreach (var pair in bodies)
             {
-                p.image.Show(p.active);
-                if (p.active) p.image.SetPos(BoardCentre + p.pos);
+                var p = pair.Key;
+                var body = pair.Value;
+                var height = p.kind == CarromTable.Striker ? CarromTable.StrikerH : CarromTable.CoinH;
+                if (p.active) sinking.Remove(p);
+                if (sinking.TryGetValue(p, out var age))
+                {
+                    // drops into the pocket and shrinks out of sight
+                    age += dt;
+                    sinking[p] = age;
+                    var k = Mathf.Clamp01(age / 0.3f);
+                    body.gameObject.SetActive(k < 1f);
+                    body.localPosition = World(p.pos, Mathf.Lerp(height * 0.5f, -0.35f, k * k));
+                    body.localScale = Vector3.one * (1f - 0.4f * k);
+                    continue;
+                }
+                body.gameObject.SetActive(p.active);
+                if (!p.active) continue;
+                yawOf[p] += p.vel.magnitude * dt * 50f;
+                var pos = p == s ? new Vector2(strikerShownX, s.pos.y) : p.pos;
+                body.localPosition = World(pos, height * 0.5f);
+                body.localRotation = Quaternion.Euler(0f, yawOf[p], 0f);
+                body.localScale = Vector3.one;
+            }
+            if (strikerMat != null)
+                strikerMat.SetColor("_BaseColor", phase == Phase.Aim && LocalTurn && table.StrikerBlocked ? Theme.Bad : strikerTint);
+
+            // whose turn: the timer ring round their avatar drains, and pulses in the last five seconds
+            ringPulse = Mathf.Max(0f, ringPulse - dt * 3f);
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var active = seat == turn && phase != Phase.Over;
+                var waiting = active && match.WaitingForMove;
+                avatarRing[seat].fillAmount = waiting ? match.Timer.Fraction : active ? 1f : 0f;
+                avatarRing[seat].color = waiting && match.Timer.Warning ? Theme.Bad : Theme.Coin;
+                var punch = waiting && match.Timer.Warning ? ringPulse * 0.12f : 0f;
+                avatarRing[seat].SetScale(1f + punch);
+                avatar[seat].SetScale(active ? 1f + punch : 0.86f);
+                nameText[seat].color = active ? Theme.Text : Theme.TextDim;
             }
 
-            var myAim = phase == Phase.Aim;
-            if (myAim) striker.image.color = Overlapping(striker.pos, StrikerR, striker) ? Theme.Bad : Theme.Coin;
-            else striker.image.color = Theme.Coin;
-            sliderKnob.SetPos(myAim ? striker.pos.x : 0f, -670f);
-            sliderKnob.color = myAim ? Theme.Coin : Theme.PanelLight;
+            for (var i = fx.Count - 1; i >= 0; i--)
+            {
+                var f = fx[i];
+                f.age += dt;
+                if (f.age >= f.life || f.image == null)
+                {
+                    if (f.image != null) Destroy(f.image.gameObject);
+                    fx.RemoveAt(i);
+                    continue;
+                }
+                var k = f.age / f.life;
+                var at = WorldToField(cam, f.world);
+                if (f.crown)
+                {
+                    f.image.SetPos(at + new Vector2(0f, 80f + 40f * k));
+                    f.image.transform.localScale = new Vector3(Mathf.Cos(f.age * 9f), 1f, 1f) * (k < 0.15f ? k / 0.15f : 1f);
+                    foreach (var g in f.image.GetComponentsInChildren<Graphic>())
+                        if (g != f.image) g.color = g.color.Alpha(1f - Mathf.Clamp01((k - 0.75f) / 0.25f));
+                }
+                else
+                {
+                    f.image.SetPos(at);
+                    f.image.SetScale(1f + f.grow * k);
+                    f.image.color = f.image.color.Alpha((1f - k) * (f.grow > 1f ? 1f : 0.16f));
+                }
+                fx[i] = f;
+            }
+        }
 
-            timeBar.Show(myAim);
-            if (myAim) timeBar.SetSize(Mathf.Max(16f, BarWidth * Mathf.Clamp01(timer / HumanSeconds)), 14f);
+        /// <summary>
+        /// Points the camera at the board from a little off vertical, sized so the board spans the field's
+        /// width and sits at <see cref="BoardFieldY"/> on any screen shape. In pass-and-play it turns to face
+        /// whoever is shooting.
+        /// </summary>
+        void FrameCamera(float dt)
+        {
+            if (cam == null) return;
+            yaw = Mathf.LerpAngle(yaw, yawTarget, 1f - Mathf.Exp(-5f * dt));
+            var left = FieldToScreen(new Vector2(-BoardFieldWidth * 0.5f, BoardFieldY));
+            var right = FieldToScreen(new Vector2(BoardFieldWidth * 0.5f, BoardFieldY));
+            var wantY = FieldToScreen(new Vector2(0f, BoardFieldY)).y / Mathf.Max(1f, Screen.height);
+            var frac = Mathf.Clamp((right.x - left.x) / Mathf.Max(1f, Screen.width), 0.2f, 1f);
+            const float span = CarromTable.Half * 2f + 1.52f; // surface plus both frame sides
+            var halfTan = span * 0.5f / (CameraDistance * frac);
+            cam.fieldOfView = 2f * Mathf.Atan(halfTan / Mathf.Max(0.1f, cam.aspect)) * Mathf.Rad2Deg;
+
+            var turnRot = Quaternion.Euler(0f, yaw, 0f);
+            var el = CameraElevation * Mathf.Deg2Rad;
+            var back = turnRot * new Vector3(0f, Mathf.Sin(el), -Mathf.Cos(el)) * CameraDistance;
+            var ahead = turnRot * Vector3.forward;
+            var offset = 0f;
+            for (var i = 0; i < 8; i++)
+            {
+                // nudge the aim point until the board's centre lands where the layout wants it
+                var target = ahead * offset;
+                cam.transform.position = target + back;
+                cam.transform.rotation = Quaternion.LookRotation(target - cam.transform.position, ahead);
+                var vy = cam.WorldToViewportPoint(Vector3.zero).y;
+                offset += (vy - wantY) * CameraDistance * 0.8f;
+            }
+            if (camShake > 0f)
+            {
+                camShake = Mathf.Max(0f, camShake - dt * 0.5f);
+                cam.transform.position += Random.insideUnitSphere * camShake;
+            }
         }
     }
 }

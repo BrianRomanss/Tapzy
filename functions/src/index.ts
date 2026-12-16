@@ -1,12 +1,18 @@
-// Tapzy's server. One callable function, `api`, answers every call the app makes (one per
-// method of IBackend in Assets/Tapzy/Core/IBackend.cs) plus the admin calls used by
-// admin/index.html. A scheduled function pays the weekly leaderboard prizes.
+// Tapzy's server (GDD v2). One callable function, `api`, answers every call the app makes (one per
+// method of IBackend in Assets/Tapzy/Core/IBackend.cs, named as in Assets/Tapzy/Online/FirebaseBackend.cs)
+// plus the admin calls used by admin/index.html. Scheduled functions pay the weekly leaderboard
+// prizes and take back the coins of refunded coin packs.
 //
 // Database layout (Firestore, locked to clients by firestore.rules):
-//   players/{uid}                                the Player document from rules.ts
+//   players/{uid}                                the Player document from rules.ts (schema 2; v1 is upgraded on load)
 //   boards/{week}_{gameId}/entries/{uid}         { uid, name, score } weekly best per game
 //   redemptions/{id}                             gift card requests waiting for review
 //   prizes/{week}                                marks a week's prizes as paid
+//   purchases/{sha256(purchaseToken)}            every coin pack credited (purchases.ts), for repeats and refunds
+//   meta/voided                                  how far the refund sweep has read Google's voided purchases
+//   queues/{gameId}                              the player waiting for a Quick Match in that game, if any
+//   rooms/{code}                                 private rooms waiting for a friend to type the code
+//   matches/{id}                                 online matches: seats, seed, move log, results (match.ts)
 
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -15,7 +21,10 @@ import { defineString } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue, Transaction, WriteBatch } from "firebase-admin/firestore";
 import { getAuth, DecodedIdToken } from "firebase-admin/auth";
+import { GoogleAuth } from "google-auth-library";
 import * as R from "./rules";
+import * as P from "./purchases";
+import * as M from "./match";
 
 initializeApp();
 const db = getFirestore();
@@ -25,6 +34,11 @@ setGlobalOptions({ region: "asia-south1", maxInstances: 20, memory: "256MiB" });
 
 /** Comma-separated Google account emails allowed to use the admin page. Set on first deploy. */
 const adminEmails = defineString("ADMIN_EMAILS", { description: "Emails allowed to review redemptions, comma separated" });
+
+/** The Android package name, as in the Play Console (com.chuchugames.tapzy or similar). */
+const androidPackage = defineString("ANDROID_PACKAGE", { description: "Android package name of the app in the Play Console" });
+/** "true" during the closed test so license testers' purchases count; "false" for release. */
+const allowTestPurchases = defineString("ALLOW_TEST_PURCHASES", { default: "false", description: "Credit license-tester purchases (true/false)" });
 
 type Token = DecodedIdToken;
 
@@ -61,9 +75,9 @@ async function withPlayer<T extends object>(
     const now = Date.now();
     const today = R.dayKey(now);
     const p = snap.exists ? R.upgrade(snap.data() as Partial<R.Player>) : R.newPlayer(now);
-    R.roll(p, today);
+    R.roll(p, today, uid);
     const reply = fn(p, tx, today, now);
-    const state = R.toState(uid, p, today, accountOf(token));
+    const state = R.toState(uid, p, today, accountOf(token), now);
     // notices are shown once: the state above carries them, the saved player does not
     p.notices = [];
     tx.set(ref, p);
@@ -100,8 +114,41 @@ export const api = onCall(async (req) => {
       case "getState":
         return withPlayer(uid, token, () => ({}));
 
-      case "claimDailyLogin":
-        return withPlayer(uid, token, (p, _tx, today) => R.claimDailyLogin(p, today));
+      // ----- calendar, spin, missions -----
+      case "checkIn":
+        return withPlayer(uid, token, (p, _tx, today) => R.checkIn(p, today));
+
+      case "restoreDay": {
+        const day = num(args.day, "day");
+        return withPlayer(uid, token, (p, _tx, today) => R.restoreDay(p, today, day));
+      }
+
+      case "openChest": {
+        const index = num(args.index, "chest");
+        return withPlayer(uid, token, (p, _tx, today) => R.openChest(p, today, index));
+      }
+
+      case "spin": {
+        const afterAd = args.afterAd === true;
+        return withPlayer(uid, token, (p) => R.spin(p, afterAd));
+      }
+
+      case "claimMission": {
+        const missionId = str(args.missionId, "mission");
+        return withPlayer(uid, token, (p) => R.claimMission(p, missionId));
+      }
+
+      // ----- skins -----
+      case "buySkin": {
+        const skinId = str(args.skinId, "skin");
+        const withDiamonds = args.withDiamonds === true;
+        return withPlayer(uid, token, (p) => R.buySkin(p, skinId, withDiamonds));
+      }
+
+      case "equipSkin": {
+        const skinId = str(args.skinId, "skin");
+        return withPlayer(uid, token, (p) => R.equipSkin(p, skinId));
+      }
 
       case "startRound": {
         const gameId = str(args.gameId, "game");
@@ -115,7 +162,18 @@ export const api = onCall(async (req) => {
           score: num(args.score, "score"),
           duration: num(args.duration, "duration"),
           seed: num(args.seed, "seed"),
+          mode: num(args.mode ?? 0, "mode") as R.GameMode,
+          level: num(args.level ?? 1, "level") as R.BotLevel,
+          won: args.won === true,
+          tier: typeof args.tier === "number" ? args.tier : 0,
+          ownWin: args.ownWin === true,
+          placement: typeof args.placement === "number" ? args.placement : 0,
+          usedItem: args.usedItem === true,
+          opponentId: typeof args.opponentId === "string" ? args.opponentId.slice(0, 128) : "",
+          privateRoom: args.privateRoom === true,
+          matchId: typeof args.matchId === "string" ? args.matchId.slice(0, 64) : "",
         };
+        if (result.mode === R.GameMode.Online) return submitOnlineResult(uid, token, result);
         return withPlayer(uid, token, (p, tx, today, now) => {
           const { reply, weekBestChanged } = R.submitResult(p, result, now);
           if (weekBestChanged) {
@@ -128,36 +186,58 @@ export const api = onCall(async (req) => {
         });
       }
 
-      case "boostMission": {
-        const missionId = str(args.missionId, "mission");
-        return withPlayer(uid, token, (p) => R.boostMission(p, missionId));
-      }
-
       case "doubleRound":
         return withPlayer(uid, token, (p) => R.doubleRound(p));
 
       case "setDisplayName": {
         const name = R.validateName(args.name);
         return withPlayer(uid, token, (p, tx, today) => {
-          if (!name) return { ok: false, message: "Use 3 to 16 letters or numbers.", coins: 0 };
+          if (!name) return { ok: false, message: "Use 3 to 16 letters or numbers.", coins: 0, diamonds: 0, embers: 0 };
           p.displayName = name;
           // rename this week's leaderboard rows too
           const week = R.weekKey(today);
           for (const [gameId, b] of Object.entries(p.bests))
             if (b.week === week && b.weekBest > 0) tx.set(boardRef(week, gameId).doc(uid), { name }, { merge: true });
-          return { ok: true, message: "Saved.", coins: 0 };
+          return { ok: true, message: "Saved.", coins: 0, diamonds: 0, embers: 0 };
         });
       }
 
       case "getLeaderboard":
         return getLeaderboard(uid, str(args.gameId, "game"));
 
+      // ----- online matches -----
+      case "quickMatch":
+        return quickMatch(uid, token, str(args.gameId, "game"));
+
+      case "cancelMatch":
+        return cancelMatch(uid, str(args.gameId, "game"));
+
+      case "createRoom":
+        return createRoom(uid, str(args.gameId, "game"));
+
+      case "joinRoom":
+        return joinRoom(uid, str(args.code, "code", 6));
+
+      case "matchStatus":
+        return matchStatus(uid);
+
+      case "matchPoll":
+        return matchPoll(uid, str(args.matchId, "match"), typeof args.since === "number" ? args.since : 0);
+
+      case "matchMove":
+        return matchMove(uid, str(args.matchId, "match"), num(args.seq, "seq"), num(args.seat, "seat"),
+          typeof args.data === "string" ? args.data : "", args.rollDice === true);
+
+      // ----- coin packs -----
+      case "creditPurchase":
+        return creditPurchase(uid, token, str(args.productId, "product"), str(args.purchaseToken, "token", 4096));
+
       // ----- gift cards -----
       case "getGiftCards":
         return { cards: R.giftCards };
 
       case "requestRedemption":
-        return requestRedemption(uid, token, str(args.cardId, "card"));
+        return requestRedemption(uid, token, str(args.cardId, "card"), args.adult === true);
 
       // ----- privacy -----
       case "deleteMyData":
@@ -181,6 +261,316 @@ export const api = onCall(async (req) => {
     if (e instanceof R.RuleError) throw new HttpsError("failed-precondition", e.message);
     throw e;
   }
+});
+
+// ---------- coin packs (Google Play billing) ----------
+//
+// The service account the functions run as needs access to the Play Developer API: link the Google
+// Cloud project in Play Console > Setup > API access and give it "View financial data" and
+// "Manage orders". See FIREBASE_SETUP.md.
+
+const playAuth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/androidpublisher"] });
+const playBase = () =>
+  `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(androidPackage.value())}`;
+
+async function playGet<T>(url: string): Promise<T> {
+  const client = await playAuth.getClient();
+  const res = await client.request<T>({ url });
+  return res.data;
+}
+
+/**
+ * Checks a coin-pack purchase with Google, then credits it once: the purchase record and the coins are
+ * written in one transaction, keyed by the purchase token, so a repeat (the app retrying after a lost
+ * reply) pays nothing and still answers ok, which lets the app consume the purchase.
+ */
+async function creditPurchase(uid: string, token: Token, productId: string, purchaseToken: string) {
+  const fail = (message: string) => ({ ok: false, message, coins: 0 });
+  const coins = P.packCoins(productId);
+  if (coins === undefined) return fail("Unknown pack.");
+
+  let google: P.PlayProductPurchase;
+  try {
+    google = await playGet<P.PlayProductPurchase>(
+      `${playBase()}/purchases/products/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`);
+  } catch (e) {
+    console.warn("Play check failed", e);
+    return fail("Could not check the purchase. Your coins will arrive on the next try.");
+  }
+  const rejection = P.playRejection(google, allowTestPurchases.value() === "true");
+  if (rejection) return fail(rejection);
+
+  const ref = db.doc(`purchases/${P.purchaseDocId(purchaseToken)}`);
+  return db.runTransaction(async (tx) => {
+    const existingSnap = await tx.get(ref);
+    const existing = existingSnap.exists ? (existingSnap.data() as P.PurchaseRecord) : undefined;
+    if (existing && existing.uid !== uid) return fail("This purchase belongs to another account.");
+    const playerSnap = await tx.get(playerRef(uid));
+    const now = Date.now();
+    const today = R.dayKey(now);
+    const p = playerSnap.exists ? R.upgrade(playerSnap.data() as Partial<R.Player>) : R.newPlayer(now);
+    R.roll(p, today, uid);
+    const paid = P.credit(p, existing, coins);
+    if (!existing) {
+      const record: P.PurchaseRecord = {
+        uid, productId, orderId: google.orderId ?? "", coins, at: now, refunded: false, clawedBack: 0,
+      };
+      tx.set(ref, record);
+    }
+    const state = R.toState(uid, p, today, accountOf(token), now);
+    p.notices = [];
+    tx.set(playerRef(uid), p);
+    return {
+      ok: true, coins: paid, state,
+      message: paid > 0 ? `+${paid.toLocaleString("en-IN")} coins!` : "Already added.",
+    };
+  });
+}
+
+interface VoidedPurchase {
+  purchaseToken: string;
+  orderId?: string;
+  voidedTimeMillis: string;
+}
+
+/**
+ * Every 6 hours: reads Google's voided purchases (refunds, chargebacks, cancellations) since the last
+ * sweep and takes each refunded pack's coins back, as many as the wallet still holds, with a notice.
+ */
+export const refundSweep = onSchedule({ schedule: "every 6 hours", timeZone: "Asia/Kolkata" }, async () => {
+  const marker = db.doc("meta/voided");
+  const last = ((await marker.get()).data()?.lastMillis as number | undefined) ?? Date.now() - 30 * 24 * 3600 * 1000;
+  let newest = last;
+  let pageToken: string | undefined;
+  do {
+    const url = `${playBase()}/purchases/voidedpurchases?startTime=${last}&maxResults=1000` +
+      (pageToken ? `&token=${encodeURIComponent(pageToken)}` : "");
+    const page = await playGet<{ voidedPurchases?: VoidedPurchase[]; tokenPagination?: { nextPageToken?: string } }>(url);
+    for (const v of page.voidedPurchases ?? []) {
+      newest = Math.max(newest, Number(v.voidedTimeMillis) || 0);
+      await refundOne(v.purchaseToken);
+    }
+    pageToken = page.tokenPagination?.nextPageToken;
+  } while (pageToken);
+  await marker.set({ lastMillis: newest }, { merge: true });
+});
+
+async function refundOne(purchaseToken: string) {
+  const ref = db.doc(`purchases/${P.purchaseDocId(purchaseToken)}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return; // never credited (or another app's purchase): nothing to take back
+    const record = snap.data() as P.PurchaseRecord;
+    if (record.refunded) return;
+    const playerSnap = await tx.get(playerRef(record.uid));
+    if (!playerSnap.exists) {
+      tx.update(ref, { refunded: true, clawedBack: 0 });
+      return;
+    }
+    const p = R.upgrade(playerSnap.data() as Partial<R.Player>);
+    const taken = P.clawBack(p, record);
+    p.notices.push(`A refunded coin pack was taken back: -${taken.toLocaleString("en-IN")} coins.`);
+    tx.set(playerRef(record.uid), p);
+    tx.set(ref, record);
+  });
+}
+
+// ---------- online matches (match.ts has the rules) ----------
+
+const matchRef = (id: string) => db.doc(`matches/${id}`);
+
+interface MatchInfo { matchId: string; gameId: string; seat: number; names: string[]; seed: number; privateRoom: boolean; }
+
+function infoFor(id: string, m: M.MatchDoc, uid: string): MatchInfo {
+  return { matchId: id, gameId: m.gameId, seat: M.seatOf(m, uid), names: m.names, seed: m.seed, privateRoom: m.privateRoom };
+}
+
+/** Creates the match and points both players at it (so either can rejoin after a disconnect). */
+function startMatch(tx: Transaction, gameId: string, seats: string[], names: string[], privateRoom: boolean, now: number) {
+  const ref = db.collection("matches").doc();
+  const m = M.newMatch(gameId, seats, names, privateRoom, now);
+  tx.set(ref, m);
+  for (const uid of seats) tx.set(playerRef(uid), { match: ref.id }, { merge: true });
+  return { id: ref.id, m };
+}
+
+/**
+ * Quick Match (GDD): pairs with the player waiting in this game's queue, or waits there. The app calls
+ * again every few seconds while it searches; after 20 seconds it offers a bot instead (never a fake player).
+ */
+async function quickMatch(uid: string, token: Token, gameId: string) {
+  const game = R.findGame(gameId);
+  if (!game || !R.isBoard(game)) throw new HttpsError("invalid-argument", "Online play is for the board games.");
+  if (!accountOf(token).google && !accountOf(token).phone)
+    return { status: "signin", message: "Sign in with Google or your phone number to play online." };
+  const queue = db.doc(`queues/${gameId}`);
+  return db.runTransaction(async (tx) => {
+    const now = Date.now();
+    const [qSnap, meSnap] = await Promise.all([tx.get(queue), tx.get(playerRef(uid))]);
+    const me = meSnap.exists ? R.upgrade(meSnap.data() as Partial<R.Player>) : R.newPlayer(now);
+    if (me.match) {
+      const current = await tx.get(matchRef(me.match));
+      if (current.exists && (current.data() as M.MatchDoc).status === "live")
+        return { status: "matched", match: infoFor(current.id, current.data() as M.MatchDoc, uid) };
+    }
+    const waiting = qSnap.exists ? (qSnap.data() as M.QueueEntry) : undefined;
+    const { partner, queue: next } = M.pairOrWait(waiting, { uid, name: me.displayName, at: now });
+    if (!partner) {
+      tx.set(queue, next!);
+      return { status: "waiting" };
+    }
+    tx.delete(queue);
+    // the player who waited moves first (seat 0)
+    const { id, m } = startMatch(tx, gameId, [partner.uid, uid], [partner.name, me.displayName], false, now);
+    return { status: "matched", match: infoFor(id, m, uid) };
+  });
+}
+
+async function cancelMatch(uid: string, gameId: string) {
+  const queue = db.doc(`queues/${gameId}`);
+  await db.runTransaction(async (tx) => {
+    const q = await tx.get(queue);
+    if (q.exists && q.get("uid") === uid) tx.delete(queue);
+  });
+  return { ok: true };
+}
+
+/** Private Room (GDD): a 6-digit code a friend types in. The host then waits for matchStatus to show the match. */
+async function createRoom(uid: string, gameId: string) {
+  const game = R.findGame(gameId);
+  if (!game || !R.isBoard(game)) throw new HttpsError("invalid-argument", "Online play is for the board games.");
+  const name = ((await playerRef(uid).get()).get("displayName") as string) ?? "Player";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = M.roomCode();
+    const ref = db.doc(`rooms/${code}`);
+    const made = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists && M.roomFresh(snap.get("createdAt") as number, Date.now())) return false;
+      tx.set(ref, { gameId, hostUid: uid, hostName: name, createdAt: Date.now() });
+      return true;
+    });
+    if (made) return { ok: true, code, message: "" };
+  }
+  return { ok: false, code: "", message: "Could not make a room. Try again." };
+}
+
+async function joinRoom(uid: string, code: string) {
+  if (!/^\d{6}$/.test(code)) return { ok: false, message: "Room codes have 6 digits." };
+  const ref = db.doc(`rooms/${code}`);
+  return db.runTransaction(async (tx) => {
+    const now = Date.now();
+    const [snap, meSnap] = await Promise.all([tx.get(ref), tx.get(playerRef(uid))]);
+    if (!snap.exists || !M.roomFresh(snap.get("createdAt") as number, now)) return { ok: false, message: "No room with that code. Check it and try again." };
+    const host = snap.get("hostUid") as string;
+    if (host === uid) return { ok: false, message: "That is your own room: send the code to a friend." };
+    const name = meSnap.exists ? (meSnap.get("displayName") as string) : "Player";
+    tx.delete(ref);
+    const { id, m } = startMatch(tx, snap.get("gameId") as string, [host, uid], [snap.get("hostName") as string, name], true, now);
+    return { ok: true, message: "", match: infoFor(id, m, uid) };
+  });
+}
+
+/** The live match this player is in, if any: for a host waiting on a room, and for rejoining after a disconnect. */
+async function matchStatus(uid: string) {
+  const id = (await playerRef(uid).get()).get("match") as string | undefined;
+  if (!id) return { status: "none" };
+  const snap = await matchRef(id).get();
+  if (!snap.exists || (snap.data() as M.MatchDoc).status !== "live") return { status: "none" };
+  return { status: "matched", match: infoFor(id, snap.data() as M.MatchDoc, uid) };
+}
+
+async function matchPoll(uid: string, id: string, since: number) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(matchRef(id));
+    if (!snap.exists) return { status: "gone", moves: [], away: [] };
+    const m = snap.data() as M.MatchDoc;
+    if (M.seatOf(m, uid) < 0) throw new HttpsError("permission-denied", "Not your match.");
+    const reply = M.poll(m, uid, since, Date.now());
+    tx.update(matchRef(id), { [`lastSeen.${uid}`]: m.lastSeen[uid] });
+    return reply;
+  });
+}
+
+async function matchMove(uid: string, id: string, seq: number, seat: number, data: string, rollDice: boolean) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(matchRef(id));
+    if (!snap.exists) return { ok: false, message: "This match has ended.", dice: 0, seq: 0 };
+    const m = snap.data() as M.MatchDoc;
+    const reply = M.appendMove(m, uid, seq, seat, data, rollDice, Date.now());
+    if (reply.ok) tx.update(matchRef(id), { moves: m.moves, [`lastSeen.${uid}`]: m.lastSeen[uid] });
+    return reply;
+  });
+}
+
+/**
+ * An online result (GDD step 7): written once per player, checked against the match, and paid when both
+ * players report the same winner (or the other player has left). A win reported first is paid when the
+ * other player's matching result arrives, with a notice.
+ */
+async function submitOnlineResult(uid: string, token: Token, r: R.GameResult) {
+  const fail = (rejectReason: string) => ({ accepted: false, rejectReason, gameId: r.gameId, score: r.score });
+  if (!r.matchId) return fail("Online results must come with their match.");
+  const ref = matchRef(r.matchId);
+  return db.runTransaction(async (tx) => {
+    const now = Date.now();
+    const snap = await tx.get(ref);
+    if (!snap.exists) return fail("That match has ended.");
+    const m = snap.data() as M.MatchDoc;
+    const mine = M.seatOf(m, uid);
+    if (mine < 0) return fail("Not your match.");
+    if (m.claims[uid] !== undefined) return fail("This match was already submitted.");
+    if (m.gameId !== r.gameId) return fail("Wrong game for this match.");
+    const others = m.seats.filter((s) => s !== uid);
+    const otherSnaps = await Promise.all(others.map((o) => tx.get(playerRef(o))));
+    const meSnap = await tx.get(playerRef(uid));
+
+    // two seats: a loss names the other player as the winner
+    const claimed = r.won ? mine : m.seats.length === 2 ? 1 - mine : -1;
+    const outcome = M.claim(m, uid, claimed, now);
+    const winner = M.unpaidWinner(m, now);
+    if (winner) m.paid.push(winner);
+
+    const today = R.dayKey(now);
+    const p = meSnap.exists ? R.upgrade(meSnap.data() as Partial<R.Player>) : R.newPlayer(now);
+    R.roll(p, today, uid);
+    const result = { ...r, opponentId: others[0] ?? "", privateRoom: m.privateRoom };
+    const { reply, weekBestChanged } = R.submitResult(p, result, now, {
+      startedAt: m.createdAt,
+      confirmedWin: r.won && winner === uid,
+      winPending: r.won && outcome === "pending",
+    });
+    if (weekBestChanged) {
+      tx.set(boardRef(R.weekKey(today), r.gameId).doc(uid), { uid, name: p.displayName, score: p.bests[r.gameId].weekBest, at: now });
+    }
+    if (m.status === "over") p.match = "";
+    const state = R.toState(uid, p, today, accountOf(token), now);
+    p.notices = [];
+    tx.set(playerRef(uid), p);
+
+    // the other player reported a win first: this result confirms it, so they are paid now
+    if (winner && winner !== uid) {
+      const i = others.indexOf(winner);
+      const os = otherSnaps[i];
+      if (os?.exists) {
+        const op = R.upgrade(os.data() as Partial<R.Player>);
+        R.roll(op, today, winner);
+        R.creditOnlineWin(op, m.gameId, m.privateRoom, uid);
+        if (m.status === "over") op.match = "";
+        tx.set(playerRef(winner), op);
+      }
+    }
+    tx.set(ref, m);
+    return { ...reply, state };
+  });
+}
+
+/** Daily: deletes matches older than a day (GDD: the match node is deleted after 24 hours). */
+export const matchCleanup = onSchedule({ schedule: "every 24 hours", timeZone: "Asia/Kolkata" }, async () => {
+  const old = await db.collection("matches").where("createdAt", "<", Date.now() - M.MatchRules.KeepMs).limit(400).get();
+  const batch = db.batch();
+  old.docs.forEach((d) => batch.delete(d.ref));
+  await batch.commit();
+  console.log(`Deleted ${old.size} old matches.`);
 });
 
 // ---------- leaderboard ----------
@@ -221,8 +611,7 @@ export const weeklyPrizes = onSchedule({ schedule: "10 0 * * 1", timeZone: "Asia
     for (const [i, d] of top.docs.entries()) {
       const notice = `You came #${i + 1} in ${game.title} last week: +${R.Economy.LeaderboardReward} coins!`;
       try {
-        // prizes are a bonus on top of the daily cap
-        await playerRef(d.id).update({ balance: FieldValue.increment(R.Economy.LeaderboardReward), notices: FieldValue.arrayUnion(notice) });
+        await playerRef(d.id).update({ coins: FieldValue.increment(R.Economy.LeaderboardReward), notices: FieldValue.arrayUnion(notice) });
         paid++;
       } catch {
         // the player deleted their account since
@@ -235,23 +624,20 @@ export const weeklyPrizes = onSchedule({ schedule: "10 0 * * 1", timeZone: "Asia
 
 // ---------- gift cards ----------
 
-async function requestRedemption(uid: string, token: Token, cardId: string) {
+async function requestRedemption(uid: string, token: Token, cardId: string, confirmedAdult: boolean) {
   const card = R.giftCards.find((c) => c.id === cardId);
   if (!card) throw new HttpsError("invalid-argument", "Unknown gift card.");
   const account = accountOf(token);
   const redemptionRef = db.collection("redemptions").doc();
 
   return withPlayer(uid, token, (p, tx, today, now) => {
-    const fail = (message: string) => ({ ok: false, message, coins: 0 });
-    if (!account.google && !account.phone) return fail("Sign in with Google or your phone number to redeem.");
+    const fail = (message: string) => ({ ok: false, message, coins: 0, diamonds: 0, embers: 0 });
+    const refusal = R.redemptionRefusal(p, account, today, card, confirmedAdult);
+    if (refusal) return fail(refusal);
     const age = R.daysBetween(p.createdDay, today);
-    if (age < R.Economy.RedeemMinAccountAgeDays)
-      return fail(`Your account must be ${R.Economy.RedeemMinAccountAgeDays} days old to redeem (${R.Economy.RedeemMinAccountAgeDays - age} to go).`);
-    if (p.redemptions.some((r) => r.status === "pending")) return fail("You already have a request waiting for review.");
-    if (p.balance < card.price) return fail("Not enough coins yet.");
 
-    // coins are taken now and refunded if the request is rejected
-    p.balance -= card.price;
+    // diamonds are taken now and returned if the request is rejected
+    p.diamonds -= card.price;
     p.redemptions.push({ id: redemptionRef.id, brand: card.brand, rupees: card.rupees, price: card.price, status: "pending", code: "", note: "", day: today });
     tx.set(redemptionRef, {
       uid,
@@ -259,6 +645,7 @@ async function requestRedemption(uid: string, token: Token, cardId: string) {
       brand: card.brand,
       rupees: card.rupees,
       price: card.price,
+      paidWith: "diamonds",
       status: "pending",
       createdAt: now,
       // a snapshot for the reviewer, so they can spot abuse without opening the database
@@ -267,9 +654,10 @@ async function requestRedemption(uid: string, token: Token, cardId: string) {
       email: (token.email as string) ?? "",
       displayName: p.displayName,
       accountAgeDays: age,
-      balanceAfter: p.balance,
+      adultConfirmed: true,
+      diamondsAfter: p.diamonds,
     });
-    return { ok: true, message: "Request sent! We review every request and send your code within 3 days.", coins: 0 };
+    return { ok: true, message: "Request sent! We review every request and send your code within 3 days.", coins: 0, diamonds: 0, embers: 0 };
   });
 }
 
@@ -308,8 +696,12 @@ async function adminResolve(id: string, approve: boolean, code: string, note: st
       }
       if (approve) p.notices.push(`Your ₹${snap.get("rupees")} ${snap.get("brand")} gift card is ready! See Redeem for the code.`);
       else {
-        p.balance += snap.get("price") as number;
-        p.notices.push(`Your gift card request was not approved${note ? ": " + note : "."} Your coins were returned.`);
+        // v1 requests were paid in coins, v2 requests in diamonds: return what was paid
+        const price = snap.get("price") as number;
+        const inDiamonds = snap.get("paidWith") === "diamonds";
+        if (inDiamonds) p.diamonds += price;
+        else p.coins += price;
+        p.notices.push(`Your gift card request was not approved${note ? ": " + note : "."} Your ${inDiamonds ? "diamonds were" : "coins were"} returned.`);
       }
       tx.set(pRef, p);
     }
@@ -322,8 +714,11 @@ async function adminResolve(id: string, approve: boolean, code: string, note: st
 async function deleteMyData(uid: string) {
   const entries = await db.collectionGroup("entries").where("uid", "==", uid).get();
   const requests = await db.collection("redemptions").where("uid", "==", uid).get();
+  const purchases = await db.collection("purchases").where("uid", "==", uid).get();
   const writes: Array<(b: WriteBatch) => void> = [
     ...entries.docs.map((d) => (b: WriteBatch) => b.delete(d.ref)),
+    // coin-pack records stay for accounting and refunds, no longer tied to the player
+    ...purchases.docs.map((d) => (b: WriteBatch) => b.update(d.ref, { uid: "deleted" })),
     // keep the redemption record for accounting, without anything that identifies the player
     ...requests.docs.map((d) => (b: WriteBatch) =>
       b.update(d.ref, { uid: "deleted", phone: "", email: "", account: "", displayName: "" })),

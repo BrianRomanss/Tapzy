@@ -9,7 +9,7 @@ if (-not $blender) { throw "Blender not found. Install Blender 5.3 or put blende
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Resolve-Path (Join-Path $here "..\..")
-$scripts = @("carrom", "pool", "fruit") | Where-Object { Test-Path (Join-Path $here "$_.py") }
+$scripts = @("carrom", "pool", "fruit", "dice_tokens") | Where-Object { Test-Path (Join-Path $here "$_.py") }
 if ($Only) { $scripts = @($Only) }
 
 foreach ($s in $scripts) {
@@ -20,6 +20,8 @@ foreach ($s in $scripts) {
 
 # re-import each FBX and render it, to catch axis or scale mistakes before Unity sees them
 Get-ChildItem (Join-Path $root "Assets\Tapzy\Models") -Recurse -Filter *.fbx | ForEach-Object {
-    if ($Only -and $_.Directory.Name -notlike "$Only*") { return }
+    $folder = @{ fruit = "JuiceSlash" }[$Only]
+    if (-not $folder) { $folder = "$Only*" }
+    if ($Only -and $_.Directory.Name -notlike $folder) { return }
     & $blender -b --factory-startup -P (Join-Path $here "preview.py") -- $_.FullName 2>&1 | Where-Object { $_ -match "\[tapzy\]|Error|Traceback" }
 }

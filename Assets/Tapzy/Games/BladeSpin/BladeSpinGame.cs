@@ -32,7 +32,10 @@ namespace Tapzy.Games.BladeSpin
         const int BossEvery = 5;
         static readonly Vector2 TargetPos = new Vector2(0f, 330f);
         static readonly string[] BossNames = { "The Grinder", "Old Knotty", "Sawtooth", "The Stump", "Iron Bark", "Splinter King" };
-        static readonly Color Wood = Theme.Hex("B9783F"), WoodDark = Theme.Hex("7A4A22"), WoodLight = Theme.Hex("D9A066");
+        // the log's wood, changed by the Log skin (birch, stone); boss logs keep their own red
+        Color wood = Theme.Hex("B9783F"), woodDark = Theme.Hex("7A4A22"), woodLight = Theme.Hex("D9A066");
+        /// <summary>The player's blades, changed by the Blade skin.</summary>
+        Color bladeColour = Theme.Text;
         static readonly Color BossWood = Theme.Hex("B23A3A"), BossDark = Theme.Hex("6E1E24"), BossLight = Theme.Hex("E0605A");
 
         enum Phase { Rearm, Idle, Flying, Bounce, Between }
@@ -62,12 +65,26 @@ namespace Tapzy.Games.BladeSpin
 
         protected override void OnStart()
         {
+            bladeColour = SkinColour("Blade") ?? Theme.Text;
+            switch (SkinOf("Log"))
+            {
+                case "birch_log":
+                    wood = Theme.Hex("E8DCC2");
+                    woodDark = Theme.Hex("B9A27A");
+                    woodLight = Theme.Hex("F6EFE0");
+                    break;
+                case "stone_log":
+                    wood = Theme.Hex("8A8F99");
+                    woodDark = Theme.Hex("5E636C");
+                    woodLight = Theme.Hex("B4B9C2");
+                    break;
+            }
             target = Ui.Node(Field, "Log", TargetPos, new Vector2(Radius * 2f, Radius * 2f));
-            rim = Ui.Disc(target, Wood, Vector2.zero, Radius * 2f);
-            ring = Ui.Disc(target, WoodLight, Vector2.zero, 340f);
-            core = Ui.Disc(target, WoodDark, Vector2.zero, 250f);
-            Ui.Disc(target, WoodDark.Shade(0.8f), new Vector2(0f, 110f), 46f);   // knots make the spin readable
-            Ui.Disc(target, WoodDark.Shade(0.8f), new Vector2(-95f, -60f), 30f);
+            rim = Ui.Disc(target, wood, Vector2.zero, Radius * 2f);
+            ring = Ui.Disc(target, woodLight, Vector2.zero, 340f);
+            core = Ui.Disc(target, woodDark, Vector2.zero, 250f);
+            Ui.Disc(target, woodDark.Shade(0.8f), new Vector2(0f, 110f), 46f);   // knots make the spin readable
+            Ui.Disc(target, woodDark.Shade(0.8f), new Vector2(-95f, -60f), 30f);
             bossBanner = Ui.Label(Field, "", 76, Theme.Bad, new Vector2(0f, 640f), new Vector2(1000f, 110f), bold: true);
             bossBanner.Show(false);
             rot = Rand(0f, 360f);
@@ -90,9 +107,9 @@ namespace Tapzy.Games.BladeSpin
             spin = dir * baseSpeed;
 
             // a boss log is red and announces itself
-            rim.color = boss ? BossWood : Wood;
-            ring.color = boss ? BossLight : WoodLight;
-            core.color = boss ? BossDark : WoodDark;
+            rim.color = boss ? BossWood : wood;
+            ring.color = boss ? BossLight : woodLight;
+            core.color = boss ? BossDark : woodDark;
             if (boss)
             {
                 bossBanner.text = BossNames[(n / BossEvery - 1) % BossNames.Length];
@@ -189,7 +206,7 @@ namespace Tapzy.Games.BladeSpin
                     timer -= dt;
                     if (timer <= 0f)
                     {
-                        blade = MakeBlade(Field, Theme.Text);
+                        blade = MakeBlade(Field, bladeColour);
                         blade.SetPos(0f, RestY);
                         ShowMarkers(false);
                         phase = Phase.Idle;
@@ -283,11 +300,11 @@ namespace Tapzy.Games.BladeSpin
             var hitAt = blade.GetPos() + new Vector2(0f, BladeLength * 0.5f);
             Destroy(blade.gameObject);
             blade = null;
-            Stick(local, Theme.Text);
+            Stick(local, bladeColour);
             thrown++;
             Score += 1;
             kick = 1f;
-            Burst(hitAt, WoodLight, 7, 380f, 14f, 0.35f, 1500f); // wood chips
+            Burst(hitAt, woodLight, 7, 380f, 14f, 0.35f, 1500f); // wood chips
             Sfx.Blip(240f, 0.05f, 0.3f);                          // thunk
             Haptics.Light();
             ShowMarkers(false);

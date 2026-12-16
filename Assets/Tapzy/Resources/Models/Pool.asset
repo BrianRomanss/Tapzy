@@ -1,0 +1,119 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0afb5e2ca5335054b897a058eb387c9d, type: 3}
+  m_Name: Pool
+  m_EditorClassIdentifier: 
+  meshes:
+  - name: Ball
+    asset: {fileID: 6935877506589290101, guid: d3f017e2f40e69344bfb627e937e6923, type: 3}
+    slots:
+    - Pool_Ball
+  - name: Cue
+    asset: {fileID: 3700636391269163082, guid: 7c46824f60c0ae84888f0671645bd392, type: 3}
+    slots:
+    - Pool_Cue
+  - name: Table_Pockets
+    asset: {fileID: -6408694176218223265, guid: fca0a57a6e673404ca6340e250f96a66, type: 3}
+    slots:
+    - Pool_Pocket
+  - name: Table_Cushions
+    asset: {fileID: 3618893976390437062, guid: fca0a57a6e673404ca6340e250f96a66, type: 3}
+    slots:
+    - Pool_Felt
+  - name: Table_Bed
+    asset: {fileID: 7893298484325505286, guid: fca0a57a6e673404ca6340e250f96a66, type: 3}
+    slots:
+    - Pool_Felt
+  - name: Table_Rails
+    asset: {fileID: 8691982431727665530, guid: fca0a57a6e673404ca6340e250f96a66, type: 3}
+    slots:
+    - Pool_Rail
+  textures:
+  - name: pool_ball_0
+    asset: {fileID: 2800000, guid: 67fbccaaa22721a48a2a67fd16ddef5d, type: 3}
+    slots: []
+  - name: pool_ball_1
+    asset: {fileID: 2800000, guid: ad4491ede3f96214aba72ba6b14546ea, type: 3}
+    slots: []
+  - name: pool_ball_2
+    asset: {fileID: 2800000, guid: 616b5286efa030d42b88b7d1fe600013, type: 3}
+    slots: []
+  - name: pool_ball_3
+    asset: {fileID: 2800000, guid: 11ba87e9d1291d140a555e67a0a229d0, type: 3}
+    slots: []
+  - name: pool_ball_4
+    asset: {fileID: 2800000, guid: 441ad377e21bf784996281fd3b4f4ab2, type: 3}
+    slots: []
+  - name: pool_ball_5
+    asset: {fileID: 2800000, guid: 3c772ad6eaa1b554d85a18b42ff8f2a1, type: 3}
+    slots: []
+  - name: pool_ball_6
+    asset: {fileID: 2800000, guid: f65c4d66ec18a3b46ac1855c01ddcd44, type: 3}
+    slots: []
+  - name: pool_ball_7
+    asset: {fileID: 2800000, guid: 507b0d7d2ae1d9e4482391aa3107967c, type: 3}
+    slots: []
+  - name: pool_ball_8
+    asset: {fileID: 2800000, guid: 24f5b8b53e23c224daeb97cc7b3da78f, type: 3}
+    slots: []
+  - name: pool_ball_9
+    asset: {fileID: 2800000, guid: 745d976bd850c3245b3f4afa607a47c7, type: 3}
+    slots: []
+  - name: pool_ball_10
+    asset: {fileID: 2800000, guid: 3ea4f08bb1e4362429706c8146f05ad9, type: 3}
+    slots: []
+  - name: pool_ball_11
+    asset: {fileID: 2800000, guid: bd0ddb01dd147cf408d6189925a7e23c, type: 3}
+    slots: []
+  - name: pool_ball_12
+    asset: {fileID: 2800000, guid: da87298d2359ea744ab6c36b928c09cf, type: 3}
+    slots: []
+  - name: pool_ball_13
+    asset: {fileID: 2800000, guid: b435a544a21799144b1cf7766d40fe09, type: 3}
+    slots: []
+  - name: pool_ball_14
+    asset: {fileID: 2800000, guid: ebc2bad44ceacb84582e6d249559235d, type: 3}
+    slots: []
+  - name: pool_ball_15
+    asset: {fileID: 2800000, guid: c58e00d994cbbf644a241e094ac1b165, type: 3}
+    slots: []
+  - name: pool_cue_blue
+    asset: {fileID: 2800000, guid: ff1eef087881fc348bd96b9f67537714, type: 3}
+    slots: []
+  - name: pool_cue_carbon
+    asset: {fileID: 2800000, guid: 2e66a096dd1cca6429ee26f55a3b0e21, type: 3}
+    slots: []
+  - name: pool_cue_classic
+    asset: {fileID: 2800000, guid: e35dbbc32d769c84f9c2f37774c31937, type: 3}
+    slots: []
+  - name: pool_cue_fire_trail
+    asset: {fileID: 2800000, guid: 4c18596ef3a48c84ea4f2dc34999a89d, type: 3}
+    slots: []
+  - name: pool_felt_classic_green
+    asset: {fileID: 2800000, guid: 2cf5840992fa4ab43bd837d83e26d8b4, type: 3}
+    slots: []
+  - name: pool_felt_crimson_felt
+    asset: {fileID: 2800000, guid: fc4f5e057fada1544aa1d3fb62ef3e86, type: 3}
+    slots: []
+  - name: pool_felt_royal_blue
+    asset: {fileID: 2800000, guid: c86adda56ee19134780346ae9871f678, type: 3}
+    slots: []
+  - name: pool_rail_classic_green
+    asset: {fileID: 2800000, guid: ba7c26be129ca6943aa0925eaf522edb, type: 3}
+    slots: []
+  - name: pool_rail_crimson_felt
+    asset: {fileID: 2800000, guid: e46f35997a333f341bc965d66fdb4e82, type: 3}
+    slots: []
+  - name: pool_rail_royal_blue
+    asset: {fileID: 2800000, guid: d14d9f72f7aa6f042b1743bd1690c6af, type: 3}
+    slots: []
+  lit: {fileID: 2100000, guid: f6567b7576333a54eb8b5bfb011ded61, type: 2}

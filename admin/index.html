@@ -85,8 +85,8 @@ function render(items) {
     tr.innerHTML = `
       <td>${esc(new Date(r.createdAt).toLocaleString())}</td>
       <td>${esc(r.displayName)}<small>${esc(r.uid)}</small></td>
-      <td>₹${esc(r.rupees)} ${esc(r.brand)}<small>${esc(r.price)} coins · ${esc(r.balanceAfter)} left</small></td>
-      <td>${esc(r.phone || r.email || r.account)}<small class="${young ? "warn" : ""}">account ${esc(r.accountAgeDays)} days old</small></td>
+      <td>₹${esc(r.rupees)} ${esc(r.brand)}<small>${esc(r.price)} ${r.paidWith === "diamonds" ? "diamonds" : "coins"} · ${esc(r.paidWith === "diamonds" ? r.diamondsAfter : r.balanceAfter)} left</small></td>
+      <td>${esc(r.phone || r.email || r.account)}<small class="${young ? "warn" : ""}">account ${esc(r.accountAgeDays)} days old</small><small class="${r.adultConfirmed ? "" : "warn"}">${r.adultConfirmed ? "confirmed 18+" : "18+ not confirmed"}</small></td>
       <td class="actions">
         <input placeholder="Gift card code" aria-label="Gift card code">
         <button class="ok">Approve</button>
@@ -99,7 +99,7 @@ function render(items) {
       if (yes && !code) { input.focus(); return; }
       let note = "";
       if (!yes) {
-        note = prompt("Reason shown to the player (optional). Their coins are refunded.", "") ;
+        note = prompt("Reason shown to the player (optional). What they paid is returned.", "") ;
         if (note === null) return;
       }
       approve.disabled = reject.disabled = true;

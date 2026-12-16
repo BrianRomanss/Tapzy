@@ -1,0 +1,159 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0afb5e2ca5335054b897a058eb387c9d, type: 3}
+  m_Name: JuiceSlash
+  m_EditorClassIdentifier: 
+  meshes:
+  - name: Apple_HalfB
+    asset: {fileID: -7016958426264681191, guid: 52f14a1eb3d6b024bbfad86a18e0dd73, type: 3}
+    slots:
+    - Juice_Apple_Flesh
+    - Juice_Apple_Skin
+    - Juice_Apple_Extra
+  - name: Apple
+    asset: {fileID: -472147775963580301, guid: 52f14a1eb3d6b024bbfad86a18e0dd73, type: 3}
+    slots:
+    - Juice_Apple_Skin
+    - Juice_Apple_Extra
+    - Juice_Leaf
+  - name: Apple_HalfA
+    asset: {fileID: 163978168843387477, guid: 52f14a1eb3d6b024bbfad86a18e0dd73, type: 3}
+    slots:
+    - Juice_Apple_Skin
+    - Juice_Apple_Flesh
+    - Juice_Apple_Extra
+    - Juice_Leaf
+  - name: Banana_HalfA
+    asset: {fileID: -6310486521914156409, guid: 37dbe062299599541a4df877fef8b1aa, type: 3}
+    slots:
+    - Juice_Banana_Flesh
+    - Juice_Banana_Skin
+    - Juice_Banana_Extra
+  - name: Banana
+    asset: {fileID: 3216447080179446721, guid: 37dbe062299599541a4df877fef8b1aa, type: 3}
+    slots:
+    - Juice_Banana_Skin
+    - Juice_Banana_Extra
+  - name: Banana_HalfB
+    asset: {fileID: 5070435770735558190, guid: 37dbe062299599541a4df877fef8b1aa, type: 3}
+    slots:
+    - Juice_Banana_Skin
+    - Juice_Banana_Flesh
+  - name: Bomb
+    asset: {fileID: -849867405023671905, guid: 3285c621c208da84e818533652f22652, type: 3}
+    slots:
+    - Juice_Bomb
+    - Juice_Bomb_Metal
+    - Juice_Bomb_Fuse
+    - Juice_Bomb_Spark
+  - name: Frost
+    asset: {fileID: -4454675461084226237, guid: 5cadb6ff5ccd7354cb34a906a70c0fa2, type: 3}
+    slots:
+    - Juice_Frost_Skin
+  - name: Frost_HalfB
+    asset: {fileID: -3923118802572444849, guid: 5cadb6ff5ccd7354cb34a906a70c0fa2, type: 3}
+    slots:
+    - Juice_Frost_Flesh
+    - Juice_Frost_Skin
+  - name: Frost_HalfA
+    asset: {fileID: 7823987405496578309, guid: 5cadb6ff5ccd7354cb34a906a70c0fa2, type: 3}
+    slots:
+    - Juice_Frost_Skin
+    - Juice_Frost_Flesh
+  - name: Golden_HalfB
+    asset: {fileID: -9156908815112639909, guid: e34cb08303a97b544aff11d156347ccf, type: 3}
+    slots:
+    - Juice_Golden_Flesh
+    - Juice_Golden_Skin
+    - Juice_Golden_Extra
+  - name: Golden_HalfA
+    asset: {fileID: -4381169404300049080, guid: e34cb08303a97b544aff11d156347ccf, type: 3}
+    slots:
+    - Juice_Golden_Skin
+    - Juice_Golden_Flesh
+    - Juice_Golden_Extra
+    - Juice_Leaf
+  - name: Golden
+    asset: {fileID: 664329779470094107, guid: e34cb08303a97b544aff11d156347ccf, type: 3}
+    slots:
+    - Juice_Golden_Skin
+    - Juice_Golden_Extra
+    - Juice_Leaf
+  - name: Orange_HalfB
+    asset: {fileID: 781619375632676795, guid: b3c648e4bcafdba4aae404ea5070a1ed, type: 3}
+    slots:
+    - Juice_Orange_Flesh
+    - Juice_Orange_Skin
+  - name: Orange
+    asset: {fileID: 6723580601522748004, guid: b3c648e4bcafdba4aae404ea5070a1ed, type: 3}
+    slots:
+    - Juice_Orange_Skin
+  - name: Orange_HalfA
+    asset: {fileID: 7874011678928444169, guid: b3c648e4bcafdba4aae404ea5070a1ed, type: 3}
+    slots:
+    - Juice_Orange_Skin
+    - Juice_Orange_Flesh
+  - name: Watermelon
+    asset: {fileID: -3500872997411817233, guid: 04b60ef8d69074a478ca9846ec1f8c83, type: 3}
+    slots:
+    - Juice_Watermelon_Skin
+  - name: Watermelon_HalfB
+    asset: {fileID: 925837380118242195, guid: 04b60ef8d69074a478ca9846ec1f8c83, type: 3}
+    slots:
+    - Juice_Watermelon_Flesh
+    - Juice_Watermelon_Skin
+  - name: Watermelon_HalfA
+    asset: {fileID: 8210951711066326670, guid: 04b60ef8d69074a478ca9846ec1f8c83, type: 3}
+    slots:
+    - Juice_Watermelon_Skin
+    - Juice_Watermelon_Flesh
+  textures:
+  - name: juice_apple_flesh
+    asset: {fileID: 2800000, guid: d0a7bbf557799704ba34ac9a3205ec1e, type: 3}
+    slots: []
+  - name: juice_apple_skin
+    asset: {fileID: 2800000, guid: a1d4e01cb58fd664dbc5614fd1c20210, type: 3}
+    slots: []
+  - name: juice_banana_flesh
+    asset: {fileID: 2800000, guid: b1acffe5ffd57ac48b43ee3c415874c7, type: 3}
+    slots: []
+  - name: juice_banana_skin
+    asset: {fileID: 2800000, guid: 46540e58c731420429a4ac7c10c566b5, type: 3}
+    slots: []
+  - name: juice_bomb
+    asset: {fileID: 2800000, guid: b3d1796ae5400a7449ae1a34ef1dc431, type: 3}
+    slots: []
+  - name: juice_frost_flesh
+    asset: {fileID: 2800000, guid: 533054699794dda40b21b7e77b560911, type: 3}
+    slots: []
+  - name: juice_frost_skin
+    asset: {fileID: 2800000, guid: 6395796365e47bc49bf9775310f7784c, type: 3}
+    slots: []
+  - name: juice_golden_flesh
+    asset: {fileID: 2800000, guid: cf1b04255b05f88478c1647364002213, type: 3}
+    slots: []
+  - name: juice_golden_skin
+    asset: {fileID: 2800000, guid: fe7ad4d51da914f4cb6e0ed6ed8eb658, type: 3}
+    slots: []
+  - name: juice_orange_flesh
+    asset: {fileID: 2800000, guid: ad84a4cf712615646958c1edf22eef01, type: 3}
+    slots: []
+  - name: juice_orange_skin
+    asset: {fileID: 2800000, guid: 6f1e502896b73eb48a7f6a45e2410dec, type: 3}
+    slots: []
+  - name: juice_watermelon_flesh
+    asset: {fileID: 2800000, guid: 66784bece618b624e89510edd59f8a2c, type: 3}
+    slots: []
+  - name: juice_watermelon_skin
+    asset: {fileID: 2800000, guid: c2d31b1c9f45ff14eb8bbb405d00ade1, type: 3}
+    slots: []
+  lit: {fileID: 2100000, guid: f6567b7576333a54eb8b5bfb011ded61, type: 2}

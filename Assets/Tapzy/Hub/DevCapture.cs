@@ -102,6 +102,23 @@ namespace Tapzy.Hub
                 Round.Abandon();
                 while (SceneManager.GetActiveScene().name != Services.HubScene) yield return null;
                 yield return new WaitForSecondsRealtime(0.3f);
+
+                // and against an Easy bot, caught twice: the bot is often lining up its shot or move
+                if (game.IsBoard && game.botLevels)
+                {
+                    Services.SceneLoader.StartGame(game, RoundMode.VsBot(BotLevel.Easy));
+                    while (SceneManager.GetActiveScene().name != game.sceneName) yield return null;
+                    yield return null;
+                    StartPlaying(0.6f);
+                    for (var i = 1; i <= 2; i++)
+                    {
+                        yield return new WaitForSecondsRealtime(i == 1 ? 2.2f : 1.1f);
+                        yield return Shot(folder, "game_" + game.id + "_bot" + i);
+                    }
+                    Round.Abandon();
+                    while (SceneManager.GetActiveScene().name != Services.HubScene) yield return null;
+                    yield return new WaitForSecondsRealtime(0.3f);
+                }
             }
             Application.Quit();
         }
@@ -120,6 +137,9 @@ namespace Tapzy.Hub
                 state?.SetValue(mb, Enum.ToObject(state.FieldType, 1));
                 var match = mb.GetType().GetField("match", Any)?.GetValue(mb);
                 match?.GetType().GetProperty("TurnSeconds")?.SetValue(match, turnSeconds);
+                // the turn already running keeps its full clock unless it is restarted too
+                var timer = match?.GetType().GetProperty("Timer")?.GetValue(match);
+                timer?.GetType().GetMethod("Start")?.Invoke(timer, new object[] { turnSeconds });
                 return;
             }
         }

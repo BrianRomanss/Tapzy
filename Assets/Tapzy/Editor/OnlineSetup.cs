@@ -79,13 +79,36 @@ namespace Tapzy.Editor
                     .Append(", \"scoreBase\": ").Append(F(g.scoreBase))
                     .Append(", \"minDuration\": ").Append(F(g.minDuration))
                     .Append(", \"missionScore\": ").Append(g.missionScore)
+                    .Append(", \"winMedium\": ").Append(g.winMedium)
+                    .Append(", \"winHard\": ").Append(g.winHard)
+                    .Append(", \"winOnline\": ").Append(g.winOnline)
+                    .Append(", \"botLevels\": ").Append(g.botLevels ? "true" : "false")
+                    .Append(", \"passAndPlay\": ").Append(g.passAndPlay ? "true" : "false")
                     .Append(i < games.Count - 1 ? "},\n" : "}\n");
             }
             sb.Append("]\n");
-            var path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "functions", "src", "catalogue.json"));
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, sb.ToString());
-            Debug.Log("Tapzy: wrote " + games.Count + " games to " + path + ". Deploy the functions to update the server.");
+            var dir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "functions", "src"));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "catalogue.json"), sb.ToString());
+
+            // the skins and their prices, so the server sells exactly what the shop shows
+            var skins = new StringBuilder("[\n");
+            for (var i = 0; i < Skins.All.Count; i++)
+            {
+                var k = Skins.All[i];
+                skins.Append("  {\"id\": ").Append(S(k.id))
+                    .Append(", \"gameId\": ").Append(S(k.gameId))
+                    .Append(", \"slot\": ").Append(S(k.slot))
+                    .Append(", \"name\": ").Append(S(k.name))
+                    .Append(", \"tier\": ").Append(S(k.tier.ToString()))
+                    .Append(", \"forSale\": ").Append(k.ForSale ? "true" : "false")
+                    .Append(", \"coinPrice\": ").Append(k.CoinPrice)
+                    .Append(", \"diamondPrice\": ").Append(k.DiamondPrice)
+                    .Append(i < Skins.All.Count - 1 ? "},\n" : "}\n");
+            }
+            skins.Append("]\n");
+            File.WriteAllText(Path.Combine(dir, "skins.json"), skins.ToString());
+            Debug.Log("Tapzy: wrote " + games.Count + " games and " + Skins.All.Count + " skins to " + dir + ". Deploy the functions to update the server.");
         }
 
         static bool FirebaseInstalled() =>

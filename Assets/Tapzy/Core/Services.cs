@@ -22,6 +22,10 @@ namespace Tapzy.Core
         public static Missions Missions { get; private set; }
         public static Daily Daily { get; private set; }
         public static Shop Shop { get; private set; }
+        /// <summary>Coin packs through Google Play billing.</summary>
+        public static CoinStore CoinStore { get; private set; }
+        /// <summary>Online matches: Quick Match, Private Room, rejoining.</summary>
+        public static MatchService Match { get; private set; }
         public static IAds Ads { get; private set; }
         public static SceneLoader SceneLoader { get; private set; }
         public static MonoBehaviour Runner { get; private set; }
@@ -62,7 +66,9 @@ namespace Tapzy.Core
                 Missions = new Missions();
                 Daily = new Daily();
                 Shop = new Shop();
-                Ads = new PlaceholderAds();
+                CoinStore = new CoinStore();
+                Match = new MatchService();
+                Ads = AdsFactory != null ? AdsFactory() : new PlaceholderAds();
                 SceneLoader = new SceneLoader();
                 Round.ContinueProvider = done => Ads.ShowRewarded(done);
             }
@@ -83,6 +89,9 @@ namespace Tapzy.Core
         /// the app uses the offline <see cref="LocalBackend"/>. Nothing else in the app changes.
         /// </summary>
         public static Func<GameCatalogue, IBackend> BackendFactory;
+
+        /// <summary>Set by Tapzy.Ads on Android (Google AdMob). Null means placeholder ads.</summary>
+        public static Func<IAds> AdsFactory;
 
         static IBackend CreateBackend() => BackendFactory != null ? BackendFactory(Catalogue) : new LocalBackend(Catalogue);
 

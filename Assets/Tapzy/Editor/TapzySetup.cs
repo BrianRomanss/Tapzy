@@ -49,6 +49,8 @@ namespace Tapzy.Editor
             }
 
             foreach (var dir in new[] { Root, SceneDir, CatalogueDir, ResourcesDir }) EnsureFolder(dir);
+            ModelSetBuilder.Run(); // the Blender models, loadable by the 3D games
+            AdsSetup.Run(); // the AdMob app id the Android build needs
 
             var definitions = new List<GameDefinition>();
             foreach (var type in GameTypes())
@@ -80,6 +82,7 @@ namespace Tapzy.Editor
                 def.winOnline = info.WinOnline;
                 def.botLevels = info.BotLevels;
                 def.passAndPlay = info.PassAndPlay;
+                def.online = info.Online;
                 def.maxBots = info.MaxBots;
                 def.minPlayers = info.MinPlayers;
                 def.variants = string.IsNullOrEmpty(info.Variants) ? new string[0] : info.Variants.Split(',');

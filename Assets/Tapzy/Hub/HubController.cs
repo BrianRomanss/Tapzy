@@ -32,6 +32,7 @@ namespace Tapzy.Hub
         Text toast;
         float toastLeft;
         Tab tab = Tab.Home;
+        float bannerRoom; // canvas units of content kept clear for the banner
         readonly List<PageEntry> pages = new List<PageEntry>();
         readonly Dictionary<string, float> scrollMemory = new Dictionary<string, float>();
         bool built;
@@ -57,6 +58,7 @@ namespace Tapzy.Hub
         void OnDestroy()
         {
             Services.Changed -= Redraw;
+            Services.Ads?.SetBanner(false, 0f); // games never show the banner
         }
 
         void Build()
@@ -83,6 +85,8 @@ namespace Tapzy.Hub
             else OpenCalendarIfFirstVisit();
             Redraw();
             HubPopups.Notices(this);
+            // a match left running (the app closed, or the connection dropped): offer to rejoin it
+            if (reply == null) Services.Match.CheckRejoin(match => HubPopups.Rejoin(this, match));
             DevCapture.TryStart(this);
         }
 
@@ -109,6 +113,7 @@ namespace Tapzy.Hub
 
         void Update()
         {
+            KeepRoomForBanner();
             if (toastLeft <= 0f) return;
             toastLeft -= Time.unscaledDeltaTime;
             toast.color = Theme.Text.Alpha(Mathf.Clamp01(toastLeft));
@@ -153,11 +158,37 @@ namespace Tapzy.Hub
 
         public void StartGame(GameDefinition game, RoundMode mode) => Services.SceneLoader.StartGame(game, mode);
 
+        // ---------- banner (GDD: Home, Games, leaderboard and Shop) ----------
+
+        bool BannerScreen() => pages.Count > 0
+            ? CurrentPage == Page.Leaderboard
+            : tab == Tab.Home || tab == Tab.Games || tab == Tab.Shop;
+
+        /// <summary>Shows the banner just above the tab bar on the screens that carry one, and hides it elsewhere.</summary>
+        void UpdateBanner()
+        {
+            if (Services.Ads == null || nav == null) return;
+            var corners = new Vector3[4];
+            nav.GetWorldCorners(corners); // an overlay canvas: world units are screen pixels
+            Services.Ads.SetBanner(BannerScreen(), corners[1].y);
+        }
+
+        /// <summary>Shrinks the scrolling content by the banner's height while it shows, so nothing hides behind it.</summary>
+        void KeepRoomForBanner()
+        {
+            if (content == null || canvas == null) return;
+            var room = Services.Ads != null ? Services.Ads.BannerHeightPx / Mathf.Max(0.01f, canvas.scaleFactor) : 0f;
+            if (Mathf.Abs(room - bannerRoom) < 0.5f) return;
+            bannerRoom = room;
+            content.offsetMin = new Vector2(content.offsetMin.x, NavHeight + room);
+        }
+
         // ---------- drawing ----------
 
         public void Redraw()
         {
             if (!built || Frozen || !Services.Ready) return;
+            UpdateBanner();
             var key = ScrollKey();
             Remember(content, key);
             Remember(pageLayer, key);

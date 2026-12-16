@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Tapzy.Contract;
 using Tapzy.Core;
@@ -310,6 +311,15 @@ namespace Tapzy.Hub
         // Game mode select for board games (screen 6)
         // ====================================================================================
 
+        /// <summary>Online needs the server, a game that plays online, and a signed-in account (GDD: guests cannot play online).</summary>
+        static void GoOnline(HubController hub, GameDefinition game, Action open)
+        {
+            if (!game.online) hub.Toast("Online play is coming for " + game.title + ".");
+            else if (!Services.Backend.Online) hub.Toast("Online play needs the Tapzy server.");
+            else if (Services.Auth.IsGuest) HubPopups.SignIn(hub, "Sign in to play online. Your opponent sees your name, never your number or email.", open);
+            else open();
+        }
+
         public static void Mode(HubController hub, RectTransform root, GameDefinition game)
         {
             if (game == null)
@@ -378,8 +388,10 @@ namespace Tapzy.Hub
             y -= botH + 30f;
 
             // the other modes
-            ModeCard(content, Icon.Globe, "Quick Match", "Online 1v1", new Vector2(-255f, y - 120f), () => hub.Toast("Online matches arrive in version 1.1."));
-            ModeCard(content, Icon.Lock, "Private Room", "Invite with a code", new Vector2(255f, y - 120f), () => hub.Toast("Private rooms arrive in version 1.1."));
+            ModeCard(content, Icon.Globe, "Quick Match", game.online ? "Online 1v1: " + Plural(game.winOnline) : "Coming soon", new Vector2(-255f, y - 120f),
+                () => GoOnline(hub, game, () => HubPopups.Searching(hub, game)));
+            ModeCard(content, Icon.Lock, "Private Room", game.online ? "Invite with a code" : "Coming soon", new Vector2(255f, y - 120f),
+                () => GoOnline(hub, game, () => HubPopups.Room(hub, game)));
             y -= 270f;
             ModeCard(content, Icon.Phone, "Pass and Play", game.passAndPlay ? "1 phone, coins only" : "Coming soon", new Vector2(-255f, y - 120f), () =>
             {

@@ -56,6 +56,18 @@ namespace Tapzy.GameKit.Match
         /// <summary>Gives a bot to a remote seat that missed <see cref="MaxMissedTurns"/> turns in a row. Null = no takeover.</summary>
         public Func<int, ITurnPlayer<TMove>> Takeover;
 
+        /// <summary>
+        /// Online (set by <see cref="OnlineLink{TMove}"/>): every move, tapped, a bot's or a timeout's, goes to the
+        /// match log instead of being applied. The log hands it back through <see cref="ApplyLogged"/> on every phone,
+        /// so all phones apply the same moves in the same order.
+        /// </summary>
+        public Action<int, TMove> Outbox;
+
+        /// <summary>Online: whether this phone runs the turn clock for a seat. Another phone's seat waits for the log instead.</summary>
+        public Func<int, bool> ClockRuns;
+
+        bool awaitingLog;
+
         public TurnManager(IReadOnlyList<ITurnPlayer<TMove>> seats, Action<int, TMove> onMove, float turnSeconds = 0f)
         {
             if (seats == null || seats.Count == 0) throw new ArgumentException("a match needs at least one seat");
@@ -95,6 +107,7 @@ namespace Tapzy.GameKit.Match
             if (p.Kind == SeatKind.Local) lastLocalSeat = seat;
 
             Current = seat;
+            awaitingLog = false;
             TurnNumber++;
             var turn = new Turn<TMove>(seat, TurnNumber, again, Submitted);
             CurrentTurn = turn;
@@ -121,13 +134,19 @@ namespace Tapzy.GameKit.Match
             if (!WaitingForMove) return;
             var turn = CurrentTurn;
             players[turn.Seat].Tick(dt);
-            if (!turn.Open || !Timer.Tick(dt)) return;
+            if (!turn.Open) return;
+            if (ClockRuns != null && !ClockRuns(turn.Seat)) return;
+            if (!Timer.Tick(dt)) return;
 
             var seat = turn.Seat;
             missed[seat]++;
             timingOut = true;
             try { TimedOut?.Invoke(seat); }
             finally { timingOut = false; }
+
+            // online, a turn is never passed silently: the other phones would not know. Every move comes through
+            // the log, so the turn stays open (a local timeout plays an automatic move; a stand-in bot finishes its own).
+            if (Outbox != null) return;
 
             var passes = turn.Open;
             turn.Close();
@@ -157,7 +176,30 @@ namespace Tapzy.GameKit.Match
             if (Over || turn != CurrentTurn) return;
             Timer.Stop();
             if (!timingOut) missed[turn.Seat] = 0; // an automatic move on timeout still counts as missed
+            if (Outbox != null)
+            {
+                // online: posted to the log; applied when the log hands it back
+                awaitingLog = true;
+                Outbox(turn.Seat, move);
+                return;
+            }
             onMove?.Invoke(turn.Seat, move);
+        }
+
+        /// <summary>Online: true when the next log entry, for <paramref name="seat"/>, can be applied now.</summary>
+        public bool ReadyFor(int seat) =>
+            !Over && seat == Current && CurrentTurn != null && (CurrentTurn.Open || awaitingLog);
+
+        /// <summary>Online: applies a move from the match log (this phone's own, or another phone's).</summary>
+        public bool ApplyLogged(int seat, TMove move)
+        {
+            if (!ReadyFor(seat)) return false;
+            awaitingLog = false;
+            CloseOpenTurn();
+            Timer.Stop();
+            missed[seat] = 0;
+            onMove?.Invoke(seat, move);
+            return true;
         }
     }
 }

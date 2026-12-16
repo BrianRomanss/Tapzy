@@ -3,12 +3,12 @@ using Tapzy.Contract;
 
 namespace Tapzy.GameKit.Match
 {
-    /// <summary>Fills the seats of a board game from the mode the hub chose. Seat 0 is always this phone's player.</summary>
+    /// <summary>Fills the seats of a board game from the mode the hub chose. Seat 0 is this phone's player, except online, where it is RoundMode.localSeat.</summary>
     public static class Seats
     {
         /// <summary>
         /// vs Bot: "You" plus bots at the chosen level. Pass-and-play: "Player 1".."Player N", all on this phone.
-        /// Online: "You" plus remote players (stub until v1.1).
+        /// Online: "You" in this phone's seat, the other players by name.
         /// </summary>
         /// <param name="count">Seats in all, this phone's player included.</param>
         /// <param name="rng">The round's seeded generator; picks bot names.</param>
@@ -26,8 +26,11 @@ namespace Tapzy.GameKit.Match
                     for (var i = 0; i < count; i++) seats[i] = new LocalPlayer<TMove>("Player " + (i + 1));
                     break;
                 case GameMode.Online:
-                    seats[0] = new LocalPlayer<TMove>("You");
-                    for (var i = 1; i < count; i++) seats[i] = new RemotePlayer<TMove>("Player " + (i + 1));
+                    // seats are numbered the same on every phone; this phone plays mode.localSeat
+                    for (var i = 0; i < count; i++)
+                        seats[i] = i == mode.localSeat
+                            ? (ITurnPlayer<TMove>)new LocalPlayer<TMove>("You")
+                            : new RemotePlayer<TMove>(i < MatchLink.Names.Length && !string.IsNullOrEmpty(MatchLink.Names[i]) ? MatchLink.Names[i] : "Player " + (i + 1));
                     break;
                 default:
                     seats[0] = new LocalPlayer<TMove>("You");

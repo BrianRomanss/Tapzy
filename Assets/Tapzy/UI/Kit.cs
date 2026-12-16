@@ -358,7 +358,8 @@ namespace Tapzy.UI
         // ---------- generated sprites ----------
 
         public static Sprite Circle => circle != null ? circle : circle = MakeDisc(128, 0f);
-        static Sprite RingSprite => ring != null ? ring : ring = MakeDisc(128, 0.2f);
+        /// <summary>A thick ring, its hole 60% of its width (power rings, timer rings).</summary>
+        public static Sprite RingSprite => ring != null ? ring : ring = MakeDisc(128, 0.2f);
 
         static Sprite Rounded(int radius)
         {

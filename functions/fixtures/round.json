@@ -1,0 +1,258 @@
+{
+  "result": {
+    "accepted": true,
+    "rejectReason": "",
+    "gameId": "carrom",
+    "score": 100,
+    "personalBest": 100,
+    "previousBest": 0,
+    "newBest": false,
+    "won": true,
+    "coinsEarned": 30,
+    "diamondsEarned": 2,
+    "diamondNote": "Hard win: 2 diamonds",
+    "gameDiamondsToday": 2,
+    "gameDiamondLimit": 5,
+    "diamondsToday": 2,
+    "diamondsDailyMax": 50,
+    "doubleCoins": 30,
+    "missionsDone": [],
+    "lines": [
+      {
+        "label": "Match finished",
+        "coins": 30
+      }
+    ],
+    "state": {
+      "playerId": "player1",
+      "displayName": "Player1785",
+      "isGuest": false,
+      "linkedGoogle": true,
+      "linkedPhone": false,
+      "accountLabel": "a@b.c",
+      "accountAgeDays": 0,
+      "sessions": 0,
+      "coins": 530,
+      "diamonds": 2,
+      "embers": 0,
+      "diamondsToday": 2,
+      "diamondsDailyMax": 50,
+      "games": [
+        {
+          "gameId": "block_fit",
+          "limit": 5,
+          "diamondsToday": 0,
+          "rounds": 0
+        },
+        {
+          "gameId": "bubble_burst",
+          "limit": 5,
+          "diamondsToday": 0,
+          "rounds": 0
+        },
+        {
+          "gameId": "blade_spin",
+          "limit": 4,
+          "diamondsToday": 0,
+          "rounds": 0
+        },
+        {
+          "gameId": "juice_slash",
+          "limit": 3,
+          "diamondsToday": 0,
+          "rounds": 0
+        },
+        {
+          "gameId": "carrom",
+          "limit": 5,
+          "diamondsToday": 2,
+          "rounds": 1
+        },
+        {
+          "gameId": "pool",
+          "limit": 5,
+          "diamondsToday": 0,
+          "rounds": 0
+        },
+        {
+          "gameId": "ludo",
+          "limit": 4,
+          "diamondsToday": 0,
+          "rounds": 0
+        },
+        {
+          "gameId": "snakes_ladders",
+          "limit": 3,
+          "diamondsToday": 0,
+          "rounds": 0
+        }
+      ],
+      "calendar": {
+        "year": 2026,
+        "month": 12,
+        "monthName": "December",
+        "daysInMonth": 31,
+        "firstWeekday": 1,
+        "today": 1,
+        "checkedInToday": true,
+        "todayCoins": 0,
+        "checkedDays": [
+          1
+        ],
+        "restoredDays": [],
+        "missedDays": [],
+        "checkIns": 1,
+        "chestsOpened": [],
+        "restoresUsed": 0,
+        "nextRestoreCost": 5,
+        "streak": 1,
+        "latestMissed": 0,
+        "streakIfRestored": 0
+      },
+      "spin": {
+        "freeReady": true,
+        "adReady": false,
+        "lastCoins": 0,
+        "lastWasToday": false
+      },
+      "missions": [
+        {
+          "id": "d2026-12-01_0",
+          "type": 1,
+          "gameId": "juice_slash",
+          "target": 60,
+          "progress": 0,
+          "completed": false,
+          "claimed": false,
+          "weekly": false,
+          "description": "Score 60 in Juice Slash",
+          "coins": 50,
+          "diamonds": 4,
+          "embers": 1
+        },
+        {
+          "id": "d2026-12-01_1",
+          "type": 2,
+          "gameId": "snakes_ladders",
+          "target": 1,
+          "progress": 0,
+          "completed": false,
+          "claimed": false,
+          "weekly": false,
+          "description": "Finish a Snakes & Ladders match",
+          "coins": 50,
+          "diamonds": 4,
+          "embers": 1
+        },
+        {
+          "id": "d2026-12-01_2",
+          "type": 2,
+          "gameId": "block_fit",
+          "target": 2,
+          "progress": 0,
+          "completed": false,
+          "claimed": false,
+          "weekly": false,
+          "description": "Play 2 rounds of Block Burst",
+          "coins": 50,
+          "diamonds": 4,
+          "embers": 1
+        }
+      ],
+      "weekly": [
+        {
+          "id": "w2026-11-30_0",
+          "type": 0,
+          "gameId": "",
+          "target": 5,
+          "progress": 1,
+          "completed": false,
+          "claimed": false,
+          "weekly": true,
+          "description": "Play 5 different games",
+          "coins": 200,
+          "diamonds": 8,
+          "embers": 2
+        },
+        {
+          "id": "w2026-11-30_1",
+          "type": 4,
+          "gameId": "",
+          "target": 3,
+          "progress": 1,
+          "completed": false,
+          "claimed": false,
+          "weekly": true,
+          "description": "Win 3 matches against a Hard bot",
+          "coins": 200,
+          "diamonds": 8,
+          "embers": 2
+        },
+        {
+          "id": "w2026-11-30_2",
+          "type": 5,
+          "gameId": "",
+          "target": 6,
+          "progress": 1,
+          "completed": false,
+          "claimed": false,
+          "weekly": true,
+          "description": "Check in 6 days this week",
+          "coins": 200,
+          "diamonds": 8,
+          "embers": 2
+        },
+        {
+          "id": "w2026-11-30_3",
+          "type": 2,
+          "gameId": "ludo",
+          "target": 5,
+          "progress": 0,
+          "completed": false,
+          "claimed": false,
+          "weekly": true,
+          "description": "Finish 5 Ludo matches",
+          "coins": 200,
+          "diamonds": 8,
+          "embers": 2
+        },
+        {
+          "id": "w2026-11-30_4",
+          "type": 3,
+          "gameId": "bubble_burst",
+          "target": 5,
+          "progress": 0,
+          "completed": false,
+          "claimed": false,
+          "weekly": true,
+          "description": "Reach the target in Bubble Pop 5 times",
+          "coins": 200,
+          "diamonds": 8,
+          "embers": 2
+        }
+      ],
+      "dailyBonusClaimed": false,
+      "dailyResetSeconds": 43200,
+      "bests": [
+        {
+          "gameId": "carrom",
+          "best": 100,
+          "week": "2026-11-30",
+          "weekBest": 100
+        }
+      ],
+      "ownedSkins": [
+        "carrom.red_lacquer"
+      ],
+      "equipped": [
+        {
+          "key": "carrom/Board",
+          "skinId": "carrom.red_lacquer"
+        }
+      ],
+      "lastGameId": "carrom",
+      "redemptions": [],
+      "notices": []
+    }
+  }
+}

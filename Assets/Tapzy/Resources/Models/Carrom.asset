@@ -1,0 +1,87 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0afb5e2ca5335054b897a058eb387c9d, type: 3}
+  m_Name: Carrom
+  m_EditorClassIdentifier: 
+  meshes:
+  - name: Board_Surface
+    asset: {fileID: -8921701716288076223, guid: ccd5c2b633fd25a4fb1187875b8b5ad8, type: 3}
+    slots:
+    - Carrom_Surface
+  - name: Board_Frame
+    asset: {fileID: -7375884461701020920, guid: ccd5c2b633fd25a4fb1187875b8b5ad8, type: 3}
+    slots:
+    - Carrom_Frame
+  - name: Board_Pockets
+    asset: {fileID: -2230720541137885910, guid: ccd5c2b633fd25a4fb1187875b8b5ad8, type: 3}
+    slots:
+    - Carrom_Pocket
+  - name: Coin_Black
+    asset: {fileID: -6775026190722169388, guid: 7f73d4f70e28dd74ab02fad13e7cadce, type: 3}
+    slots:
+    - Carrom_Coin_Black
+  - name: Queen
+    asset: {fileID: 4385538395738152230, guid: 7f73d4f70e28dd74ab02fad13e7cadce, type: 3}
+    slots:
+    - Carrom_Queen
+  - name: Striker
+    asset: {fileID: 5223846274803353369, guid: 7f73d4f70e28dd74ab02fad13e7cadce, type: 3}
+    slots:
+    - Carrom_Striker
+  - name: Coin_White
+    asset: {fileID: 5447909685000744691, guid: 7f73d4f70e28dd74ab02fad13e7cadce, type: 3}
+    slots:
+    - Carrom_Coin_White
+  textures:
+  - name: carrom_coin_black
+    asset: {fileID: 2800000, guid: 0b5df03210415db4a9a23eb8c24c62de, type: 3}
+    slots: []
+  - name: carrom_coin_queen
+    asset: {fileID: 2800000, guid: b1b6faf218772ca4093b64a5918eade8, type: 3}
+    slots: []
+  - name: carrom_coin_striker
+    asset: {fileID: 2800000, guid: bfdb006765c39eb42b3f325d83b02a58, type: 3}
+    slots: []
+  - name: carrom_coin_white
+    asset: {fileID: 2800000, guid: 0e73aab8d40cf2143969ad971eb5a545, type: 3}
+    slots: []
+  - name: carrom_frame_classic_wood
+    asset: {fileID: 2800000, guid: 86a19463fe212344ea82146bc6f6a3b0, type: 3}
+    slots: []
+  - name: carrom_frame_galaxy_swirl
+    asset: {fileID: 2800000, guid: 9f0af1fb11c47f141b3c9c64f1efc538, type: 3}
+    slots: []
+  - name: carrom_frame_ice_rink
+    asset: {fileID: 2800000, guid: a2421165214cf8f4083d4d8de3cda4c4, type: 3}
+    slots: []
+  - name: carrom_frame_neon_night
+    asset: {fileID: 2800000, guid: 8d6738f94025bcf47b503b9ce80f1b06, type: 3}
+    slots: []
+  - name: carrom_frame_red_lacquer
+    asset: {fileID: 2800000, guid: 7d4de752f36334f4b9c56fe40521e6cf, type: 3}
+    slots: []
+  - name: carrom_surface_classic_wood
+    asset: {fileID: 2800000, guid: 20f0cbf4d7583dd43b0a7a7b903ebde7, type: 3}
+    slots: []
+  - name: carrom_surface_galaxy_swirl
+    asset: {fileID: 2800000, guid: 6b68f47f3c15f4c4baf2637b63ae7dfa, type: 3}
+    slots: []
+  - name: carrom_surface_ice_rink
+    asset: {fileID: 2800000, guid: 39377e54287431943a0bccce89a67ce5, type: 3}
+    slots: []
+  - name: carrom_surface_neon_night
+    asset: {fileID: 2800000, guid: fccb5ca694667f3429d93b451e2f36cf, type: 3}
+    slots: []
+  - name: carrom_surface_red_lacquer
+    asset: {fileID: 2800000, guid: 0e5a133620d01fd419d2172f301858b4, type: 3}
+    slots: []
+  lit: {fileID: 2100000, guid: f6567b7576333a54eb8b5bfb011ded61, type: 2}

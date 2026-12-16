@@ -27,6 +27,7 @@ MonoBehaviour:
   winOnline: 2
   botLevels: 1
   passAndPlay: 1
+  online: 1
   maxBots: 3
   minPlayers: 2
   variants:

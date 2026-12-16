@@ -40,13 +40,43 @@ namespace Tapzy.Core
             Services.Backend.StartRound(game.id, seed =>
             {
                 busy = false;
-                Round.Begin(game.id, seed, mode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0);
+                Round.Begin(game.id, seed, mode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0,
+                    EquippedFor(game.id));
                 SceneManager.LoadScene(game.sceneName);
             });
         }
 
+        /// <summary>
+        /// An online match: the seed is the match's own (the same opening on every phone), so no round seed is
+        /// asked for. The match service is already feeding the move log through MatchLink.
+        /// </summary>
+        public void StartOnline(GameDefinition game, MatchInfo match)
+        {
+            if (busy || game == null || match == null) return;
+            LastGame = game;
+            LastMode = RoundMode.OnlineMatch(match.matchId, match.seat, Math.Max(2, match.names.Count), match.privateRoom);
+            Round.Begin(game.id, match.seed, LastMode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0,
+                EquippedFor(game.id));
+            SceneManager.LoadScene(game.sceneName);
+        }
+
+        /// <summary>The player's equipped skins for a game, by slot, as the game sees them.</summary>
+        static System.Collections.Generic.Dictionary<string, SkinChoice> EquippedFor(string gameId)
+        {
+            var picks = new System.Collections.Generic.Dictionary<string, SkinChoice>();
+            if (Services.State?.equipped == null) return picks;
+            foreach (var e in Services.State.equipped)
+            {
+                var skin = Skins.Find(e.skinId);
+                if (skin == null || skin.gameId != gameId) continue;
+                picks[skin.slot] = new SkinChoice { id = skin.id.Substring(gameId.Length + 1), colour = skin.colour };
+            }
+            return picks;
+        }
+
         void OnResult(GameResult result)
         {
+            if (result.mode == GameMode.Online) Services.Match.Stop();
             Services.Backend.SubmitResult(result, reply =>
             {
                 Services.Apply(reply.state);
@@ -62,6 +92,10 @@ namespace Tapzy.Core
             });
         }
 
-        static void ReturnToHub() => SceneManager.LoadScene(Services.HubScene);
+        static void ReturnToHub()
+        {
+            Services.Match?.Stop(); // leaving mid-match: a bot covers the seat after 30 s, and the hub offers a rejoin
+            SceneManager.LoadScene(Services.HubScene);
+        }
     }
 }

@@ -234,9 +234,13 @@ namespace Tapzy.Tests
             b.SubmitResult(new GameResult { gameId = "block_fit", seed = seed, score = 100, duration = 300f, mode = GameMode.Bot }, x => reply = x);
             Assert.IsFalse(reply.accepted, "a solo game cannot be submitted against a bot");
 
+            b.StartRound("block_fit", s => seed = s);
+            b.SubmitResult(new GameResult { gameId = "block_fit", seed = seed, score = 100, duration = 300f, mode = GameMode.PassAndPlay }, x => reply = x);
+            Assert.IsFalse(reply.accepted, "pass-and-play only where the game supports it (not the solo games)");
+
             b.StartRound("carrom", s => seed = s);
             b.SubmitResult(new GameResult { gameId = "carrom", seed = seed, score = 100, duration = 300f, mode = GameMode.PassAndPlay, won = true }, x => reply = x);
-            Assert.IsFalse(reply.accepted, "pass-and-play only where the game supports it (Carrom gets it with the 3D rebuild)");
+            Assert.IsTrue(reply.accepted, "3D Carrom supports pass-and-play");
 
             b.StartRound("ludo", s => seed = s);
             b.SubmitResult(new GameResult { gameId = "ludo", seed = seed, score = 100, duration = 300f, mode = GameMode.PassAndPlay, won = true }, x => reply = x);
@@ -504,5 +508,67 @@ namespace Tapzy.Tests
                 Assert.AreEqual(1, forSale.FindAll(s => s.tier == SkinTier.Epic).Count, g.id + ": 1 epic");
             }
         }
-    }
+    
+        // ---------- coin packs ----------
+
+        [Test]
+        public void CoinPackPaysItsCoinsOncePerOrderAndNeverDiamonds()
+        {
+            var b = Backend();
+            var before = StateOf(b);
+            var receipt = new PurchaseReceipt { productId = "tapzy.coins.medium", orderId = "GPA.1234-5678", purchaseToken = "t", store = "GooglePlay" };
+            ActionReply r = null;
+            b.CreditPurchase(receipt, x => r = x);
+            Assert.IsTrue(r.ok);
+            Assert.AreEqual(4500, r.coins);
+            Assert.AreEqual(before.coins + 4500, r.state.coins);
+            Assert.AreEqual(before.diamonds, r.state.diamonds, "a purchase never pays diamonds");
+            Assert.AreEqual(before.embers, r.state.embers, "or Embers");
+
+            b.CreditPurchase(receipt, x => r = x);
+            Assert.IsTrue(r.ok, "a repeat is acknowledged, so the store can consume the purchase");
+            Assert.AreEqual(0, r.coins, "but it pays nothing twice");
+            Assert.AreEqual(before.coins + 4500, r.state.coins);
+        }
+
+        [Test]
+        public void UnknownPacksAreRejected()
+        {
+            var b = Backend();
+            ActionReply r = null;
+            b.CreditPurchase(new PurchaseReceipt { productId = "tapzy.diamonds.big", orderId = "GPA.1" }, x => r = x);
+            Assert.IsFalse(r.ok);
+            b.CreditPurchase(new PurchaseReceipt { productId = "tapzy.coins.small", orderId = "" }, x => r = x);
+            Assert.IsFalse(r.ok, "an order needs its id");
+        }
+
+        [Test]
+        public void RefundTakesTheCoinsBackAsFarAsTheWalletGoes()
+        {
+            var b = Backend();
+            var start = StateOf(b).coins;
+            b.CreditPurchase(new PurchaseReceipt { productId = "tapzy.coins.small", orderId = "GPA.A" }, _ => { });
+            Assert.AreEqual(1500, b.RefundPurchase("GPA.A"));
+            Assert.AreEqual(start, StateOf(b).coins);
+            Assert.AreEqual(0, b.RefundPurchase("GPA.A"), "a refund is applied once");
+
+            // coins already spent: the wallet goes to zero, never below
+            b.CreditPurchase(new PurchaseReceipt { productId = "tapzy.coins.small", orderId = "GPA.B" }, _ => { });
+            ActionReply bought = null;
+            b.BuySkin("carrom.red_lacquer", false, x => bought = x); // a common skin: 1,500 coins
+            Assert.IsTrue(bought.ok, bought.message);
+            var left = StateOf(b).coins;
+            Assert.AreEqual(Mathf.Min(1500, left), b.RefundPurchase("GPA.B"));
+            Assert.GreaterOrEqual(StateOf(b).coins, 0);
+        }
+
+        [Test]
+        public void PacksMatchTheDesign()
+        {
+            CollectionAssert.AreEqual(new[] { "tapzy.coins.small", "tapzy.coins.medium", "tapzy.coins.large", "tapzy.coins.mega" },
+                System.Array.ConvertAll(Economy.CoinPacks, p => p.id));
+            CollectionAssert.AreEqual(new[] { 1500, 4500, 10000, 22000 }, System.Array.ConvertAll(Economy.CoinPacks, p => p.coins));
+            CollectionAssert.AreEqual(new[] { 19, 49, 99, 199 }, System.Array.ConvertAll(Economy.CoinPacks, p => p.rupees));
+        }
+}
 }

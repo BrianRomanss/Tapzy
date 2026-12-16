@@ -37,6 +37,9 @@ namespace Tapzy.GameKit
         /// <summary>Board games: the game supports two or more people taking turns on one phone.</summary>
         public bool PassAndPlay = false;
 
+        /// <summary>Board games: the game plays online 1v1 (Quick Match, Private Room) through its OnlineLink.</summary>
+        public bool Online = false;
+
         /// <summary>Board games: most bot opponents the game can seat (Ludo 3, the 1v1 games 1).</summary>
         public int MaxBots = 1;
 

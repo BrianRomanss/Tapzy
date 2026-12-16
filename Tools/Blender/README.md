@@ -14,6 +14,7 @@ Needs Blender 5.3 (`C:\Program Files\Blender Foundation\Blender 5.3`). No add-on
 | `carrom.py` | `Carrom/carrom_board.fbx`, `Carrom/carrom_pieces.fbx`, 5 board skins in `Carrom/Textures` |
 | `pool.py` | `Pool/pool_table.fbx`, `Pool/pool_ball.fbx` + 16 ball textures, `Pool/pool_cue.fbx`, table and cue skins |
 | `fruit.py` | `JuiceSlash/` fruit, each whole plus two pre-cut halves, and the bomb (plan step 13) |
+| `dice_tokens.py` | Sprites, not models: `Resources/Art/dice_1..6.png`, `dice_roll_00..11.png`, `ludo_token.png`, `snake_token.png` (white, tinted in game) |
 
 Conventions (see `common.py`):
 - **Scale**: 1 unit = 1 Unity unit = 10 cm of the real object (carrom and pool are 10x real size so physics stays stable).

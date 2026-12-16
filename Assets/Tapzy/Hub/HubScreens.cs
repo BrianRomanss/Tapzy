@@ -567,20 +567,26 @@ namespace Tapzy.Hub
             }
             y -= Mathf.CeilToInt(cells.Count / 3f) * 290f + 10f;
 
-            // coin packs: Google Play billing arrives with the shop milestone
+            // coin packs through Google Play billing: two rows of two, the store's own local price on each
             Kit.Strong(content, "Coin packs", 40, Theme.Text, new Vector2(-250f, y - 30f), new Vector2(500f, 60f), TextAnchor.MiddleLeft, Ui.Top);
             y -= 70f;
-            var packs = new[] { (1500, 19), (4500, 49), (10000, 99) };
+            var packs = Economy.CoinPacks;
             for (var i = 0; i < packs.Length; i++)
             {
-                var (coins, rupees) = packs[i];
-                var pack = Kit.OutlinedCard(content, new Vector2(-340f + i * 340f, y - 70f), new Vector2(320f, 140f), Theme.Coin, Theme.Inset, 6f, Ui.Top);
-                Kit.Draw(pack.transform, Icon.Coin, new Vector2(-100f, 24f), 40f);
-                Kit.Strong(pack.transform, coins.ToString("N0"), 38, Theme.Text, new Vector2(30f, 24f), new Vector2(220f, 50f), TextAnchor.MiddleCenter);
-                Kit.Strong(pack.transform, "₹" + rupees, 34, Theme.Coin, new Vector2(0f, -32f), new Vector2(300f, 50f), TextAnchor.MiddleCenter);
-                Kit.Tap(pack.transform, () => hub.Toast("Coin packs open with Google Play billing (shop milestone)."));
+                var p = packs[i];
+                var pos = new Vector2(i % 2 == 0 ? -255f : 255f, y - 80f - (i / 2) * 180f);
+                var pack = Kit.OutlinedCard(content, pos, new Vector2(490f, 160f), Theme.Coin, Theme.Inset, 6f, Ui.Top);
+                Kit.Draw(pack.transform, Icon.Coin, new Vector2(-170f, 28f), 48f);
+                Kit.Strong(pack.transform, p.coins.ToString("N0"), 44, Theme.Text, new Vector2(30f, 28f), new Vector2(330f, 56f), TextAnchor.MiddleCenter);
+                Kit.Strong(pack.transform, p.name + "  ·  " + Services.CoinStore.PriceOf(p), 32, Theme.Coin, new Vector2(0f, -38f), new Vector2(460f, 50f), TextAnchor.MiddleCenter);
+                var id = p.id;
+                Kit.Tap(pack.transform, () => Services.CoinStore.Buy(id, r =>
+                {
+                    hub.Toast(r.message);
+                    if (r.ok && r.coins > 0) hub.Redraw();
+                }));
             }
-            y -= 170f;
+            y -= Mathf.CeilToInt(packs.Length / 2f) * 180f + 10f;
             Kit.Label(content, "Coins buy skins only. They never become diamonds or gift cards.", 30, Theme.TextDim,
                 new Vector2(0f, y - 30f), new Vector2(CardW, 50f), TextAnchor.MiddleCenter, anchor: Ui.Top);
             y -= 80f;
@@ -666,19 +672,23 @@ namespace Tapzy.Hub
             });
         }
 
-        /// <summary>Guests sign in first (the server requires it), then the request goes through.</summary>
+        /// <summary>
+        /// Guests sign in first (the server requires it). Then the player confirms the card, the price and
+        /// that they are 18 or older (GDD: redemption is 18+), and only then is the request sent.
+        /// </summary>
         static void RequestCard(HubController hub, GiftCard card)
         {
-            void Send() => Services.Backend.RequestRedemption(card.id, reply =>
-            {
-                Services.Apply(reply.state);
-                if (reply.ok) HubPopups.Message(hub, "Request sent", reply.message);
-                else hub.Toast(reply.message);
-            });
+            void Confirm() => HubPopups.Redeem(hub, card, Services.Wallet.Diamonds, () =>
+                Services.Backend.RequestRedemption(card.id, true, reply =>
+                {
+                    Services.Apply(reply.state);
+                    if (reply.ok) HubPopups.Message(hub, "Request sent", reply.message);
+                    else hub.Toast(reply.message);
+                }));
 
             if (Services.Backend.Online && Services.Auth.IsGuest)
-                HubPopups.SignIn(hub, "Sign in to redeem gift cards. It keeps your diamonds safe and tells us where to send your code.", Send);
-            else Send();
+                HubPopups.SignIn(hub, "Sign in to redeem gift cards. It keeps your diamonds safe and tells us where to send your code.", Confirm);
+            else Confirm();
         }
 
         // ---------- helpers ----------

@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Tapzy.Core
 {
     /// <summary>
-    /// Stand-in for the server until milestone 6. It applies the real GDD v2 rules (three
+    /// The offline stand-in for the server (functions/src/rules.ts is its port). It applies the real GDD v2 rules (three
     /// currencies, per-game diamond limits, calendar, spin, missions, skins) but saves to the
     /// device and trusts the device clock, so it can be cheated by editing the save file or the
     /// clock. That is expected: the Firebase backend replaces this class and nothing else changes.
@@ -63,6 +63,19 @@ namespace Tapzy.Core
 
             public List<string> ownedSkins = new List<string>();
             public List<EquippedSkin> equipped = new List<EquippedSkin>();
+
+            /// <summary>Every coin pack credited, by order id: a repeat is never paid twice, and a refund can find it.</summary>
+            public List<PurchaseLog> purchases = new List<PurchaseLog>();
+        }
+
+        [Serializable]
+        class PurchaseLog
+        {
+            public string orderId, productId, store;
+            public int coins;
+            public long at;
+            public bool refunded;
+            public int clawedBack;
         }
 
         [Serializable]
@@ -446,12 +459,73 @@ namespace Tapzy.Core
             done?.Invoke(reply);
         }
 
+        // ---------- coin packs ----------
+
+        /// <summary>
+        /// Offline stand-in for the server's check: credits a known pack once per order id. It cannot ask
+        /// Google whether the token is real (the server does), so it is only for the editor and tests.
+        /// </summary>
+        public void CreditPurchase(PurchaseReceipt receipt, Action<ActionReply> done)
+        {
+            var reply = new ActionReply();
+            var pack = receipt != null ? Economy.PackFor(receipt.productId) : null;
+            if (pack == null || string.IsNullOrEmpty(receipt.orderId)) reply.message = "Unknown purchase.";
+            else if (save.purchases.Exists(p => p.orderId == receipt.orderId))
+            {
+                reply.ok = true; // already credited: the store may be told it is done, nothing is paid again
+                reply.message = "Already added.";
+            }
+            else
+            {
+                save.coins += pack.coins;
+                save.purchases.Add(new PurchaseLog
+                {
+                    orderId = receipt.orderId, productId = pack.id, store = receipt.store, coins = pack.coins,
+                    at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+                reply.ok = true;
+                reply.coins = pack.coins;
+                reply.message = "+" + pack.coins.ToString("N0") + " coins!";
+                Write();
+            }
+            reply.state = State();
+            done?.Invoke(reply);
+        }
+
+        /// <summary>
+        /// A pack was refunded (the server learns this from Google's voided purchases): its coins are taken
+        /// back, as many as the wallet still holds. Returns the coins taken. Local only, for tests.
+        /// </summary>
+        public int RefundPurchase(string orderId)
+        {
+            var log = save.purchases.Find(p => p.orderId == orderId);
+            if (log == null || log.refunded) return 0;
+            log.refunded = true;
+            log.clawedBack = Math.Min(log.coins, save.coins);
+            save.coins -= log.clawedBack;
+            Write();
+            return log.clawedBack;
+        }
+
         void SetEquipped(SkinDef skin)
         {
             var key = skin.gameId + "/" + skin.slot;
             save.equipped.RemoveAll(e => e.key == key);
             if (skin.tier != SkinTier.Default) save.equipped.Add(new EquippedSkin { key = key, skinId = skin.id });
         }
+
+        // ---------- online matches: need the server ----------
+
+        const string OnlineOnly = "Online play needs the Tapzy server.";
+
+        public void QuickMatch(string gameId, Action<MatchReply> done) => done?.Invoke(new MatchReply { status = "offline", message = OnlineOnly });
+        public void CancelMatch(string gameId) { }
+        public void CreateRoom(string gameId, Action<RoomReply> done) => done?.Invoke(new RoomReply { message = OnlineOnly });
+        public void JoinRoom(string code, Action<MatchReply> done) => done?.Invoke(new MatchReply { status = "offline", message = OnlineOnly });
+        public void MatchStatus(Action<MatchReply> done) => done?.Invoke(new MatchReply { status = "none" });
+        public void MatchPoll(string matchId, int since, Action<PollReply> done) => done?.Invoke(new PollReply { status = "gone" });
+        public void MatchMove(string matchId, int seq, int seat, string data, bool rollDice, Action<MoveReply> done) =>
+            done?.Invoke(new MoveReply { message = OnlineOnly });
 
         // ---------- the rest ----------
 
@@ -490,7 +564,7 @@ namespace Tapzy.Core
             done?.Invoke(cards);
         }
 
-        public void RequestRedemption(string cardId, Action<ActionReply> done)
+        public void RequestRedemption(string cardId, bool confirmedAdult, Action<ActionReply> done)
         {
             // No diamonds ever leave the local stand-in: redemption needs the server.
             done?.Invoke(new ActionReply

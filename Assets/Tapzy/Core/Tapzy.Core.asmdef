@@ -4,7 +4,8 @@
     "references": [
         "Tapzy.Contract",
         "Tapzy.UI",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "Unity.Purchasing"
     ],
     "autoReferenced": false
 }
