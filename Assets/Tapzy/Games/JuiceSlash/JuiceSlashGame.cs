@@ -95,6 +95,9 @@ namespace Tapzy.Games.JuiceSlash
         int misses, swipeCount;
         float untilWave, frost, frenzy, frenzyTick;
         bool hasLast;
+        // feedback: the next swipe whoosh, the fuse hiss while a bomb is up, the frenzy drum
+        float whooshLeft, hissLeft;
+        int frenzyBeat;
         Vector2 lastPointer;
 
         Camera cam;
@@ -107,7 +110,7 @@ namespace Tapzy.Games.JuiceSlash
         bool Timed => Variant == 1;
         protected override bool World3D => true;
         protected override float TimeLimit => Timed ? 60f : 0f;
-        protected override bool AllowContinue => !Timed;
+        protected override bool AllowContinue => !Timed && Score > 0; // nothing to save at 0, so no ad
         protected override string Hint => "Swipe to slice fruit";
 
         /// <summary>Frost slows the fruit (not the clock or the blade).</summary>
@@ -146,7 +149,18 @@ namespace Tapzy.Games.JuiceSlash
                 {
                     frenzyTick = 0.14f;
                     StormFruit();
+                    if (frenzyBeat++ % 2 == 0) Sfx.Play(Cue.Thunk, 0.5f, 0.55f, false); // a drum under the storm
                 }
+            }
+
+            whooshLeft -= dt;
+            foreach (var h in hearts) h.SetScale(Mathf.MoveTowards(h.transform.localScale.x, 1f, dt * 3f));
+            // the fuse hisses for as long as a bomb is in the air
+            hissLeft -= dt;
+            if (hissLeft <= 0f && things.Exists(x => x.bomb))
+            {
+                Sfx.Play(Cue.Hiss, 0.3f);
+                hissLeft = 0.55f;
             }
 
             untilWave -= fdt;
@@ -215,7 +229,6 @@ namespace Tapzy.Games.JuiceSlash
             t.body = SpawnModel(kind == Kind.Bomb ? "Bomb" : kind.ToString(), kind);
             t.body.localRotation = Random.rotation;
             t.body.localPosition = World(pos);
-            if (kind == Kind.Bomb) Sfx.Blip(90f, 0.2f, 0.12f); // the fuse hisses as it comes up
             things.Add(t);
         }
 
@@ -241,6 +254,14 @@ namespace Tapzy.Games.JuiceSlash
             if ((to - from).sqrMagnitude < 16f) return;
             lastPointer = to;
             AddTrail(from, to);
+            // the blade whooshes, louder and higher the faster it moves
+            var speed = (to - from).magnitude / Mathf.Max(0.001f, Time.deltaTime);
+            if (speed > 2500f && whooshLeft <= 0f)
+            {
+                var k = Mathf.Clamp01((speed - 2500f) / 6000f);
+                Sfx.Play(Cue.Whoosh, 0.35f + 0.4f * k, 1.1f + 0.5f * k);
+                whooshLeft = 0.18f;
+            }
 
             for (var i = things.Count - 1; i >= 0; i--)
             {
@@ -270,7 +291,7 @@ namespace Tapzy.Games.JuiceSlash
             ShowCombo(swipeCount, "Combo x");
             HitStop(0.05f); // 3 frames
             Haptics.Medium();
-            Sfx.Great();
+            Sfx.Play(Cue.Jingle, 0.8f);
             swipeCount = 0;
         }
 
@@ -278,7 +299,9 @@ namespace Tapzy.Games.JuiceSlash
         {
             swipeCount++;
             Score += 1;
-            Sfx.Rise(swipeCount - 1, 620f, 0.05f, 0.22f);
+            Sfx.Play(Cue.Slice, 0.8f);
+            Sfx.Play(Cue.Splat, 0.55f, 1.1f); // wet
+            Sfx.Rise(swipeCount - 1, 620f, 0.05f, 0.18f);
             Haptics.Light();
             var look = LookOf(t.kind);
             SplitHalves(t, dir, look);
@@ -290,7 +313,11 @@ namespace Tapzy.Games.JuiceSlash
             {
                 frost = FrostSeconds;
                 Pop("Freeze!", t.pos + new Vector2(0f, 90f), Theme.Diamond, 72);
-                Sfx.Blip(1500f, 0.2f, 0.2f);
+                // an icy shimmer
+                Sfx.Play(Cue.Glass, 0.8f, 1.4f);
+                Sfx.Play(Cue.Whoosh, 0.5f, 0.6f);
+                Flash(Theme.Diamond, 0.3f);
+                Haptics.Medium();
             }
             else if (t.kind == Kind.Banana)
             {
@@ -298,7 +325,9 @@ namespace Tapzy.Games.JuiceSlash
                 frenzyTick = 0f;
                 Pop("Frenzy!", t.pos + new Vector2(0f, 90f), Theme.Coin, 80);
                 Flash(Theme.Coin, 0.25f);
-                Sfx.Great();
+                Sfx.Play(Cue.PowerUp, 0.85f);
+                Haptics.Medium();
+                frenzyBeat = 0;
             }
             Destroy(t.body.gameObject);
         }
@@ -314,6 +343,7 @@ namespace Tapzy.Games.JuiceSlash
             Pop("+" + points, t.pos + new Vector2(0f, 80f), Theme.Coin, last ? 80 : 56);
             Burst(t.pos, Theme.Coin, 6, 400f, 14f, 0.3f);
             Sfx.Rise(t.hits, 700f, 0.05f, 0.24f);
+            Sfx.Coin();
             Haptics.Light();
             if (!last)
             {
@@ -327,6 +357,8 @@ namespace Tapzy.Games.JuiceSlash
             Burst(t.pos, Theme.Coin, 20, 800f, 22f, 0.7f, 1200f);
             Flash(Theme.Coin, 0.3f);
             HitStop(0.06f);
+            Sfx.Play(Cue.Jingle, 0.85f);
+            Haptics.Medium();
             Destroy(t.body.gameObject);
         }
 
@@ -470,7 +502,8 @@ namespace Tapzy.Games.JuiceSlash
             Flash(Color.white, 0.95f); // the screen whites out
             Shake(30f, 0.45f);
             Haptics.Strong();
-            Sfx.Blip(80f, 0.4f, 0.45f);
+            Sfx.Play(Cue.Boom, 1f);
+            Sfx.Play(Cue.Rumble, 0.6f, 1.3f);
             Burst(t.pos, Theme.Flame, 24, 900f, 26f, 0.7f);
             Destroy(t.body.gameObject);
             if (Timed)
@@ -576,8 +609,17 @@ namespace Tapzy.Games.JuiceSlash
         {
             if (misses >= MaxLives) return;
             misses++;
-            Sfx.Bad();
+            Sfx.Play(Cue.Thunk, 0.6f, 0.6f); // the fruit thuds out of sight
+            Sfx.Play(Cue.Error, 0.5f, 0.9f);
             Haptics.Medium();
+            // the lost heart cracks: it bursts and jolts
+            if (hearts.Count > 0)
+            {
+                var heart = hearts[Mathf.Clamp(MaxLives - misses, 0, hearts.Count - 1)];
+                Burst(heart.GetPos(), Theme.Bad, 10, 360f, 14f, 0.45f, 900f);
+                heart.SetScale(1.6f);
+            }
+            Flash(Theme.Bad, 0.15f);
             RefreshHearts();
             if (misses >= MaxLives) EndRound();
         }

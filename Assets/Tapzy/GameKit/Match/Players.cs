@@ -39,7 +39,6 @@ namespace Tapzy.GameKit.Match
     public sealed class BotPlayer<TMove> : ITurnPlayer<TMove>
     {
         readonly Func<Bot, TMove> decide;
-        readonly Func<Bot, float> thinkTime;
         Turn<TMove> turn;
         float wait;
 
@@ -47,18 +46,24 @@ namespace Tapzy.GameKit.Match
         public string Name => Bot.Label;
         public SeatKind Kind => SeatKind.Bot;
 
+        /// <summary>
+        /// Seconds the bot waits before it moves, asked when its turn starts (after the game's TurnStarted,
+        /// so a game can time it to an animation it set up there, like a bot lining up a shot).
+        /// </summary>
+        public Func<Bot, float> ThinkTime { get; set; }
+
         /// <param name="thinkTime">Seconds before the bot moves; defaults to <see cref="Bot.ThinkTime"/>. Tests pass a fixed value.</param>
         public BotPlayer(Bot bot, Func<Bot, TMove> decide, Func<Bot, float> thinkTime = null)
         {
             Bot = bot;
             this.decide = decide;
-            this.thinkTime = thinkTime ?? (b => b.ThinkTime());
+            ThinkTime = thinkTime ?? (b => b.ThinkTime());
         }
 
         public void TakeTurn(Turn<TMove> t)
         {
             turn = t;
-            wait = thinkTime(Bot);
+            wait = ThinkTime(Bot);
         }
 
         public void Tick(float dt)

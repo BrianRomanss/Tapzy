@@ -56,6 +56,8 @@ namespace Tapzy.Games.Carrom
         bool won, sliding, aiming;
         Vector2 pressBoard;
         Shot? botPlan;
+        BotHand botHand;
+        float botTime;
         System.Action afterPause;
         readonly string[] names = new string[2];
 
@@ -127,7 +129,7 @@ namespace Tapzy.Games.Carrom
             {
                 if (!LocalTurn) return;
                 ringPulse = 1f;
-                Sfx.Blip(990f, 0.05f, 0.2f);
+                Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
             };
             for (var i = 0; i < 2; i++) nameText[i].text = names[i];
             ShowTally();
@@ -270,6 +272,7 @@ namespace Tapzy.Games.Carrom
             phase = Phase.Aim;
             sliding = aiming = false;
             botPlan = null;
+            botHand = null;
             HideAim();
             table.PlaceStriker(turn, table.FreeSpot(turn, 0f));
             strikerShownX = table.StrikerPiece.pos.x;
@@ -286,9 +289,16 @@ namespace Tapzy.Games.Carrom
                 status.text = player.Name + " is aiming";
                 if (player is BotPlayer<Shot> bp)
                 {
-                    // decided now so the bot can be seen lining it up; the board cannot change while it thinks
+                    // decided now so the bot can be seen lining it up; the board cannot change while it thinks.
+                    // Its hand then plays it out like a person: settles the striker, glances, aims, draws back.
                     botPlan = Plan(turn, bp.Bot);
-                    table.PlaceStriker(turn, botPlan.Value.x);
+                    var forward = CarromTable.ForwardOf(turn) > 0f ? 90f : -90f;
+                    var v = botPlan.Value.vel;
+                    botHand = new BotHand(bp.Bot.Level, forward, Mathf.Atan2(v.y, v.x) * Mathf.Rad2Deg, PowerOf(v),
+                        table.StrikerPiece.pos.x, botPlan.Value.x, CarromTable.BaseHalf * 0.4f, 35f);
+                    botTime = 0f;
+                    var hand = botHand;
+                    bp.ThinkTime = _ => hand.Duration;
                 }
             }
             if (table.QueenPending == turn) status.text = "Cover the queen!";
@@ -340,7 +350,10 @@ namespace Tapzy.Games.Carrom
             phase = Phase.Moving;
             potsThisShot = 0;
             status.text = "";
-            Sfx.Blip(260f, 0.06f, 0.3f);
+            // the flick: a sharp clack, harder on a strong shot, and the board jolts on a big break
+            var power = PowerOf(shot.vel);
+            Sfx.Play(Cue.Clack, 0.5f + 0.5f * power, 0.8f + 0.3f * power);
+            if (power > 0.75f) camShake = Mathf.Max(camShake, 0.06f);
             if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
         }
 
@@ -355,7 +368,19 @@ namespace Tapzy.Games.Carrom
             {
                 case Phase.Aim:
                     if (LocalTurn) TickInput();
-                    else if (botPlan.HasValue && match.WaitingForMove) ShowAim(botPlan.Value.vel.normalized, PowerOf(botPlan.Value.vel), false);
+                    else if (botPlan.HasValue && match.WaitingForMove)
+                    {
+                        if (botHand == null) ShowAim(botPlan.Value.vel.normalized, PowerOf(botPlan.Value.vel), false);
+                        else
+                        {
+                            botTime += dt;
+                            var (angle, power, slide) = botHand.Sample(botTime);
+                            // the planned spot is where it ends up, so the striker is placed exactly there for the shot
+                            table.PlaceStriker(turn, botTime >= botHand.SlideEnd ? botPlan.Value.x : slide);
+                            if (botTime < botHand.SlideEnd) HideAim();
+                            else ShowAim(new Vector2(Mathf.Cos(angle * Mathf.Deg2Rad), Mathf.Sin(angle * Mathf.Deg2Rad)), power, false);
+                        }
+                    }
                     break;
 
                 case Phase.Moving:
@@ -445,7 +470,7 @@ namespace Tapzy.Games.Carrom
             {
                 HideAim();
                 Pop("Move the striker", WorldToField(cam, World(s.pos)) + new Vector2(0f, 90f), Theme.Bad, 52);
-                Sfx.Bad();
+                Sfx.Play(Cue.Error, 0.6f);
             }
             else ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot { x = s.pos.x, vel = dir * Mathf.Lerp(CarromTable.MinShot, CarromTable.MaxShot, power) });
         }
@@ -462,11 +487,12 @@ namespace Tapzy.Games.Carrom
             if (p.kind == CarromTable.Striker)
             {
                 Flash(Theme.Bad, 0.35f);
-                Sfx.Blip(140f, 0.25f, 0.4f); // short buzzer
+                Sfx.Play(Cue.Thunk, 0.8f, 0.8f); // it drops in...
+                Sfx.Play(Cue.Error, 0.8f, 0.7f); // ...and that's a foul
                 return;
             }
 
-            Sfx.Blip(210f, 0.12f, 0.4f); // a soft thud
+            Sfx.Play(Cue.Thunk, 0.85f, 0.95f); // a soft wooden thud into the pocket
             Haptics.Strong();
             AddRim(at);
             potsThisShot++;
@@ -474,14 +500,15 @@ namespace Tapzy.Games.Carrom
             if (potsThisShot == 2)
             {
                 Pop("Double!", new Vector2(0f, BoardFieldY + 120f), Theme.Coin, 96);
-                Sfx.Great();
+                Sfx.Play(Cue.Jingle, 0.8f);
             }
             else if (potsThisShot >= 3)
             {
                 Pop("Triple!", new Vector2(0f, BoardFieldY + 120f), Theme.Coin, 110);
                 Burst(field, Theme.Coin, 26, 700f, 26f, 0.8f);
                 Flash(Theme.Coin, 0.25f);
-                Sfx.Great();
+                Sfx.Play(Cue.Jingle, 0.85f);
+                Sfx.Play(Cue.PowerUp, 0.6f);
             }
             if (p.kind == CarromTable.Queen)
             {
@@ -502,13 +529,16 @@ namespace Tapzy.Games.Carrom
             if (o.foul)
             {
                 Pop("Foul!", centre + new Vector2(0f, 80f), Theme.Bad, 100);
-                Sfx.Bad();
+                Sfx.Play(Cue.Error, 0.75f);
+                if (mine) Haptics.Medium();
                 if (mine) Score -= 20;
             }
             if (o.queenCovered)
             {
                 Pop("Queen covered!", centre, Theme.Coin, 90);
-                Sfx.Great();
+                Sfx.Play(Cue.Jingle, 0.85f);
+                Sfx.Play(Cue.Glass, 0.7f);
+                Haptics.Medium();
                 points += 80;
             }
             else if (o.queenReturned && !o.foul) Pop("The queen goes back", centre, Theme.TextDim, 64);
@@ -540,24 +570,29 @@ namespace Tapzy.Games.Carrom
             status.text = "";
             HideAim();
             Box(new Vector2(0f, BoardFieldY), new Vector2(940f, 280f), Theme.Dark.Alpha(0.92f));
-            Label(message, new Vector2(0f, BoardFieldY + (won ? 40f : 0f)), 88, won ? Theme.Coin : Theme.Text, 900f);
+            Label(message, new Vector2(0f, BoardFieldY), 88, won ? Theme.Coin : Theme.Text, 900f);
             if (won)
             {
                 Score += 300;
-                Label("+300", new Vector2(0f, BoardFieldY - 70f), 64, Theme.Good, 900f);
                 Flash(Theme.Good, 0.3f);
-                Sfx.Great();
+                Sfx.Play(Cue.Win, 0.9f);
+                Haptics.Strong();
             }
-            else Sfx.Bad();
+            else
+            {
+                Sfx.Play(Cue.Fall, 0.8f);
+                Haptics.Medium();
+            }
         }
 
         void Click(float pitch, float strength)
         {
             if (strength < 0.9f || Elapsed - lastClick < 0.04f) return;
             lastClick = Elapsed;
-            // a wooden clack, louder and a little higher on a harder hit
+            // a wooden clack between pieces, a duller knock off the frame; louder and a little higher on a harder hit
             var k = Mathf.Clamp01(strength / CarromTable.MaxShot);
-            Sfx.Blip(pitch * (0.9f + 0.3f * k), 0.03f, Mathf.Lerp(0.08f, 0.32f, k));
+            if (pitch > 500f) Sfx.Play(Cue.Clack, Mathf.Lerp(0.25f, 1f, k), 0.95f + 0.2f * k);
+            else Sfx.Play(Cue.Thunk, Mathf.Lerp(0.15f, 0.6f, k), 1.4f + 0.2f * k);
         }
 
         void Powder(float dt)

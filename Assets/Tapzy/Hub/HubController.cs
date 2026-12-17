@@ -52,6 +52,7 @@ namespace Tapzy.Hub
         void Start()
         {
             Application.targetFrameRate = 60;
+            Music.Play(Music.Track.Hub);
             Services.Ensure(Build);
         }
 
@@ -131,6 +132,7 @@ namespace Tapzy.Hub
 
         public void Show(Tab next)
         {
+            if (next != tab) Sfx.Play(Cue.Swish, 0.45f);
             tab = next;
             pages.Clear();
             Redraw();

@@ -76,6 +76,11 @@ namespace Tapzy.Games.BlockFit
         int combo;
         bool gameOver;
         float endTimer;
+        // feedback: the ghost's last cell (a tick when it moves), a refused piece's wobble, the heartbeat, the greying board
+        Vector2Int lastGhost = new Vector2Int(-99, -99);
+        int wobbleIndex = -1, greyRows;
+        float wobbleLeft, heartLeft;
+        const float GreyTime = 1.4f;
         Image danger;
         float dangerLevel;
 
@@ -142,6 +147,16 @@ namespace Tapzy.Games.BlockFit
             if (gameOver)
             {
                 endTimer -= dt;
+                // the board greys out from the top, row by row, each a note lower
+                var rows = Mathf.Min(N, Mathf.FloorToInt((1f - endTimer / GreyTime) * (N + 1)));
+                while (greyRows < rows)
+                {
+                    var y = N - 1 - greyRows;
+                    for (var x = 0; x < N; x++)
+                        if (filled[x, y]) cellImages[x, y].color = Color.Lerp(cellColours[x, y], Theme.PanelLight, 0.75f);
+                    Sfx.Rise(N - greyRows, 260f, 0.05f, 0.14f);
+                    greyRows++;
+                }
                 if (endTimer <= 0f) EndRound();
                 return;
             }
@@ -154,8 +169,11 @@ namespace Tapzy.Games.BlockFit
                 target = new Vector2(PointerPos.x, Mathf.Min(PointerPos.y + DragLift, 700f));
                 var origin = CellAt(OriginPos(p, target));
                 var fits = Fits(p.cells, origin.x, origin.y);
+                if (fits && origin != lastGhost) Sfx.Play(Cue.Tick, 0.22f, 1.25f, false); // the ghost snaps to a new spot
+                lastGhost = fits ? origin : new Vector2Int(-99, -99);
                 ShowGhost(p, origin, fits);
                 LightLines(fits ? p : null, origin);
+                if (wobbleLeft > 0f) wobbleLeft = 0f;
                 if (PointerUp)
                 {
                     var index = dragging;
@@ -163,7 +181,14 @@ namespace Tapzy.Games.BlockFit
                     ShowGhost(p, origin, false);
                     LightLines(null, origin);
                     if (fits) Place(index, origin);
-                    else Sfx.Bad();
+                    else
+                    {
+                        // refused: a bonk, and the piece shakes its head on the way back to the tray
+                        Sfx.Play(Cue.Error, 0.55f);
+                        Haptics.Light();
+                        wobbleIndex = index;
+                        wobbleLeft = 0.4f;
+                    }
                 }
                 else if (!PointerHeld)
                 {
@@ -175,6 +200,7 @@ namespace Tapzy.Games.BlockFit
 
             // everything in the tray glides to where it belongs (the dragged piece follows the finger)
             var k = 1f - Mathf.Exp(-22f * dt);
+            wobbleLeft = Mathf.Max(0f, wobbleLeft - dt);
             for (var i = 0; i < tray.Length; i++)
             {
                 var p = tray[i];
@@ -184,11 +210,13 @@ namespace Tapzy.Games.BlockFit
                 var scale = drag ? 1f : TrayScale;
                 p.node.SetPos(Vector2.Lerp(p.node.GetPos(), goal, k));
                 p.node.SetScale(Mathf.Lerp(p.node.localScale.x, scale, k));
+                p.node.SetRot(i == wobbleIndex && wobbleLeft > 0f ? Mathf.Sin(wobbleLeft * 50f) * 14f * wobbleLeft / 0.4f : 0f);
             }
         }
 
         void PickUp()
         {
+            wobbleLeft = 0f;
             var best = -1;
             var bestDist = PickRadius;
             for (var i = 0; i < tray.Length; i++)
@@ -202,7 +230,7 @@ namespace Tapzy.Games.BlockFit
             if (best < 0) return;
             dragging = best;
             tray[best].node.SetAsLastSibling();
-            Sfx.Blip(440f, 0.04f, 0.12f);
+            Sfx.Play(Cue.Select, 0.55f, 1.1f);
             Haptics.Light();
         }
 
@@ -300,7 +328,7 @@ namespace Tapzy.Games.BlockFit
                 mid += CellPos(x, y) / p.cells.Length;
             }
             Score += p.cells.Length;
-            Sfx.Blip(520f, 0.06f, 0.25f);
+            Sfx.Play(Cue.Place, 0.85f, 1.2f - 0.05f * p.cells.Length); // bigger pieces land heavier
             Haptics.Light();
 
             Destroy(p.node.gameObject);
@@ -312,15 +340,22 @@ namespace Tapzy.Games.BlockFit
                 if (combo >= 2) BreakCombo(); // a combo break fades quietly
                 combo = 0;
             }
-            if (tray[0] == null && tray[1] == null && tray[2] == null) Deal();
+            if (tray[0] == null && tray[1] == null && tray[2] == null)
+            {
+                Deal();
+                Sfx.Play(Cue.Whoosh, 0.4f, 1.2f);
+                Sfx.Play(Cue.Pop, 0.4f, 1.1f);
+                foreach (var t in tray) if (t != null) t.node.SetScale(0.05f); // they pop up to size as they settle
+            }
             RefreshTray();
 
             foreach (var t in tray)
                 if (t != null && FitsAnywhere(t.cells)) return;
             gameOver = true;
-            endTimer = 1.1f;
+            endTimer = GreyTime;
             Pop("No room!", new Vector2(0f, TrayY + 200f), Theme.Bad, 80);
-            Sfx.Bad();
+            Sfx.Play(Cue.Error, 0.8f, 0.8f);
+            Haptics.Medium();
         }
 
         /// <summary>Clears full lines. Returns false when nothing cleared.</summary>
@@ -361,6 +396,10 @@ namespace Tapzy.Games.BlockFit
             var points = 10 * lines * lines * Mathf.Max(1, combo);
             Score += points;
             Haptics.Medium();
+            // a sweep that rises with the lines cleared, and a stinger that climbs with the combo
+            Sfx.Play(Cue.Whoosh, 0.6f, 1f + 0.15f * lines);
+            Flash(Color.white, 0.12f);
+            if (combo >= 2) Sfx.Play(Cue.PowerUp, 0.5f, 0.85f + 0.1f * Mathf.Min(combo, 8), false);
             Pop("+" + points, where + new Vector2(0f, 60f), Theme.Text, 84);
             if (combo >= 2) ShowCombo(combo);
 
@@ -371,9 +410,9 @@ namespace Tapzy.Games.BlockFit
                 Flash(Color.white, 0.18f + 0.05f * lines);
                 HitStop(0.04f + 0.01f * lines);
                 Shake(8f + 4f * lines, 0.25f);
-                Sfx.Great();
+                Sfx.Play(Cue.Jingle, 0.8f);
             }
-            else Sfx.Good();
+            else Sfx.Play(Cue.Glass, 0.5f);
 
             var empty = true;
             foreach (var f in filled) empty &= !f;
@@ -386,7 +425,7 @@ namespace Tapzy.Games.BlockFit
                 Flash(Theme.Coin, 0.4f);
                 HitStop(0.08f);
                 Haptics.Strong();
-                Sfx.Great();
+                Sfx.Play(Cue.Win, 0.9f);
             }
             return true;
         }
@@ -420,6 +459,13 @@ namespace Tapzy.Games.BlockFit
             var want = count >= N * N * DangerFill ? 1f : 0f;
             dangerLevel = Mathf.MoveTowards(dangerLevel, want, dt * 1.5f);
             danger.color = Theme.Bad.Alpha(dangerLevel * (0.08f + 0.1f * (0.5f + 0.5f * Mathf.Sin(Elapsed * 3f))));
+            // a low heartbeat while the board is nearly full
+            heartLeft -= dt;
+            if (dangerLevel > 0.6f && !gameOver && heartLeft <= 0f)
+            {
+                Sfx.Play(Cue.Heartbeat, 0.55f * dangerLevel, 1f, false);
+                heartLeft = 0.95f;
+            }
         }
 
         void Deal()

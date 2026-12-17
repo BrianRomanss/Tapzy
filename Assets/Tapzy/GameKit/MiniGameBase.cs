@@ -115,8 +115,10 @@ namespace Tapzy.GameKit
                     bestText.color = Theme.Coin;
                     Pop("NEW BEST!", new Vector2(0f, 520f), Theme.Coin, 96);
                     Flash(Theme.Coin, 0.25f);
-                    Sfx.Great();
+                    Sfx.Play(Cue.Best, 0.8f);
+                    Haptics.Medium();
                 }
+                if (state == State.Playing) CheckTargets();
             }
         }
 
@@ -254,6 +256,11 @@ namespace Tapzy.GameKit
             }
             state = State.Ended;
             Flash(Theme.Good, 0.3f);
+            if (!IsBoardGame)
+            {
+                Sfx.Play(Cue.Win, 0.9f);
+                Haptics.Strong();
+            }
             Finish();
         }
 
@@ -262,14 +269,109 @@ namespace Tapzy.GameKit
         {
             if (state != State.Playing) return;
             state = State.Ended;
-            if (!timeUp)
+            if (IsBoardGame) { } // board games cheer or sigh on their own banner, a moment before this
+            else if (!timeUp)
             {
                 // a failure should be felt, a clock running out should not
                 Shake();
                 Flash(Theme.Bad);
+                Sfx.Play(Cue.Fall, 0.8f);
+                Haptics.Strong();
+            }
+            else
+            {
+                Pop("TIME!", new Vector2(0f, 200f), Theme.Coin, 130);
+                Sfx.Play(Cue.Jingle, 0.85f);
+                Haptics.Medium();
             }
             if (AllowContinue && !continueUsed && Round.CanOfferContinue) ShowContinue();
             else Finish();
+        }
+
+        // ----- round feedback -----
+
+        bool IsBoardGame => GetType().GetCustomAttribute<MiniGameAttribute>()?.Kind == "Board";
+
+        /// <summary>The round is under way: a short "go" so the start is felt.</summary>
+        void OnPlayStarted()
+        {
+            Sfx.Play(Cue.PowerUp, 0.45f, 1.1f);
+            Haptics.Light();
+            var info = GetType().GetCustomAttribute<MiniGameAttribute>();
+            if (info == null || info.Kind != "Board") Pop("GO!", new Vector2(0f, 200f), Theme.Good, 130);
+        }
+
+        /// <summary>
+        /// Score-target games show the next diamond's score under the live score, filling as it comes
+        /// closer. Board games and modes with their own win (Bubble Pop levels) don't have one.
+        /// </summary>
+        void BuildTargets()
+        {
+            var info = GetType().GetCustomAttribute<MiniGameAttribute>();
+            if (!Round.Active || Round.Target1 <= 0 || OwnWin || (info != null && info.Kind == "Board") || hudRoot == null) return;
+            targetRow = new GameObject("NextDiamond", typeof(RectTransform)).GetComponent<RectTransform>();
+            targetRow.SetParent(hudRoot, false);
+            targetRow.anchorMin = targetRow.anchorMax = Ui.Top;
+            targetRow.anchoredPosition = new Vector2(0f, -236f);
+            targetRow.sizeDelta = new Vector2(620f, 56f);
+            Kit.Draw(targetRow, Icon.Diamond, new Vector2(-TargetBarWidth * 0.5f - 40f, 0f), 46f);
+            var track = Ui.Box(targetRow, Theme.Inset, Vector2.zero, new Vector2(TargetBarWidth, 18f));
+            track.raycastTarget = false;
+            targetFill = Ui.Box(targetRow, Theme.Diamond, new Vector2(-TargetBarWidth * 0.5f, 0f), new Vector2(0f, 18f));
+            targetFill.rectTransform.pivot = new Vector2(0f, 0.5f);
+            targetFill.raycastTarget = false;
+            targetText = Ui.Label(targetRow, "", 30, Theme.Diamond, new Vector2(TargetBarWidth * 0.5f + 95f, 0f), new Vector2(170f, 44f), TextAnchor.MiddleLeft, null, true);
+            RefreshTargets();
+        }
+
+        void CheckTargets()
+        {
+            if (targetRow == null) return;
+            while (targetsHit < 2)
+            {
+                var next = targetsHit == 0 ? Round.Target1 : Round.Target2;
+                if (next <= 0 || score < next) break;
+                targetsHit++;
+                CelebrateTarget(targetsHit);
+            }
+            RefreshTargets();
+        }
+
+        void RefreshTargets()
+        {
+            if (targetRow == null) return;
+            var next = targetsHit == 0 ? Round.Target1 : targetsHit == 1 ? Round.Target2 : 0;
+            if (next <= 0)
+            {
+                targetFill.SetSize(TargetBarWidth, 18f);
+                targetText.text = "Done!";
+                return;
+            }
+            var from = targetsHit == 0 ? 0 : Round.Target1;
+            targetFill.SetSize(TargetBarWidth * Mathf.Clamp01((float)(score - from) / Mathf.Max(1, next - from)), 18f);
+            targetText.text = next.ToString("N0");
+        }
+
+        /// <summary>A diamond target reached mid-run: the app's main reward moment, so it is loud and clear. Cheered as a diamond only when one is really coming.</summary>
+        void CelebrateTarget(int n)
+        {
+            targetPunch = 1f;
+            var paying = !continueUsed && Round.DiamondsLeft >= n;
+            if (paying)
+            {
+                Pop("+1 DIAMOND!", new Vector2(0f, 600f), Theme.Diamond, 90);
+                Burst(new Vector2(0f, 700f), Theme.Diamond, 18, 760f, 26f, 0.8f);
+                Flash(Theme.Diamond, 0.25f);
+                Sfx.Play(Cue.PowerUp, 0.85f);
+                Sfx.Play(Cue.Glass, 0.7f);
+                Haptics.Medium();
+            }
+            else
+            {
+                // the target still counts, but today's diamonds for this game are used up (or the run was continued)
+                Pop(continueUsed ? "Target reached" : "Target reached · no diamonds left today", new Vector2(0f, 600f), Theme.TextDim, 48);
+                Sfx.Play(Cue.Glass, 0.5f);
+            }
         }
 
         // ----- internals -----
@@ -299,9 +401,16 @@ namespace Tapzy.GameKit
         string[] soloVariants;
 
         // feedback
-        int best, lastSecond = -1;
+        int best, lastSecond = -1, lastHalf = -1;
         bool beatBest, timeUp;
         float scorePunch, timePunch, lastScoreChange = -1f;
+        // the next diamond: a slim bar under the score in score-target games
+        RectTransform hudRoot, targetRow;
+        Image targetFill;
+        Text targetText;
+        int targetsHit;
+        float targetPunch;
+        const float TargetBarWidth = 340f;
         float shakeLeft, shakeTime, shakeStrength, continueLeft;
         Text bestText;
         Image flash;
@@ -332,6 +441,7 @@ namespace Tapzy.GameKit
             Variant = variant;
             TimeLeft = TimeLimit;
             OnStart();
+            BuildTargets();
             Score = score;
             UpdateClock();
         }
@@ -363,12 +473,21 @@ namespace Tapzy.GameKit
             flash.raycastTarget = false;
 
             var hud = Ui.Column(canvas.transform, "Hud");
+            hudRoot = hud;
             best = Round.Active ? Round.Best : 0; // the score to chase, shown right under the live score
             bestText = Ui.Label(hud, best > 0 ? "Best " + best.ToString("N0") : "", 30, Theme.TextDim, new Vector2(0f, -182f), new Vector2(500f, 40f), anchor: Ui.Top);
             scoreText = Ui.Label(hud, "0", 96, Theme.Text, new Vector2(0f, -110f), new Vector2(500f, 130f), anchor: Ui.Top, bold: true);
             timeText = Ui.Label(hud, "", 64, Theme.Coin, new Vector2(-390f, -110f), new Vector2(260f, 100f), TextAnchor.MiddleLeft, Ui.Top, true);
             var pause = Ui.Btn(hud, "II", Theme.PanelLight, new Vector2(440f, -110f), new Vector2(120f, 120f), TogglePause, Ui.Top, 48);
             pauseRect = (RectTransform)pause.transform;
+
+            // board games are won or lost: their points still count for the leaderboard, but a number
+            // on screen only distracts, so the HUD keeps just the clock and the pause button
+            if (info != null && info.Kind == "Board")
+            {
+                scoreText.gameObject.SetActive(false);
+                bestText.gameObject.SetActive(false);
+            }
         }
 
         void Update()
@@ -388,6 +507,7 @@ namespace Tapzy.GameKit
                     state = State.Playing;
                     ClearPointer();
                     pressValid = false; // the starting tap is not gameplay input
+                    OnPlayStarted();
                 }
                 return;
             }
@@ -421,14 +541,26 @@ namespace Tapzy.GameKit
             if (TimeLimit <= 0f) return;
             var second = Mathf.CeilToInt(TimeLeft);
             timeText.text = second.ToString();
-            timeText.color = TimeLeft <= 5f ? Theme.Bad : Theme.Coin;
-            // the last five seconds tick audibly and the clock thumps
-            if (second != lastSecond && second > 0 && second <= 5 && state == State.Playing)
+            timeText.color = TimeLeft <= 10f ? Theme.Bad : Theme.Coin;
+            // the last ten seconds tick and the clock thumps; the last three tick twice a second, higher
+            var half = Mathf.CeilToInt(TimeLeft * 2f);
+            if (state == State.Playing && TimeLeft > 0f)
             {
-                timePunch = 1f;
-                Sfx.Blip(990f, 0.05f, 0.2f);
+                if (TimeLeft <= 3f && half != lastHalf)
+                {
+                    var whole = half % 2 == 0;
+                    if (whole) timePunch = 1f;
+                    Sfx.Play(Cue.Tick, whole ? 0.9f : 0.6f, whole ? 1.3f : 1.15f, false);
+                    if (whole) Haptics.Light();
+                }
+                else if (second != lastSecond && second <= 10 && TimeLeft > 3f)
+                {
+                    timePunch = 1f;
+                    Sfx.Play(Cue.Tick, 0.6f, 1f, false);
+                }
             }
             lastSecond = second;
+            lastHalf = half;
         }
 
         void TickFeedback(float dt)
@@ -447,6 +579,11 @@ namespace Tapzy.GameKit
             {
                 scorePunch = Mathf.Max(0f, scorePunch - dt * 6f);
                 scoreText.SetScale(1f + 0.28f * scorePunch);
+            }
+            if (targetRow != null)
+            {
+                targetPunch = Mathf.Max(0f, targetPunch - dt * 3f);
+                targetRow.localScale = Vector3.one * (1f + 0.3f * targetPunch);
             }
             if (timePunch > 0f)
             {
@@ -619,6 +756,7 @@ namespace Tapzy.GameKit
                             ClearPointer();
                             pressValid = false;
                             state = State.Playing;
+                            OnPlayStarted();
                         });
                     if (i == last) b.gameObject.AddComponent<Pulse>();
                 }
@@ -633,10 +771,12 @@ namespace Tapzy.GameKit
             if (paused)
             {
                 paused = false;
+                Music.Duck(false);
                 CloseOverlay();
                 return;
             }
             paused = true;
+            Music.Duck(true);
             ClearPointer();
             var root = OpenOverlay(0.85f);
             Ui.Label(root, "Paused", 100, Theme.Text, new Vector2(0f, 260f), new Vector2(900f, 140f), bold: true);
@@ -647,14 +787,20 @@ namespace Tapzy.GameKit
                 paused = false;
                 TogglePause(); // rebuild with the new label
             });
-            Ui.Btn(root, Haptics.Enabled ? "Vibration: On" : "Vibration: Off", Theme.PanelLight, new Vector2(0f, -320f), new Vector2(560f, 130f), () =>
+            Ui.Btn(root, Music.Enabled ? "Music: On" : "Music: Off", Theme.PanelLight, new Vector2(0f, -320f), new Vector2(560f, 130f), () =>
+            {
+                Music.Enabled = !Music.Enabled;
+                paused = false;
+                TogglePause();
+            });
+            Ui.Btn(root, Haptics.Enabled ? "Vibration: On" : "Vibration: Off", Theme.PanelLight, new Vector2(0f, -480f), new Vector2(560f, 130f), () =>
             {
                 Haptics.Enabled = !Haptics.Enabled;
                 if (Haptics.Enabled) Haptics.Medium();
                 paused = false;
                 TogglePause();
             });
-            Ui.Btn(root, "Quit", Theme.Bad, new Vector2(0f, -480f), new Vector2(560f, 130f), Quit);
+            Ui.Btn(root, "Quit", Theme.Bad, new Vector2(0f, -640f), new Vector2(560f, 130f), Quit);
         }
 
         void OnApplicationPause(bool pausing)
@@ -665,6 +811,8 @@ namespace Tapzy.GameKit
         void ShowContinue()
         {
             var root = OpenOverlay(0.85f);
+            Sfx.Play(Cue.Whoosh, 0.5f, 0.6f); // a soft whoomp as the screen drops in
+            Music.Duck(true);
             Ui.Label(root, "Keep going?", 96, Theme.Text, new Vector2(0f, 320f), new Vector2(900f, 140f), bold: true);
             Ui.Label(root, "Score " + score.ToString("N0"), 60, Theme.TextDim, new Vector2(0f, 200f), new Vector2(900f, 80f));
             // say exactly what the continue is worth right now
@@ -681,6 +829,7 @@ namespace Tapzy.GameKit
                         return;
                     }
                     continueUsed = true;
+                    Music.Duck(false);
                     OnContinue();
                     ClearPointer();
                     pressValid = false;
@@ -722,8 +871,14 @@ namespace Tapzy.GameKit
             }
             // running the scene on its own, without the hub
             var root = OpenOverlay(0.85f);
-            Ui.Label(root, "Score", 60, Theme.TextDim, new Vector2(0f, 260f), new Vector2(900f, 80f));
-            Ui.Label(root, score.ToString("N0"), 150, Theme.Text, new Vector2(0f, 130f), new Vector2(1000f, 200f), bold: true);
+            var info = GetType().GetCustomAttribute<MiniGameAttribute>();
+            if (info != null && info.Kind == "Board")
+                Ui.Label(root, Won ? "You won!" : "Game over", 130, Won ? Theme.Coin : Theme.Text, new Vector2(0f, 180f), new Vector2(1000f, 200f), bold: true);
+            else
+            {
+                Ui.Label(root, "Score", 60, Theme.TextDim, new Vector2(0f, 260f), new Vector2(900f, 80f));
+                Ui.Label(root, score.ToString("N0"), 150, Theme.Text, new Vector2(0f, 130f), new Vector2(1000f, 200f), bold: true);
+            }
             Ui.Btn(root, "Play again", Theme.Primary, new Vector2(0f, -120f), new Vector2(560f, 150f), Reload);
         }
 

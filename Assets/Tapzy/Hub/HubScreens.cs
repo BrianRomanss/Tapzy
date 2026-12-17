@@ -142,6 +142,15 @@ namespace Tapzy.Hub
         }
 
         /// <summary>A mission inside the Home card: name, bar, then progress, a Claim button or a tick.</summary>
+        static void ClaimMission(HubController hub, string id) => Services.Missions.Claim(id, r => Claimed(hub, r));
+
+        /// <summary>A mission paid out: diamonds spray from the middle of the screen, with a chime.</summary>
+        static void Claimed(HubController hub, ActionReply r)
+        {
+            hub.Toast(r.message);
+            if (r.ok) HubFx.CoinBurst(hub.FxLayer, HubFx.ScreenPos(hub.FxLayer), 14, Theme.Diamond);
+        }
+
         static void MissionRow(HubController hub, Transform card, MissionState m, float y)
         {
             Kit.Strong(card, m.description, 36, Theme.Text, new Vector2(-150f, y + 22f), new Vector2(660f, 50f));
@@ -152,7 +161,7 @@ namespace Tapzy.Hub
             else if (m.completed)
             {
                 var id = m.id;
-                Kit.Btn(card, "Claim", Theme.Good, right, new Vector2(180f, 90f), () => Services.Missions.Claim(id, r => hub.Toast(r.message)), null, 36)
+                Kit.Btn(card, "Claim", Theme.Good, right, new Vector2(180f, 90f), () => ClaimMission(hub, id), null, 36)
                     .gameObject.AddComponent<Pulse>().amount = 0.04f;
             }
             else Kit.Strong(card, Progress(m), 34, Theme.TextDim, right + new Vector2(20f, -10f), new Vector2(180f, 50f), TextAnchor.MiddleRight);
@@ -351,7 +360,7 @@ namespace Tapzy.Hub
                 if (s.dailyBonusClaimed) Kit.Draw(bonus.transform, Icon.Check, new Vector2(400f, 0f), 56f);
                 else if (all)
                     Kit.Btn(bonus.transform, "Claim", Theme.Good, new Vector2(370f, 0f), new Vector2(190f, 96f),
-                        () => Services.Missions.ClaimDailyBonus(r => hub.Toast(r.message)), null, 38).gameObject.AddComponent<Pulse>().amount = 0.04f;
+                        () => Services.Missions.ClaimDailyBonus(r => Claimed(hub, r)), null, 38).gameObject.AddComponent<Pulse>().amount = 0.04f;
                 y -= 220f;
             }
 
@@ -382,7 +391,7 @@ namespace Tapzy.Hub
             else if (m.completed)
             {
                 var id = m.id;
-                Kit.Btn(card.transform, "Claim", Theme.Good, right, new Vector2(190f, 92f), () => Services.Missions.Claim(id, r => hub.Toast(r.message)), null, 38)
+                Kit.Btn(card.transform, "Claim", Theme.Good, right, new Vector2(190f, 92f), () => ClaimMission(hub, id), null, 38)
                     .gameObject.AddComponent<Pulse>().amount = 0.04f;
             }
             else if (!string.IsNullOrEmpty(m.gameId))

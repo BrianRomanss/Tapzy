@@ -68,7 +68,7 @@ namespace Tapzy.Core
                 Shop = new Shop();
                 CoinStore = new CoinStore();
                 Match = new MatchService();
-                Ads = AdsFactory != null ? AdsFactory() : new PlaceholderAds();
+                Ads = new QuietAds(AdsFactory != null ? AdsFactory() : new PlaceholderAds());
                 SceneLoader = new SceneLoader();
                 Round.ContinueProvider = done => Ads.ShowRewarded(done);
             }

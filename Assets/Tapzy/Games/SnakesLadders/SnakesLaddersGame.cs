@@ -169,7 +169,7 @@ namespace Tapzy.Games.SnakesLadders
             match = new TurnManager<int>(seats, (seat, _) => StartRoll(), TurnSeconds);
             match.TurnStarted += OnTurnStarted;
             match.TimedOut += OnTimedOut;
-            match.Timer.WarningTick += s => { if (LocalTurn) Sfx.Blip(990f, 0.05f, 0.2f); };
+            match.Timer.WarningTick += s => { if (LocalTurn) Sfx.Play(Cue.Tick, 0.6f, 1.2f, false); };
             // online: every move is a roll, and the server rolls it; an absent player gets a stand-in
             if (OnlinePlay)
                 online = new OnlineLink<int>(match, _ => true,
@@ -449,7 +449,6 @@ namespace Tapzy.Games.SnakesLadders
                             ShowFace(Random.Range(1, 7));
                             dieBox.SetRot(Random.Range(-18f, 18f));
                         }
-                        Sfx.Blip(Random.Range(260f, 380f), 0.025f, 0.12f);
                     }
                     if (timer <= 0f) AfterRoll();
                     break;
@@ -487,6 +486,8 @@ namespace Tapzy.Games.SnakesLadders
             phase = Phase.Rolling;
             timer = 0.5f;
             flicker = 0f;
+            Sfx.Play(Cue.DiceShake, 0.8f);
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Light();
         }
 
         void AfterRoll()
@@ -495,7 +496,9 @@ namespace Tapzy.Games.SnakesLadders
             ShowFace(roll);
             dieBox.SetRot(0f);
             squash = 1f;
-            Sfx.Blip(roll == 6 ? 990f : 660f, 0.07f, 0.25f);
+            Sfx.Play(Cue.DiceThrow, 0.9f);
+            if (roll == 6) Sfx.Play(Cue.Glass, 0.6f, 1.2f);
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
 
             if (square[turn] + roll > Last)
             {
@@ -524,7 +527,8 @@ namespace Tapzy.Games.SnakesLadders
             square[turn]++;
             stepsLeft--;
             if (turn == MySeat) Score += 5;
-            Sfx.Blip(440f + (roll - stepsLeft) * 70f, 0.03f, 0.18f); // rising with every hop
+            Sfx.Play(Cue.Hop, 0.55f, 0.9f + 0.07f * (roll - stepsLeft), false); // a tap per square, rising with every hop
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Light();
             if (stepsLeft > 0) return;
 
             var here = square[turn];
@@ -544,7 +548,8 @@ namespace Tapzy.Games.SnakesLadders
                 phase = Phase.Swallow;
                 phaseT = 0f;
                 Pop("Snake!", ToField(SquarePos(here)) + new Vector2(0f, 80f), Theme.Bad, 64);
-                Sfx.Bad();
+                Sfx.Play(Cue.Hiss, 0.7f, 0.8f); // the snake hisses as it opens up
+                if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
                 return;
             }
 
@@ -568,16 +573,17 @@ namespace Tapzy.Games.SnakesLadders
             if (rung > climbRung)
             {
                 climbRung = rung;
-                Sfx.Blip(500f + rung * 45f, 0.03f, 0.16f); // a step per rung
+                Sfx.Play(Cue.Step, 0.6f, 1f + rung * 0.04f, false); // a footstep per rung
             }
             if (k < 1f) return;
 
             if (turn == MySeat) Score += (l.top - l.foot) * 5;
             square[turn] = l.top;
-            Sfx.Blip(1500f, 0.14f, 0.22f); // whoosh at the top
+            Sfx.Play(Cue.Whoosh, 0.6f, 1.4f); // up and over the top
+            Sfx.Play(Cue.Glass, 0.6f, 1.1f);
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
             Burst(ToField(SquarePos(l.top)), Theme.Good, 12, 420f, 18f, 0.5f);
-            if (turn == MySeat && Mode.play != GameMode.PassAndPlay) Pop("+" + (l.top - l.foot) * 5, ToField(SquarePos(l.top)) + new Vector2(0f, 70f), Theme.Good, 56);
-            else if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, Random.value < 0.5f ? "Wow!" : "Nice!");
+            if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, Random.value < 0.5f ? "Wow!" : "Nice!");
             EndMove();
         }
 
@@ -607,7 +613,9 @@ namespace Tapzy.Games.SnakesLadders
                 if (k >= 1f || token.transform.localScale.x <= 0.02f) token.SetScale(0f);
                 if (!bulge.gameObject.activeSelf && k > 0.5f)
                 {
-                    Sfx.Blip(120f, 0.16f, 0.35f); // gulp
+                    Sfx.Play(Cue.Thunk, 0.8f, 0.5f); // gulp
+                    Sfx.Play(Cue.Whoosh, 0.5f, 0.5f); // and the long slide down
+                    if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Strong();
                     bulge.Show(true);
                     bulge.color = colours[turn];
                     s.mouth.SetScale(0.3f);
@@ -645,6 +653,7 @@ namespace Tapzy.Games.SnakesLadders
                 if (turn == MySeat && Mode.play != GameMode.PassAndPlay)
                 {
                     Shake(16f, 0.3f);
+                    Sfx.Play(Cue.Fall, 0.6f);
                     for (var p = 1; p < players; p++) if (match[p].Kind == SeatKind.Bot && Random.value < 0.5f) { Emote(p, "Haha!"); break; }
                 }
                 else if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, "Grr!");
@@ -699,7 +708,7 @@ namespace Tapzy.Games.SnakesLadders
             focus = winner >= 0 ? SquarePos(Last) : Vector2.zero;
             Box(new Vector2(0f, 200f), new Vector2(940f, 280f), Theme.Dark);
             var cheer = won || (winner >= 0 && Mode.play == GameMode.PassAndPlay);
-            Label(message, new Vector2(0f, won ? 240f : 200f), 96, cheer ? Theme.Coin : Theme.Text, 900f);
+            Label(message, new Vector2(0f, 200f), 96, cheer ? Theme.Coin : Theme.Text, 900f);
             if (won)
             {
                 // a bigger lead over the nearest opponent is worth more
@@ -707,16 +716,20 @@ namespace Tapzy.Games.SnakesLadders
                 for (var p = 1; p < players; p++) nearest = Mathf.Max(nearest, square[p]);
                 var bonus = 300 + (Last - nearest) * 5;
                 Score += bonus;
-                Label("+" + bonus, new Vector2(0f, 130f), 64, Theme.Good, 900f);
                 Flash(Theme.Good, 0.3f);
             }
             if (cheer)
             {
                 Burst(new Vector2(-250f, 300f), Theme.Coin, 20, 800f, 26f, 0.9f);
                 Burst(new Vector2(250f, 300f), colours[Mathf.Max(0, winner)], 20, 800f, 26f, 0.9f);
-                Sfx.Great();
+                Sfx.Play(Cue.Win, 0.9f);
+                Haptics.Strong();
             }
-            else Sfx.Bad();
+            else
+            {
+                Sfx.Play(Cue.Fall, 0.8f);
+                Haptics.Medium();
+            }
             for (var p = 1; p < players; p++)
                 if (match[p].Kind == SeatKind.Bot) { Emote(p, "GG"); break; }
         }

@@ -104,6 +104,13 @@ namespace Tapzy.Contract
         /// <summary>The player's best score in this game before the round (0 if none), so the game can cheer when it falls.</summary>
         public static int Best { get; private set; }
 
+        /// <summary>Score-target games: the scores that pay the first and second diamond (0 = none), so the game can show the next one coming.</summary>
+        public static int Target1 { get; private set; }
+        public static int Target2 { get; private set; }
+
+        /// <summary>How many diamonds this game can still pay today (the game's own limit and the daily cap), so a target is only cheered as a diamond when one is really coming.</summary>
+        public static int DiamondsLeft { get; private set; }
+
         /// <summary>Set by the hub. Shows a rewarded ad and calls back with whether it was watched.</summary>
         public static Action<Action<bool>> ContinueProvider;
 
@@ -122,8 +129,11 @@ namespace Tapzy.Contract
         public static bool CanOfferContinue => Active && ContinueProvider != null;
 
         public static void Begin(string gameId, long seed, RoundMode mode, Action<GameResult> result, Action abandon, int best = 0,
-            System.Collections.Generic.IDictionary<string, SkinChoice> equipped = null)
+            System.Collections.Generic.IDictionary<string, SkinChoice> equipped = null, int target1 = 0, int target2 = 0, int diamondsLeft = 0)
         {
+            Target1 = target1;
+            Target2 = target2;
+            DiamondsLeft = diamondsLeft;
             skins.Clear();
             if (equipped != null)
                 foreach (var pair in equipped)

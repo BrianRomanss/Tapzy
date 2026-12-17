@@ -23,6 +23,44 @@ namespace Tapzy.Tests
         [UnityTest, Timeout(60000)] public IEnumerator JuiceSlashClassic() => Run("juice_slash", "Game_JuiceSlash", 0);
         [UnityTest, Timeout(60000)] public IEnumerator JuiceSlashTimed() => Run("juice_slash", "Game_JuiceSlash", 1);
 
+        /// <summary>
+        /// The next-diamond bar fills with the score, and each target is cheered once: as a diamond while the
+        /// game still has diamonds left today, plainly once it has none.
+        /// </summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator DiamondTargetsAreCheeredOnce()
+        {
+            Round.Begin("block_fit", 4242, RoundMode.Solo, r => { }, () => { }, 0, null, 100, 300, 1);
+            SceneManager.LoadScene("Game_BlockFit");
+            yield return null;
+            yield return null;
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Instance;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("Build", Any).Invoke(game, new object[] { 0 });
+            typeof(MiniGameBase).GetMethod("CloseOverlay", Any).Invoke(game, null);
+            var state = typeof(MiniGameBase).GetField("state", Any);
+            state.SetValue(game, Enum.ToObject(state.FieldType, 1));
+
+            var score = typeof(MiniGameBase).GetProperty("Score", Any);
+            var hit = typeof(MiniGameBase).GetField("targetsHit", Any);
+            var label = (UnityEngine.UI.Text)typeof(MiniGameBase).GetField("targetText", Any).GetValue(game);
+            Assert.IsNotNull(label, "score-target games show the next diamond");
+            Assert.AreEqual("100", label.text);
+
+            score.SetValue(game, 50);
+            Assert.AreEqual(0, (int)hit.GetValue(game));
+            score.SetValue(game, 120);
+            Assert.AreEqual(1, (int)hit.GetValue(game), "first target reached");
+            Assert.AreEqual("300", label.text, "then the bar aims at the second");
+            score.SetValue(game, 130);
+            Assert.AreEqual(1, (int)hit.GetValue(game), "a target is cheered only once");
+            score.SetValue(game, 400);
+            Assert.AreEqual(2, (int)hit.GetValue(game), "second target reached, without a diamond left to pay");
+            Assert.AreEqual("Done!", label.text);
+            yield return null;
+            Round.Abandon();
+        }
+
         /// <summary>A slice swaps the 3D fruit for its two pre-cut halves, fully dressed, which fly apart.</summary>
         [UnityTest, Timeout(60000)]
         public IEnumerator JuiceSlashSlicesFruitIntoTwoHalves()

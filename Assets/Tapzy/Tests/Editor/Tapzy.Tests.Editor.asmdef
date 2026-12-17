@@ -6,7 +6,8 @@
         "UnityEditor.TestRunner",
         "Tapzy.Contract",
         "Tapzy.Core",
-        "Tapzy.GameKit"
+        "Tapzy.GameKit",
+        "Tapzy.UI"
     ],
     "includePlatforms": [
         "Editor"

@@ -1,5 +1,6 @@
 using System;
 using Tapzy.Contract;
+using Tapzy.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -41,7 +42,8 @@ namespace Tapzy.Core
             {
                 busy = false;
                 Round.Begin(game.id, seed, mode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0,
-                    EquippedFor(game.id));
+                    EquippedFor(game.id), game.target1, game.target2, DiamondsLeft(game));
+                Music.Play(game.IsBoard ? Music.Track.Board : Music.Track.Arcade);
                 SceneManager.LoadScene(game.sceneName);
             });
         }
@@ -57,7 +59,17 @@ namespace Tapzy.Core
             LastMode = RoundMode.OnlineMatch(match.matchId, match.seat, Math.Max(2, match.names.Count), match.privateRoom);
             Round.Begin(game.id, match.seed, LastMode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0,
                 EquippedFor(game.id));
+            Music.Play(game.IsBoard ? Music.Track.Board : Music.Track.Arcade);
             SceneManager.LoadScene(game.sceneName);
+        }
+
+        /// <summary>Diamonds this game can still pay today: its own limit and the all-games daily cap.</summary>
+        static int DiamondsLeft(GameDefinition game)
+        {
+            var s = Services.State;
+            if (s == null) return 0;
+            var daily = s.diamondsDailyMax > 0 ? Math.Max(0, s.diamondsDailyMax - s.diamondsToday) : int.MaxValue;
+            return Math.Min(s.DiamondsLeft(game.id), daily);
         }
 
         /// <summary>The player's equipped skins for a game, by slot, as the game sees them.</summary>

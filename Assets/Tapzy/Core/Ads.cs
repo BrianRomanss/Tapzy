@@ -27,6 +27,37 @@ namespace Tapzy.Core
         float BannerHeightPx { get; }
     }
 
+    /// <summary>Wraps the ad network so the music stops while a full-screen ad plays, and comes back after.</summary>
+    public sealed class QuietAds : IAds
+    {
+        readonly IAds inner;
+
+        public QuietAds(IAds inner) => this.inner = inner;
+
+        public void ShowRewarded(Action<bool> done)
+        {
+            Music.Mute(true);
+            inner.ShowRewarded(watched =>
+            {
+                Music.Mute(false);
+                done?.Invoke(watched);
+            });
+        }
+
+        public void ShowInterstitial(Action done)
+        {
+            Music.Mute(true);
+            inner.ShowInterstitial(() =>
+            {
+                Music.Mute(false);
+                done?.Invoke();
+            });
+        }
+
+        public void SetBanner(bool show, float bottomPx) => inner.SetBanner(show, bottomPx);
+        public float BannerHeightPx => inner.BannerHeightPx;
+    }
+
     /// <summary>A labelled stand-in so the ad flows can be built and tested before any ad SDK exists.</summary>
     public class PlaceholderAds : IAds
     {

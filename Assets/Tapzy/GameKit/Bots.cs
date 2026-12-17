@@ -44,9 +44,10 @@ namespace Tapzy.GameKit
             ThinkMax = thinkMax;
         }
 
-        public static readonly BotPreset Easy = new BotPreset(BotLevel.Easy, 0f, 1f, 0.4f, 10f, false, 0.8f, 1.3f);
-        public static readonly BotPreset Medium = new BotPreset(BotLevel.Medium, 0.5f, 0.25f, 0.2f, 4f, false, 0.6f, 1.0f);
-        public static readonly BotPreset Hard = new BotPreset(BotLevel.Hard, 1f, 0.05f, 0.05f, 1f, true, 0.45f, 0.8f);
+        // think times run from an obvious move to a hard choice: Easy acts on impulse, Hard takes its time
+        public static readonly BotPreset Easy = new BotPreset(BotLevel.Easy, 0f, 1f, 0.4f, 10f, false, 0.45f, 1.2f);
+        public static readonly BotPreset Medium = new BotPreset(BotLevel.Medium, 0.5f, 0.25f, 0.2f, 4f, false, 0.5f, 1.6f);
+        public static readonly BotPreset Hard = new BotPreset(BotLevel.Hard, 1f, 0.05f, 0.05f, 1f, true, 0.55f, 2.0f);
 
         public static BotPreset For(BotLevel level) =>
             level == BotLevel.Easy ? Easy : level == BotLevel.Hard ? Hard : Medium;
@@ -87,7 +88,22 @@ namespace Tapzy.GameKit
         public float AimError(System.Random rng) => ((float)rng.NextDouble() * 2f - 1f) * Preset.AimNoiseDegrees;
 
         /// <summary>Seconds to wait before acting. Cosmetic, so it leaves the seeded generator untouched.</summary>
-        public float ThinkTime() => Random.Range(Preset.ThinkMin, Preset.ThinkMax);
+        public float ThinkTime() => ThinkTime(0.5f);
+
+        /// <summary>
+        /// Seconds to wait before acting, like a person: obvious moves come quickly, real choices take
+        /// longer (<paramref name="weight"/>: 0 = nothing to decide, 1 = a hard choice), the time is never
+        /// the same twice, and now and then the bot stops to think properly.
+        /// Cosmetic, so it leaves the seeded generator untouched.
+        /// </summary>
+        public float ThinkTime(float weight)
+        {
+            weight = Mathf.Clamp01(weight);
+            var t = Mathf.Lerp(Preset.ThinkMin, Preset.ThinkMax, weight);
+            t *= Mathf.Exp(Random.Range(-0.3f, 0.3f));                      // never the same twice
+            if (weight > 0.3f && Random.value < 0.12f) t += Random.Range(0.8f, 1.8f); // "hmm..."
+            return t;
+        }
     }
 
     public static class Bots

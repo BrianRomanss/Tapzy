@@ -266,7 +266,6 @@ namespace Tapzy.Hub
                         if (reply.wedge == Economy.SpinCoins.Length - 1)
                         {
                             HubFx.CoinBurst(hub.FxLayer, HubFx.ScreenPos(hubDisc), 40);
-                            Sfx.Great();
                         }
                         else HubFx.CoinBurst(hub.FxLayer, HubFx.ScreenPos(hubDisc), 12);
                         HubPopups.Prize(hub, "+" + reply.coins + " coins", reply.wedge == Economy.SpinCoins.Length - 1 ? "Jackpot!" : "Nice spin!", () =>
@@ -463,25 +462,36 @@ namespace Tapzy.Hub
 
             var content = Ui.Scroll(Ui.Fill(root, "Body", 0f, 130f, 0f, 200f));
             var y = 0f;
-            if (reply.newBest)
+            var board = game != null && game.IsBoard;
+            if (board)
+            {
+                // board games are won or lost: the headline is the outcome, not a points total
+                // on one phone the result belongs to everyone at the table, so it names no winner here
+                var together = Services.SceneLoader.LastMode.play == GameMode.PassAndPlay;
+                var outcome = !reply.accepted || together ? "Match over" : reply.won ? "You won!" : "You lost";
+                var headline = Kit.Strong(content, outcome, 120, reply.won && reply.accepted ? Theme.Coin : Theme.Text, new Vector2(0f, y - 110f),
+                    new Vector2(1000f, 180f), TextAnchor.MiddleCenter, Ui.Top);
+                headline.gameObject.AddComponent<PopIn>();
+                if (reply.won && reply.accepted) Sfx.Play(Cue.Win, 0.9f);
+                y -= 250f;
+            }
+            else if (reply.newBest)
             {
                 var pill = Kit.Shape(content, Theme.Flame, new Vector2(0f, y - 40f), new Vector2(260f, 80f), 999f, Ui.Top);
                 Kit.Strong(pill.transform, "New best!", 36, Theme.Text, Vector2.zero, new Vector2(260f, 80f), TextAnchor.MiddleCenter);
                 pill.gameObject.AddComponent<PopIn>();
-                Sfx.Great();
+                Sfx.Play(Cue.Best, 0.8f);
             }
-            else if (game != null && game.IsBoard && reply.accepted)
+            if (!board)
             {
-                var pill = Kit.Shape(content, reply.won ? Theme.Good : Theme.PanelLight, new Vector2(0f, y - 40f), new Vector2(300f, 80f), 999f, Ui.Top);
-                Kit.Strong(pill.transform, reply.won ? "You won!" : "Good game", 36, reply.won ? Theme.Dark : Theme.Text, Vector2.zero, new Vector2(300f, 80f), TextAnchor.MiddleCenter);
+                y -= 90f;
+                var score = Ui.Label(content, reply.score.ToString("N0"), 200, Theme.Text, new Vector2(0f, y - 110f), new Vector2(1000f, 220f), anchor: Ui.Top, bold: true, outline: false);
+                if (reply.score > 0) CountUp.Run(score, 0, reply.score, 0.8f, ticks: true);
+                y -= 220f;
+                Kit.Strong(content, reply.newBest && reply.previousBest > 0 ? "Previous best " + reply.previousBest.ToString("N0") : "Best " + reply.personalBest.ToString("N0"),
+                    36, Theme.TextDim, new Vector2(0f, y - 30f), new Vector2(900f, 50f), TextAnchor.MiddleCenter, Ui.Top);
+                y -= 80f;
             }
-            y -= 90f;
-            var score = Ui.Label(content, reply.score.ToString("N0"), 200, Theme.Text, new Vector2(0f, y - 110f), new Vector2(1000f, 220f), anchor: Ui.Top, bold: true, outline: false);
-            if (reply.score > 0) CountUp.Run(score, 0, reply.score, 0.8f);
-            y -= 220f;
-            Kit.Strong(content, reply.newBest && reply.previousBest > 0 ? "Previous best " + reply.previousBest.ToString("N0") : "Best " + reply.personalBest.ToString("N0"),
-                36, Theme.TextDim, new Vector2(0f, y - 30f), new Vector2(900f, 50f), TextAnchor.MiddleCenter, Ui.Top);
-            y -= 80f;
 
             if (!reply.accepted)
             {
@@ -507,7 +517,7 @@ namespace Tapzy.Hub
                 var coins = Kit.Strong(card.transform, "+" + reply.coinsEarned, 40, Theme.Coin, new Vector2(390f, 52f), new Vector2(180f, 56f), TextAnchor.MiddleRight);
                 if (reply.coinsEarned > 0)
                 {
-                    CountUp.Run(coins, 0, reply.coinsEarned, 0.6f, "+");
+                    CountUp.Run(coins, 0, reply.coinsEarned, 0.6f, "+", ticks: true);
                     Sfx.Coin();
                 }
                 Kit.Strong(card.transform, (game != null ? game.title : "Game") + " diamonds today", 34, Theme.TextDim, new Vector2(-150f, -16f), new Vector2(660f, 50f));
@@ -730,6 +740,11 @@ namespace Tapzy.Hub
             Row(Services.SoundOn ? "Sound: On" : "Sound: Off", Theme.Panel, () =>
             {
                 Services.SoundOn = !Services.SoundOn;
+                hub.Redraw();
+            });
+            Row(Music.Enabled ? "Music: On" : "Music: Off", Theme.Panel, () =>
+            {
+                Music.Enabled = !Music.Enabled;
                 hub.Redraw();
             });
             Row("Rules", Theme.Panel, () => HubPopups.Message(hub, "Rules", HubPopups.RulesText));

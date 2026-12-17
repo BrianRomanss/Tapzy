@@ -116,7 +116,11 @@ namespace Tapzy.Games.BladeSpin
                 bossBanner.Show(true);
                 bossBanner.SetScale(1.6f);
                 bannerLeft = 2.2f;
-                Sfx.Blip(110f, 0.35f, 0.35f);
+                // the boss arrives with a drum hit and the ground shaking
+                Sfx.Play(Cue.Boom, 0.55f, 0.8f);
+                Sfx.Play(Cue.Rumble, 0.7f);
+                Shake(16f, 0.5f);
+                Haptics.Medium();
                 Flash(Theme.Bad, 0.3f);
             }
 
@@ -210,6 +214,13 @@ namespace Tapzy.Games.BladeSpin
                         blade.SetPos(0f, RestY);
                         ShowMarkers(false);
                         phase = Phase.Idle;
+                        Sfx.Play(Cue.Draw, 0.3f, 1.2f); // the next blade is drawn
+                        if (quota - thrown == 1 && quota > 1)
+                        {
+                            // the last blade of the stage: a little tension
+                            Pop("LAST ONE!", new Vector2(0f, RestY + 220f), Theme.Coin, 56);
+                            Sfx.Play(Cue.Tick, 0.7f, 1.4f, false);
+                        }
                     }
                     break;
                 case Phase.Idle:
@@ -218,7 +229,7 @@ namespace Tapzy.Games.BladeSpin
                         buffered = false;
                         phase = Phase.Flying;
                         ShowMarkers(true);
-                        Sfx.Blip(520f, 0.04f, 0.15f);
+                        Sfx.Play(Cue.Whoosh, 0.55f, 1.35f);
                     }
                     break;
                 case Phase.Flying:
@@ -285,8 +296,10 @@ namespace Tapzy.Games.BladeSpin
             if (Clashes(local, MinGap))
             {
                 // metal clang, slow motion, a slight tilt
-                Sfx.Blip(1800f, 0.06f, 0.3f);
-                Sfx.Blip(150f, 0.2f, 0.3f);
+                Sfx.Play(Cue.Clang, 1f);
+                Sfx.Play(Cue.Clang, 0.6f, 1.6f); // a bright ring over the clang
+                Shake(18f, 0.3f);
+                Flash(Color.white, 0.3f);
                 Haptics.Strong();
                 Burst(blade.GetPos() + new Vector2(0f, BladeLength * 0.5f), Color.white, 10, 500f, 12f, 0.35f);
                 bounceVel = new Vector2(Rand(-700f, 700f), -900f);
@@ -305,7 +318,7 @@ namespace Tapzy.Games.BladeSpin
             Score += 1;
             kick = 1f;
             Burst(hitAt, woodLight, 7, 380f, 14f, 0.35f, 1500f); // wood chips
-            Sfx.Blip(240f, 0.05f, 0.3f);                          // thunk
+            Sfx.Play(Cue.Thunk, 0.85f, 0.9f + 0.25f * thrown / Mathf.Max(1, quota)); // thunk, a touch higher as the stage fills
             Haptics.Light();
             ShowMarkers(false);
 
@@ -330,7 +343,9 @@ namespace Tapzy.Games.BladeSpin
             Score += 3;
             Pop("+3", at + new Vector2(0f, 70f), Theme.Good, 60);
             Burst(at, Theme.Bad, 12, 520f, 18f, 0.5f, 1200f); // juice
+            Sfx.Play(Cue.Splat, 0.8f, 1.2f);
             Sfx.Rise(7, 660f, 0.08f, 0.25f);
+            Haptics.Medium();
             for (var s = -1; s <= 1; s += 2)
             {
                 var half = Box(at, new Vector2(30f, 60f), Theme.Bad);
@@ -352,7 +367,13 @@ namespace Tapzy.Games.BladeSpin
                 bossBanner.Show(false);
             }
             else Pop("Stage " + stage, TargetPos + new Vector2(0f, 300f), Theme.Coin, 72);
-            Sfx.Great();
+            // the log shatters: a crunch, a thump and a stinger
+            Sfx.Play(Cue.Thunk, 1f, 0.7f);
+            Sfx.Play(Cue.Boom, 0.35f, 1.4f);
+            Sfx.Play(boss ? Cue.Win : Cue.Jingle, 0.85f);
+            if (boss) Sfx.Coin();
+            Shake(boss ? 20f : 12f, 0.25f);
+            Haptics.Medium();
             HitStop(0.05f);
 
             // the log bursts into pieces that fly off with the stuck blades

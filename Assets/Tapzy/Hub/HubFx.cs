@@ -21,7 +21,14 @@ namespace Tapzy.Hub
                 p.velocity = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * speed + new Vector2(0f, 500f);
                 p.life = UnityEngine.Random.Range(0.7f, 1.1f);
             }
-            Sfx.Coin();
+            if (colour.HasValue)
+            {
+                // diamonds ring like glass over a rising sweep
+                Sfx.Play(Cue.Glass, 0.8f);
+                Sfx.Play(Cue.PowerUp, 0.6f);
+            }
+            else Sfx.Coin();
+            if (count >= 30) Sfx.Play(Cue.Win, 0.9f); // a jackpot gets the fanfare
         }
 
         public static Vector2 ScreenPos(Component c) => RectTransformUtility.WorldToScreenPoint(null, c.transform.position);
@@ -125,7 +132,7 @@ namespace Tapzy.Hub
             {
                 lastPeg = peg;
                 bend = 14f;
-                Sfx.Blip(1400f - 500f * k, 0.03f, 0.18f);
+                Sfx.Play(Cue.Tick, 0.45f, 1.35f - 0.45f * k, false); // each peg clicks, lower as the wheel slows
             }
             if (k < 1f) return;
             running = false;

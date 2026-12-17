@@ -9,9 +9,9 @@ using UnityEngine.UI;
 namespace Tapzy.Games.Ludo
 {
     /// <summary>
-    /// Ludo for 2 to 4 players: vs 1 to 3 bots, or pass-and-play on one phone. Quick mode (default)
-    /// gives everyone two tokens, one already on the track, so a match lasts 6 to 12 minutes;
-    /// Classic gives four tokens, all starting in the base. First to bring every token home wins.
+    /// Ludo for 2 to 4 players: vs 1 to 3 bots, or pass-and-play on one phone. Everyone has four tokens.
+    /// Quick mode (default) starts one of them on the track, so nobody waits for a six to get going;
+    /// Classic starts all four in the base. First to bring every token home wins.
     ///
     /// Rules: a six brings a token out of the base. A six, a capture or a token reaching home
     /// gives another roll; a third six in a row passes the turn ("Too lucky!"). Coloured start
@@ -81,6 +81,9 @@ namespace Tapzy.Games.Ludo
         string[] names;
         Color[] colours;
         readonly Image[] bases = new Image[4];
+        // a bot picking a token looks from one to another before it moves (cosmetic)
+        Token considering;
+        float considerLeft, lastEmote = -10f;
         readonly List<Token> tokens = new List<Token>();
         readonly List<Token> movable = new List<Token>();
         readonly Image[] pips = new Image[7];
@@ -101,7 +104,7 @@ namespace Tapzy.Games.Ludo
         Image diceBack, diceBox, ring, ringBack;
         Text status, rollHint;
 
-        protected override string Hint => Mode.variant == 1 ? "Classic: four tokens each" : "Roll. Race your tokens home.";
+        protected override string Hint => Mode.variant == 1 ? "Classic: all four start at home" : "Roll. Race all four tokens home.";
 
         bool LocalTurn => match != null && match.CurrentPlayer is LocalPlayer<Move> lp && lp.MyTurn;
         LocalPlayer<Move> Local => match.CurrentPlayer as LocalPlayer<Move>;
@@ -165,7 +168,7 @@ namespace Tapzy.Games.Ludo
         protected override void OnStart()
         {
             players = Mode.Seats(2, 4);
-            tokensEach = Mode.variant == 1 ? 4 : 2;
+            tokensEach = 4;
             corner = players == 2 ? new[] { 0, 2 } : players == 3 ? new[] { 0, 1, 2 } : new[] { 0, 1, 2, 3 };
             colours = new Color[players];
             for (var p = 0; p < players; p++) colours[p] = CornerColours[corner[p]];
@@ -178,7 +181,7 @@ namespace Tapzy.Games.Ludo
             match = new TurnManager<Move>(seats, OnMove, TurnSeconds);
             match.TurnStarted += OnTurnStarted;
             match.TimedOut += OnTimedOut;
-            match.Timer.WarningTick += s => { if (LocalTurn) Sfx.Blip(990f, 0.05f, 0.2f); };
+            match.Timer.WarningTick += s => { if (LocalTurn) Sfx.Play(Cue.Tick, 0.6f, 1.2f, false); };
             // online: moves go through the match log; rolls are the server's; an absent player gets a stand-in bot
             if (OnlinePlay)
                 online = new OnlineLink<Move>(match, m => m.roll,
@@ -191,7 +194,7 @@ namespace Tapzy.Games.Ludo
             for (var i = 0; i < tokensEach; i++)
             {
                 // Quick: one token starts on the track so nobody waits for a six to get going
-                var t = new Token { seat = p, index = i, progress = tokensEach == 2 && i == 0 ? 0 : InBase };
+                var t = new Token { seat = p, index = i, progress = Mode.variant != 1 && i == 0 ? 0 : InBase };
                 t.pos = SlotPos(p, i, t.progress);
                 // the rendered pawn is white and takes the seat's colour; without it, a disc with a white dot
                 var pawn = Art.Get("ludo_token");
@@ -315,6 +318,23 @@ namespace Tapzy.Games.Ludo
                 if (match.NeedsHandOff) Pop("Pass to " + names[turn], BoardCentre, colours[turn], 84);
             }
             else if (local) status.text = "Pick a token";
+            else status.text = names[turn] + " is thinking";
+            if (match.CurrentPlayer is BotPlayer<Move> bp)
+            {
+                // rolling is nothing to decide; a pick takes longer the more real choices there are
+                var choices = 0;
+                if (rolled)
+                    for (var i = 0; i < movable.Count; i++)
+                    {
+                        var distinct = true;
+                        for (var j = 0; j < i; j++) distinct &= movable[j].progress != movable[i].progress;
+                        if (distinct) choices++;
+                    }
+                var weight = !rolled ? 0f : choices <= 2 ? 0.5f : 0.85f;
+                bp.ThinkTime = b => b.ThinkTime(weight);
+                considering = null;
+                considerLeft = 0f;
+            }
             status.color = colours[turn];
             for (var c = 0; c < 4; c++)
             {
@@ -375,7 +395,6 @@ namespace Tapzy.Games.Ludo
                             ShowFace(Random.Range(1, 7));
                             diceBox.SetRot(Random.Range(-18f, 18f));
                         }
-                        Sfx.Blip(Random.Range(260f, 380f), 0.025f, 0.12f); // rattle
                     }
                     if (timer <= 0f) AfterRoll();
                     break;
@@ -412,6 +431,16 @@ namespace Tapzy.Games.Ludo
             phase = Phase.Rolling;
             timer = 0.5f;
             flicker = 0f;
+            Sfx.Play(Cue.DiceShake, 0.8f); // the dice rattles in the hand
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Light();
+        }
+
+        /// <summary>A bot reacts out loud now and then, from its corner of the board. Never more than one line every few seconds.</summary>
+        void BotSays(int seat, string text, float chance)
+        {
+            if (Elapsed - lastEmote < 3f || Random.value > chance) return;
+            lastEmote = Elapsed;
+            Pop(text, bases[corner[seat]].GetPos() + new Vector2(0f, 40f), colours[seat], 60);
         }
 
         void AfterRoll()
@@ -421,7 +450,9 @@ namespace Tapzy.Games.Ludo
             ShowFace(dice);
             diceBox.SetRot(0f);
             squash = 1f;
-            Sfx.Blip(dice == 6 ? 990f : 660f, 0.07f, 0.25f);
+            Sfx.Play(Cue.DiceThrow, 0.9f); // and lands
+            if (dice == 6) Sfx.Play(Cue.Glass, 0.6f, 1.2f); // a six rings
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
 
             if (dice == 6) sixes++;
             else sixes = 0;
@@ -429,10 +460,12 @@ namespace Tapzy.Games.Ludo
             {
                 Pop("Too lucky!", DicePos + new Vector2(0f, 230f), Theme.Bad, 72);
                 wobble = 1f;
-                Sfx.Bad();
+                Sfx.Play(Cue.Error, 0.7f);
                 Wait(1f, () => StartTurn(NextSeat(), true));
                 return;
             }
+
+            if (dice == 6 && match.CurrentPlayer.Kind == SeatKind.Bot) BotSays(turn, "Yes!", 0.3f);
 
             movable.Clear();
             foreach (var t in tokens)
@@ -493,7 +526,8 @@ namespace Tapzy.Games.Ludo
             stepsLeft--;
             if (turn == MySeat) Score += 1;
             var hop = (t.progress == InBase + 1 ? 1 : dice) - stepsLeft;
-            Sfx.Blip(520f + 60f * hop, 0.03f, 0.14f); // the pitch rises with every hop
+            Sfx.Play(Cue.Hop, 0.55f, 0.9f + 0.06f * hop, false); // a tap per square, rising with every hop
+            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Light();
             if (stepsLeft == 0) Land();
         }
 
@@ -511,13 +545,14 @@ namespace Tapzy.Games.Ludo
                 // a firework in the token's colour
                 Burst(at, colours[turn], 18, 760f, 26f, 0.8f);
                 Burst(at, Color.white, 8, 420f, 16f, 0.5f);
-                Pop(turn == MySeat ? "HOME! +100" : "Home!", at + new Vector2(0f, 40f), colours[turn], 72);
+                Pop(turn == MySeat ? "HOME!" : "Home!", at + new Vector2(0f, 40f), colours[turn], 72);
                 if (turn == MySeat)
                 {
                     Score += 100;
-                    Sfx.Great();
+                    Sfx.Play(Cue.Jingle, 0.85f);
+                    Haptics.Medium();
                 }
-                else Sfx.Good();
+                else Sfx.Play(Cue.Glass, 0.6f);
             }
             else if (t.progress <= LastTrackStep)
             {
@@ -533,11 +568,17 @@ namespace Tapzy.Games.Ludo
                         t.spin = 1f;
                         Burst(o.pos, Theme.Hex("D9D2C3"), 14, 380f, 30f, 0.55f); // puff of dust
                         HitStop(0.06f);
+                        if (match.CurrentPlayer.Kind == SeatKind.Bot) BotSays(turn, Random.value < 0.5f ? "Gotcha!" : "Sorry!", 0.7f);
+                        else if (match[o.seat].Kind == SeatKind.Bot) BotSays(o.seat, Random.value < 0.5f ? "Noo!" : "Hey!", 0.7f);
                         if (turn == MySeat)
                         {
                             Score += 50;
-                            Pop("CAPTURED! +50", t.pos + new Vector2(0f, 60f), Theme.Good, 72);
-                            Sfx.Great();
+                            Pop("CAPTURED!", t.pos + new Vector2(0f, 60f), Theme.Good, 72);
+                            // a bonk as it knocks the other token off, then a cheer
+                            Sfx.Play(Cue.Thunk, 0.9f, 1.3f);
+                            Sfx.Play(Cue.Jingle, 0.7f);
+                            Shake(10f, 0.2f);
+                            Haptics.Medium();
                         }
                         else
                         {
@@ -545,9 +586,11 @@ namespace Tapzy.Games.Ludo
                             if (o.seat == MySeat && Mode.play != GameMode.PassAndPlay)
                             {
                                 Shake(14f, 0.25f);
-                                Sfx.Bad();
+                                Sfx.Play(Cue.Thunk, 0.9f, 1.1f);
+                                Sfx.Play(Cue.Fall, 0.7f);
+                                Haptics.Strong();
                             }
-                            else Sfx.Good();
+                            else Sfx.Play(Cue.Thunk, 0.8f, 1.3f);
                         }
                     }
                 }
@@ -592,20 +635,24 @@ namespace Tapzy.Games.Ludo
             status.text = "";
             Box(BoardCentre, new Vector2(940f, 280f), Theme.Dark).transform.SetAsLastSibling();
             var cheer = firstSeatWon || Mode.play == GameMode.PassAndPlay;
-            Label(message, BoardCentre + new Vector2(0f, firstSeatWon ? 40f : 0f), 96, cheer ? Theme.Coin : Theme.Text, 900f);
+            Label(message, BoardCentre, 96, cheer ? Theme.Coin : Theme.Text, 900f);
             if (firstSeatWon)
             {
                 Score += 300;
-                Label("+300", BoardCentre + new Vector2(0f, -70f), 64, Theme.Good, 900f);
                 Flash(Theme.Good, 0.3f);
             }
             if (cheer)
             {
                 Burst(BoardCentre + new Vector2(-250f, 100f), Theme.Coin, 20, 800f, 26f, 0.9f);
                 Burst(BoardCentre + new Vector2(250f, 100f), colours[turn], 20, 800f, 26f, 0.9f);
-                Sfx.Great();
+                Sfx.Play(Cue.Win, 0.9f);
+                Haptics.Strong();
             }
-            else Sfx.Bad();
+            else
+            {
+                Sfx.Play(Cue.Fall, 0.8f);
+                Haptics.Medium();
+            }
         }
 
         // ---------- choosing a move ----------
@@ -687,6 +734,18 @@ namespace Tapzy.Games.Ludo
             var glide = 1f - Mathf.Exp(-16f * dt);
             var picking = phase == Phase.Pick && LocalTurn;
             var bounce = Mathf.Abs(Mathf.Sin(Elapsed * 7f));
+            var botPicking = phase == Phase.Pick && match != null && match.CurrentPlayer.Kind == SeatKind.Bot && movable.Count > 1;
+            if (botPicking)
+            {
+                considerLeft -= dt;
+                if (considering == null || considerLeft <= 0f)
+                {
+                    var next = movable[Random.Range(0, movable.Count)];
+                    if (next == considering) next = movable[(movable.IndexOf(next) + 1) % movable.Count];
+                    considering = next;
+                    considerLeft = Random.Range(0.3f, 0.6f);
+                }
+            }
 
             foreach (var t in tokens)
             {
@@ -720,6 +779,11 @@ namespace Tapzy.Games.Ludo
                         t.image.transform.SetAsLastSibling();
                     }
                     else alpha = 0.4f;
+                }
+                else if (botPicking && t == considering)
+                {
+                    lift = 10f + 8f * bounce; // the token it is weighing up
+                    t.image.transform.SetAsLastSibling();
                 }
                 t.image.color = colours[t.seat].Alpha(alpha);
 

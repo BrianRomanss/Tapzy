@@ -82,7 +82,7 @@ namespace Tapzy.Games.BubbleBurst
         int parity;                  // flips every time a row is pushed in at the top, keeps the zig-zag stable
         int ceilingDrop;             // Levels: rows the ceiling has come down
         int shots, shotsSinceDrop, current, next, combo, jarCount;
-        float slide, reload = 1f, dangerFlash;
+        float slide, reload = 1f, dangerFlash, heartLeft;
         bool swapPress, ending;
         float endTimer;
         int stars;
@@ -392,7 +392,7 @@ namespace Tapzy.Games.BubbleBurst
                 (current, next) = (next, current);
                 ShowShooter();
                 preview.SetScale(1.3f);
-                Sfx.Blip(660f, 0.04f, 0.15f);
+                Sfx.Play(Cue.Swish, 0.5f, 1.3f);
                 Haptics.Light();
             }
             preview.SetScale(Mathf.MoveTowards(preview.transform.localScale.x, 1f, dt * 3f));
@@ -455,7 +455,7 @@ namespace Tapzy.Games.BubbleBurst
             flightPos = new Vector2(0f, ShooterY);
             flightImg = Disc(flightPos, D - 4f, Color.white);
             Decorate(flightImg, flightColor);
-            Sfx.Blip(520f, 0.04f, 0.15f);
+            Sfx.Play(Cue.Whoosh, 0.5f, 1.5f);
             Haptics.Light();
 
             current = next;
@@ -472,8 +472,8 @@ namespace Tapzy.Games.BubbleBurst
                 var s = Mathf.Min(remaining, 20f); // small steps so it can never tunnel through a bubble
                 remaining -= s;
                 flightPos += flightDir * s;
-                if (flightPos.x > WallX) { flightPos.x = 2f * WallX - flightPos.x; flightDir.x = -flightDir.x; Sfx.Blip(300f, 0.02f, 0.1f); }
-                else if (flightPos.x < -WallX) { flightPos.x = -2f * WallX - flightPos.x; flightDir.x = -flightDir.x; Sfx.Blip(300f, 0.02f, 0.1f); }
+                if (flightPos.x > WallX) { flightPos.x = 2f * WallX - flightPos.x; flightDir.x = -flightDir.x; Sfx.Play(Cue.Tick, 0.4f, 1.6f); }
+                else if (flightPos.x < -WallX) { flightPos.x = -2f * WallX - flightPos.x; flightDir.x = -flightDir.x; Sfx.Play(Cue.Tick, 0.4f, 1.6f); }
                 if (flightPos.y >= Top - R || Touches(flightPos)) Land();
             }
             if (flying) flightImg.SetPos(flightPos);
@@ -530,6 +530,8 @@ namespace Tapzy.Games.BubbleBurst
                     if (rows[rr][cc] != null && (CellPos(rr, cc) - at).sqrMagnitude <= (D * 1.75f) * (D * 1.75f))
                         popped.Add(new Vector2Int(rr, cc));
                 Pop("BOOM!", at + new Vector2(0f, 60f), Theme.Flame, 84);
+                Sfx.Play(Cue.Boom, 0.8f);
+                Flash(Theme.Flame, 0.3f);
                 Shake(18f, 0.3f);
                 Haptics.Strong();
             }
@@ -539,6 +541,9 @@ namespace Tapzy.Games.BubbleBurst
                     if (rows[r][cc] != null) popped.Add(new Vector2Int(r, cc));
                 Flash(Theme.Diamond, 0.3f);
                 Pop("ZAP!", at + new Vector2(0f, 60f), Theme.Diamond, 84);
+                Sfx.Play(Cue.Whoosh, 0.7f, 2.2f);
+                Sfx.Play(Cue.Glass, 0.8f, 0.7f);
+                Shake(8f, 0.2f);
                 Haptics.Medium();
             }
             else if (colour == Rainbow)
@@ -597,13 +602,15 @@ namespace Tapzy.Games.BubbleBurst
                 if (loose.Count >= 10)
                 {
                     Pop("Avalanche!", new Vector2(0f, 200f), Theme.Flame, 110);
+                    Sfx.Play(Cue.Rumble, 0.8f, 1.2f);
                     HitStop(0.07f);
                     Shake(20f, 0.35f);
                     Haptics.Strong();
                 }
                 Pop("+" + step * 10, new Vector2(Mathf.Clamp(at.x, -380f, 380f), at.y + 40f), Theme.Text);
                 TrimRows();
-                if (step >= 6) Sfx.Great();
+                if (step >= 6) Sfx.Play(Cue.Jingle, 0.75f);
+                else Haptics.Light();
             }
             AfterShot(any);
         }
@@ -623,12 +630,16 @@ namespace Tapzy.Games.BubbleBurst
                     var kinds = new[] { Bomb, Rainbow, Lightning };
                     next = kinds[Rand(0, kinds.Length)];
                     Pop(next == Bomb ? "Bomb ready!" : next == Rainbow ? "Rainbow ready!" : "Lightning ready!", PreviewPos + new Vector2(120f, 110f), Theme.Coin, 52);
-                    Sfx.Great();
+                    Sfx.Play(Cue.PowerUp, 0.8f);
+                    Burst(PreviewPos, Theme.Coin, 12, 420f, 18f, 0.5f);
+                    preview.SetScale(1.5f);
+                    Haptics.Medium();
                 }
             }
             else
             {
-                Sfx.Blip(300f, 0.05f, 0.15f);
+                Sfx.Play(Cue.Pop, 0.5f, 0.65f); // it settles with a soft plop
+                Haptics.Light();
                 if (combo >= 2) BreakCombo();
                 combo = 0;
             }
@@ -642,7 +653,8 @@ namespace Tapzy.Games.BubbleBurst
                 }
                 Score += 200;
                 Pop("CLEARED +200", new Vector2(0f, 300f), Theme.Good, 72);
-                Sfx.Great();
+                Sfx.Play(Cue.Win, 0.85f);
+                Haptics.Strong();
                 parity = 0;
                 SpawnRows(5);
             }
@@ -701,6 +713,7 @@ namespace Tapzy.Games.BubbleBurst
                 popQueue.RemoveAt(i);
                 Burst(p.img.GetPos(), p.color, 7, 420f, 20f, 0.4f);
                 Sfx.Rise(p.step, 392f, 0.045f, 0.18f);
+                Sfx.Play(Cue.Pop, 0.45f, 1f + 0.04f * Mathf.Min(p.step, 20));
                 Destroy(p.img.gameObject);
             }
         }
@@ -752,7 +765,8 @@ namespace Tapzy.Games.BubbleBurst
             slide = RowH;
             Refresh();
             Shake(10f, 0.2f);
-            Sfx.Blip(200f, 0.1f, 0.25f);
+            Sfx.Play(Cue.Rumble, 0.6f);
+            Sfx.Play(Cue.Thunk, 0.7f, 0.6f);
             Haptics.Medium();
         }
 
@@ -772,13 +786,17 @@ namespace Tapzy.Games.BubbleBurst
             var a = close ? 0.45f + 0.45f * Mathf.Abs(Mathf.Sin(dangerFlash * 8f)) : 0.35f;
             dangerLine.color = Theme.Bad.Alpha(a);
             dangerLine.SetSize(1080f, close ? 10f : 6f);
+            heartLeft -= dt;
+            if (close && !ending && heartLeft <= 0f)
+            {
+                Sfx.Play(Cue.Heartbeat, 0.6f, 1.05f, false);
+                heartLeft = 0.8f;
+            }
         }
 
         bool CheckDanger()
         {
-            if (LowestRow() < DangerRow) return false;
-            Sfx.Bad();
-            Haptics.Strong();
+            if (LowestRow() < DangerRow) return false; // the round's own fail sound follows
             EndRound();
             return true;
         }
@@ -808,6 +826,7 @@ namespace Tapzy.Games.BubbleBurst
             HideAim();
             Flash(Theme.Good, 0.3f);
             Haptics.Strong();
+            Sfx.Play(Cue.Jingle, 0.85f);
         }
 
         /// <summary>Stars fly in one at a time, each a step up a chord.</summary>
@@ -818,6 +837,8 @@ namespace Tapzy.Games.BubbleBurst
             if (note >= 0)
             {
                 Sfx.Rise(new[] { 0, 4, 7 }[note], 523f, 0.18f, 0.3f);
+                Sfx.Play(Cue.Glass, 0.8f, 1f + 0.15f * note, false); // each star rings a step higher
+                Haptics.Light();
                 Burst(star.GetPos(), Theme.Coin, 10, 500f, 20f, 0.5f);
             }
             while (t < 0.25f && star != null)

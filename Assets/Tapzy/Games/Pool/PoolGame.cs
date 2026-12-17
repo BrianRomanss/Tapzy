@@ -15,8 +15,9 @@ namespace Tapzy.Games.Pool
     /// tilted a little from straight down, with the table's long side up the screen; the physics stays
     /// flat (<see cref="PoolTable"/>, which also holds the rules).
     ///
-    /// Controls: drag on the table to turn the cue round the cue ball; pull the power slider on the right
-    /// down and let go to shoot; set spin on the cue-ball icon. With ball in hand, drag the cue ball.
+    /// Controls: drag on the table to turn the cue round the cue ball (it turns from where it points, so
+    /// a new touch never makes it jump); roll the fine-aim wheel on the left for small turns; pull the
+    /// power slider on the right down and let go to shoot; set spin on the cue-ball icon. With ball in hand, drag the cue ball.
     /// On the 8, tap a pocket to call it (it is called for you from your aim until you do).
     ///
     /// Modes: vs a bot (aim noise by level), two players on one phone, online 1v1. The guideline
@@ -41,6 +42,11 @@ namespace Tapzy.Games.Pool
 
         static readonly Vector2 SliderTop = new Vector2(470f, 560f), SliderBottom = new Vector2(470f, -600f);
         static readonly Vector2 SpinAt = new Vector2(-468f, -700f);
+        // the fine-aim wheel, opposite the power slider: a full-length roll turns the cue a few degrees
+        static readonly Vector2 WheelTop = new Vector2(-470f, 560f), WheelBottom = new Vector2(-470f, -520f);
+        const float WheelDegreesPerUnit = 8f / 1080f, WheelRidgeGap = 54f;
+        // drags this close to the cue ball are ignored: the angle swings wildly there
+        const float AimDeadZone = PoolTable.R * 2.5f;
         const float SpinSize = 112f;
 
         string tableSkin = "classic_green", cueSkin = "classic";
@@ -48,7 +54,7 @@ namespace Tapzy.Games.Pool
         float trailTimer;
 
         enum Phase { Aim, Strike, Moving, Pause, Over }
-        enum Drag { None, Aim, Power, Spin, Place }
+        enum Drag { None, Aim, Fine, Power, Spin, Place }
 
         PoolTable table;
         TurnManager<Shot> match;
@@ -57,10 +63,12 @@ namespace Tapzy.Games.Pool
         Drag drag;
         int turn, calledPocket = -1, turnsTaken;
         bool userCalled, won, onEightAtShot;
-        float timer, slowLeft, power, shownPower, pressY, strikeLeft, lastClick = -1f, lastThud = -1f, glow;
-        Vector2 aim = Vector2.right, shownAim = Vector2.right, spin;
+        float timer, slowLeft, power, shownPower, pressY, strikeLeft, lastY, wheelRoll, lastClick = -1f, lastThud = -1f, glow;
+        Vector2 aim = Vector2.right, shownAim = Vector2.right, spin, lastBoard;
         Shot pending;
         Shot? botPlan;
+        BotHand botHand;
+        float botTime;
         System.Action afterPause;
         readonly string[] names = new string[2];
 
@@ -71,7 +79,7 @@ namespace Tapzy.Games.Pool
         readonly Dictionary<Ball, float> sinking = new Dictionary<Ball, float>();
 
         // screen
-        readonly List<Image> dots = new List<Image>();
+        readonly List<Image> dots = new List<Image>(), wheelRidges = new List<Image>();
         Image ghost, pocketGlow, sliderFill, sliderKnob, spinDot, placeHint;
         readonly Image[] avatarRing = new Image[2], avatar = new Image[2];
         readonly Text[] nameText = new Text[2], tallyText = new Text[2];
@@ -114,7 +122,7 @@ namespace Tapzy.Games.Pool
                     seat => new BotPlayer<Shot>(new Bot(names[seat] + "'s stand-in", BotPreset.Medium), BotShot), PlayAhead);
             match.Timer.WarningTick += s =>
             {
-                if (LocalTurn) Sfx.Blip(990f, 0.05f, 0.2f);
+                if (LocalTurn) Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
             };
             for (var i = 0; i < 2; i++) nameText[i].text = names[i];
             ShowTally();
@@ -192,6 +200,13 @@ namespace Tapzy.Games.Pool
             sliderKnob = Box(SliderTop, new Vector2(84f, 40f), Theme.Coin);
             Ui.Label(Field, "POWER", 24, Theme.TextDim, SliderBottom + new Vector2(0f, -44f), new Vector2(140f, 34f), bold: true);
 
+            // the fine-aim wheel: ridges roll with the finger
+            var wheelMid = (WheelTop + WheelBottom) * 0.5f;
+            Box(wheelMid, new Vector2(70f, WheelTop.y - WheelBottom.y + 30f), Theme.Inset.Alpha(0.85f));
+            for (var y = 0f; y < WheelTop.y - WheelBottom.y; y += WheelRidgeGap)
+                wheelRidges.Add(Box(WheelTop, new Vector2(50f, 8f), Theme.TextDim, false));
+            Ui.Label(Field, "FINE", 24, Theme.TextDim, WheelBottom + new Vector2(0f, -44f), new Vector2(140f, 34f), bold: true);
+
             // the spin icon: a cue ball with a red dot where the cue will strike
             Disc(SpinAt, SpinSize + 8f, Theme.Inset);
             Disc(SpinAt, SpinSize, Theme.Hex("F7F3EA"));
@@ -244,6 +259,7 @@ namespace Tapzy.Games.Pool
             power = 0f;
             spin = Vector2.zero;
             botPlan = null;
+            botHand = null;
             userCalled = false;
             calledPocket = -1;
             aim = DefaultAim();
@@ -264,6 +280,14 @@ namespace Tapzy.Games.Pool
                     botPlan = Plan(turn, bp.Bot);
                     if (table.BallInHand) table.CueBall.pos = botPlan.Value.cue;
                     calledPocket = botPlan.Value.pocket;
+                    // its hand plays the shot out like a person: looks, glances at another ball, swings past
+                    // the line and back, draws the cue (sometimes twice), then a breath before the strike
+                    var v = botPlan.Value.vel;
+                    botHand = new BotHand(bp.Bot.Level, Mathf.Atan2(aim.y, aim.x) * Mathf.Rad2Deg, Mathf.Atan2(v.y, v.x) * Mathf.Rad2Deg,
+                        Mathf.InverseLerp(PoolTable.MinShot, PoolTable.MaxShot, v.magnitude), glanceLimit: 40f);
+                    botTime = 0f;
+                    var hand = botHand;
+                    bp.ThinkTime = _ => hand.Duration;
                 }
             }
             if (table.Breaking) text = player.Kind == SeatKind.Local ? "Break! Place the cue ball, then shoot" : text;
@@ -334,8 +358,12 @@ namespace Tapzy.Games.Pool
             onEightAtShot = table.OnEight(turn);
             table.Shoot(pending);
             phase = Phase.Moving;
-            Sfx.Blip(900f, 0.04f, Mathf.Lerp(0.12f, 0.35f, shownPower));
-            if (match.CurrentPlayer.Kind == SeatKind.Local) Haptics.Medium();
+            Sfx.Play(Cue.Clack, Mathf.Lerp(0.4f, 1f, shownPower), 1.15f + 0.15f * shownPower); // cue tip on the ball
+            if (match.CurrentPlayer.Kind == SeatKind.Local)
+            {
+                if (shownPower > 0.75f) Haptics.Strong(); // a big break is felt
+                else Haptics.Medium();
+            }
             shownPower = 0f;
         }
 
@@ -352,9 +380,19 @@ namespace Tapzy.Games.Pool
                     if (LocalTurn) TickInput();
                     else if (botPlan.HasValue && match.WaitingForMove)
                     {
-                        // the bot lines up: the cue swings round to its aim and draws back
-                        aim = Vector3.Slerp(aim, botPlan.Value.vel.normalized, 1f - Mathf.Exp(-6f * dt));
-                        power = Mathf.MoveTowards(power, Mathf.InverseLerp(PoolTable.MinShot, PoolTable.MaxShot, botPlan.Value.vel.magnitude), dt);
+                        // the bot lines up: its hand turns the cue, settles, and draws back
+                        if (botHand != null)
+                        {
+                            botTime += dt;
+                            var (angle, pull, _) = botHand.Sample(botTime);
+                            aim = new Vector2(Mathf.Cos(angle * Mathf.Deg2Rad), Mathf.Sin(angle * Mathf.Deg2Rad));
+                            power = pull;
+                        }
+                        else
+                        {
+                            aim = Vector3.Slerp(aim, botPlan.Value.vel.normalized, 1f - Mathf.Exp(-6f * dt));
+                            power = Mathf.MoveTowards(power, Mathf.InverseLerp(PoolTable.MinShot, PoolTable.MaxShot, botPlan.Value.vel.magnitude), dt);
+                        }
                         ShowGuide(false);
                     }
                     break;
@@ -403,6 +441,11 @@ namespace Tapzy.Games.Pool
                     drag = Drag.Power;
                     pressY = PointerPos.y;
                 }
+                else if (Mathf.Abs(PointerPos.x - WheelTop.x) < 70f && PointerPos.y < WheelTop.y + 50f && PointerPos.y > WheelBottom.y - 30f)
+                {
+                    drag = Drag.Fine;
+                    lastY = PointerPos.y;
+                }
                 else if ((PointerPos - SpinAt).magnitude < SpinSize * 0.7f) drag = Drag.Spin;
                 else if (table.BallInHand && (board - cueBall.pos).magnitude < PoolTable.R * 3.5f) drag = Drag.Place;
                 else if (table.OnEight(turn) && NearPocket(board, out var k))
@@ -413,7 +456,11 @@ namespace Tapzy.Games.Pool
                     Haptics.Light();
                     drag = Drag.None;
                 }
-                else drag = Drag.Aim;
+                else
+                {
+                    drag = Drag.Aim;
+                    lastBoard = board;
+                }
             }
 
             if (PointerHeld)
@@ -421,7 +468,18 @@ namespace Tapzy.Games.Pool
                 switch (drag)
                 {
                     case Drag.Aim:
-                        if ((board - cueBall.pos).magnitude > 0.25f) aim = (board - cueBall.pos).normalized;
+                        // turn the cue by however far the finger went round the cue ball since last frame
+                        var from = lastBoard - cueBall.pos;
+                        var to = board - cueBall.pos;
+                        if (from.magnitude > AimDeadZone && to.magnitude > AimDeadZone)
+                            TurnAim(Vector2.SignedAngle(from, to));
+                        lastBoard = board;
+                        break;
+                    case Drag.Fine:
+                        var roll = PointerPos.y - lastY;
+                        TurnAim(roll * WheelDegreesPerUnit, true);
+                        wheelRoll += roll;
+                        lastY = PointerPos.y;
                         break;
                     case Drag.Place:
                         var p = new Vector2(Mathf.Clamp(board.x, -PoolTable.HalfL + PoolTable.R, table.Breaking ? PoolTable.HeadX : PoolTable.HalfL - PoolTable.R),
@@ -446,7 +504,7 @@ namespace Tapzy.Games.Pool
                     if (table.BallInHand && !table.CanPlace(cueBall.pos))
                     {
                         Pop("Move the cue ball", WorldToField(cam, World(cueBall.pos)) + new Vector2(0f, 80f), Theme.Bad, 50);
-                        Sfx.Bad();
+                        Sfx.Play(Cue.Error, 0.6f);
                     }
                     else
                     {
@@ -463,6 +521,19 @@ namespace Tapzy.Games.Pool
             if (phase == Phase.Aim) ShowGuide(Mode.play != GameMode.Online);
         }
 
+        void TurnAim(float degrees, bool ratchet = false)
+        {
+            if (Mathf.Abs(degrees) < 1e-4f) return;
+            var before = Mathf.Atan2(aim.y, aim.x) * Mathf.Rad2Deg;
+            aim = ((Vector2)(Quaternion.Euler(0f, 0f, degrees) * aim)).normalized;
+            // on the fine wheel, a soft tick every half degree, like a ratchet, so small turns can be felt
+            if (ratchet && Mathf.FloorToInt(before * 2f) != Mathf.FloorToInt((before + degrees) * 2f))
+            {
+                Haptics.Light();
+                Sfx.Click();
+            }
+        }
+
         bool NearPocket(Vector2 board, out int pocket)
         {
             pocket = PoolTable.NearestPocket(board);
@@ -476,8 +547,8 @@ namespace Tapzy.Games.Pool
             sinking[b] = 0f;
             var at = World(PoolTable.Pockets[pocket]);
             // a deep rattle in the pocket, and the rim flashes
-            Sfx.Blip(120f, 0.05f, 0.35f);
-            Sfx.Blip(95f, 0.12f, 0.25f);
+            Sfx.Play(Cue.Clack, 0.6f, 0.7f); // it knocks the jaw...
+            Sfx.Play(Cue.Thunk, 0.8f, 0.8f); // ...and drops
             Haptics.Strong();
             var rim = Ring(WorldToField(cam, at), 80f, b == table.CueBall ? Theme.Bad : Theme.Coin);
             fades.Add((rim, 0f, 0.4f));
@@ -494,7 +565,7 @@ namespace Tapzy.Games.Pool
             if (o.cleanBreak)
             {
                 Pop("Clean break!", centre + new Vector2(0f, 110f), Theme.Coin, 90);
-                Sfx.Great();
+                Sfx.Play(Cue.Jingle, 0.85f);
                 points += 50;
             }
             if (o.respotEight) Pop("The 8 is spotted again", centre - new Vector2(0f, 120f), Theme.TextDim, 54);
@@ -518,7 +589,8 @@ namespace Tapzy.Games.Pool
             {
                 Pop(o.foulReason, centre, Theme.Bad, 84);
                 Pop("Ball in hand", centre - new Vector2(0f, 100f), Theme.TextDim, 56);
-                Sfx.Bad();
+                Sfx.Play(Cue.Error, 0.75f);
+                if (mine) Haptics.Medium();
                 if (mine) Score -= 20;
             }
             if (mine && !o.foul) Score += points + o.own * 40;
@@ -562,10 +634,14 @@ namespace Tapzy.Games.Pool
             if (won)
             {
                 Score += 300;
-                Label("+300", new Vector2(0f, TableFieldY - 100f), 60, Theme.Good, 860f);
-                Sfx.Great();
+                Sfx.Play(Cue.Win, 0.9f);
+                Haptics.Strong();
             }
-            else if (winner != 0 && Mode.play == GameMode.Bot) Sfx.Bad();
+            else if (winner != 0 && Mode.play == GameMode.Bot)
+            {
+                Sfx.Play(Cue.Fall, 0.8f);
+                Haptics.Medium();
+            }
         }
 
         void Celebrate()
@@ -609,7 +685,9 @@ namespace Tapzy.Games.Pool
             if (speed < 0.6f || Elapsed - last < 0.035f) return;
             last = Elapsed;
             var k = Mathf.Clamp01(speed / 20f);
-            Sfx.Blip(pitch * (0.9f + 0.25f * k), length, Mathf.Lerp(0.06f, 0.32f, k));
+            // ball on ball is a bright clack; a cushion is a soft thump
+            if (pitch > 500f) Sfx.Play(Cue.Clack, Mathf.Lerp(0.2f, 1f, k), 1.25f + 0.2f * k);
+            else Sfx.Play(Cue.Thunk, Mathf.Lerp(0.12f, 0.5f, k), 1.5f + 0.2f * k);
         }
 
         // ---------- drawing ----------
@@ -745,6 +823,18 @@ namespace Tapzy.Games.Pool
             sliderFill.color = Color.Lerp(Theme.Good, Theme.Bad, shown);
             sliderKnob.SetPos(SliderTop.x, SliderTop.y - length * shown);
             spinDot.SetPos(SpinAt + spin * (SpinSize * 0.38f));
+
+            // the fine-aim wheel's ridges roll round, fading at the ends like a drum
+            var wheelLength = WheelTop.y - WheelBottom.y;
+            var span = wheelRidges.Count * WheelRidgeGap;
+            for (var i = 0; i < wheelRidges.Count; i++)
+            {
+                var y = Mathf.Repeat(i * WheelRidgeGap + wheelRoll, span);
+                var edge = Mathf.Clamp01(Mathf.Min(y, wheelLength - y) / 120f);
+                wheelRidges[i].gameObject.SetActive(y <= wheelLength);
+                wheelRidges[i].SetPos(WheelTop.x, WheelTop.y - y);
+                wheelRidges[i].color = (drag == Drag.Fine ? Theme.Coin : Theme.TextDim).Alpha(0.25f + 0.75f * edge);
+            }
 
             // ball in hand: a pulsing ring round the cue ball
             var placing = Playing && phase == Phase.Aim && LocalTurn && table.BallInHand;
