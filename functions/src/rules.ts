@@ -475,10 +475,15 @@ function updateCheckInMissions(p: Player, today: string) {
 
 // ---------- currencies ----------
 
-function grantDiamonds(p: Player, n: number) {
+/**
+ * Adds diamonds. Only games, daily missions and the daily bonus count toward "diamonds today" (the daily 50 is
+ * 34 from games plus 16 from those); chests and weekly missions are extras on top, or a chest day would fill the
+ * bar and the games would think they could no longer pay.
+ */
+function grantDiamonds(p: Player, n: number, countsToday = true) {
   if (n <= 0) return;
   p.diamonds += n;
-  p.diamondsToday += n;
+  if (countsToday) p.diamondsToday += n;
 }
 
 /** Adds Embers up to the wallet cap of 30 and returns how many were added. */
@@ -558,7 +563,7 @@ export function openChest(p: Player, today: string, index: number): ActionReply 
   else {
     p.chestsOpened.push(index);
     r.diamonds = Economy.ChestDiamonds[index];
-    grantDiamonds(p, r.diamonds);
+    grantDiamonds(p, r.diamonds, false);
     if (index === Economy.ChestAt.length - 1) {
       const exclusive = monthlyExclusiveId(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
       if (!p.ownedSkins.includes(exclusive)) p.ownedSkins.push(exclusive);
@@ -631,7 +636,7 @@ export function claimMission(p: Player, missionId: string): ActionReply {
     p.coins += m.coins;
     r.coins = m.coins;
     r.diamonds = m.diamonds;
-    grantDiamonds(p, m.diamonds);
+    grantDiamonds(p, m.diamonds, !m.weekly);
     r.embers = grantEmbers(p, m.embers);
     r.ok = true;
     r.message = `+${m.diamonds} diamonds  +${m.coins} coins`;

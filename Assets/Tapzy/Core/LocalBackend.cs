@@ -208,7 +208,7 @@ namespace Tapzy.Core
             {
                 save.chestsOpened.Add(index);
                 reply.diamonds = Economy.ChestDiamonds[index];
-                GrantDiamonds(reply.diamonds);
+                GrantDiamonds(reply.diamonds, false);
                 if (index == Economy.ChestAt.Length - 1)
                 {
                     var exclusive = Skins.MonthlyExclusiveId(Today.Year, Today.Month);
@@ -260,7 +260,7 @@ namespace Tapzy.Core
             if (missionId == DailyBonusId)
             {
                 if (save.dailyBonusClaimed) reply.message = "Already claimed.";
-                else if (!save.missions.TrueForAll(m => m.completed)) reply.message = "Finish all three daily missions first.";
+                else if (save.missions.Count == 0 || !save.missions.TrueForAll(m => m.completed)) reply.message = "Finish all three daily missions first.";
                 else
                 {
                     save.dailyBonusClaimed = true;
@@ -284,7 +284,7 @@ namespace Tapzy.Core
                     save.coins += m.coins;
                     reply.coins = m.coins;
                     reply.diamonds = m.diamonds;
-                    GrantDiamonds(m.diamonds);
+                    GrantDiamonds(m.diamonds, !m.weekly);
                     reply.embers = GrantEmbers(m.embers);
                     reply.ok = true;
                     reply.message = "+" + m.diamonds + " diamonds  +" + m.coins + " coins";
@@ -611,11 +611,16 @@ namespace Tapzy.Core
 
         // ---------- rules ----------
 
-        void GrantDiamonds(int n)
+        /// <summary>
+        /// Adds diamonds. Only games, daily missions and the daily bonus count toward "diamonds today" (the daily 50
+        /// is 34 from games plus 16 from those); chests and weekly missions are extras on top, or a chest day would
+        /// fill the bar and the games would think they could no longer pay.
+        /// </summary>
+        void GrantDiamonds(int n, bool countsToday = true)
         {
             if (n <= 0) return;
             save.diamonds += n;
-            save.diamondsToday += n;
+            if (countsToday) save.diamondsToday += n;
         }
 
         /// <summary>Adds Embers up to the wallet cap of 30 and returns how many were added.</summary>

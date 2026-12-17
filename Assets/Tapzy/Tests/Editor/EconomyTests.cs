@@ -310,6 +310,8 @@ namespace Tapzy.Tests
             b.OpenChest(0, x => chest = x);
             Assert.IsTrue(chest.ok);
             Assert.AreEqual(10, chest.diamonds, "7 check-ins: 10 diamonds");
+            Assert.AreEqual(10, chest.state.diamonds, "the chest's diamonds are in the wallet");
+            Assert.AreEqual(0, chest.state.diamondsToday, "a chest is an extra: it does not use up the daily 50 the games pay into");
             b.OpenChest(0, x => chest = x);
             Assert.IsFalse(chest.ok, "a chest opens once");
 

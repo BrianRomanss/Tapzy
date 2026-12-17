@@ -95,6 +95,7 @@ test("chests need 7, 14, 21, 28 check-ins; the 28th also gives the monthly exclu
   }
   const key = "2026-12-28";
   assert.deepEqual([0, 1, 2, 3].map((i) => R.openChest(p, key, i).diamonds), [10, 15, 20, 30]);
+  assert.equal(p.diamondsToday, 0, "chests are extras: they do not use up the daily 50");
   assert.equal(R.openChest(p, key, 0).ok, false, "once each");
   assert.ok(p.ownedSkins.includes(R.monthlyExclusiveId(2026, 12)));
   R.roll(p, "2027-01-01", uid);

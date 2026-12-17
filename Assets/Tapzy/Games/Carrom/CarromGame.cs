@@ -51,6 +51,7 @@ namespace Tapzy.Games.Carrom
         float[] pendingFinal;
         Phase phase;
         int turn;
+        int decided = -1; // a shot already won the match; the banner waits out the short pause
         float timer, slowLeft, camShake, yaw, yawTarget, powderTimer, lastTickX, lastClick = -1f;
         int potsThisShot, powerStep;
         bool won, sliding, aiming;
@@ -412,6 +413,12 @@ namespace Tapzy.Games.Carrom
             // the clock runs out mid-match: the most points wins (a shot in flight does not count)
             if (phase != Phase.Over)
             {
+                // the clock ran out in the pause after the winning shot: that shot settled it, not the points
+                if (decided >= 0)
+                {
+                    GameOver(decided, WinText(decided));
+                    return;
+                }
                 int a = table.Points(0), b = table.Points(1);
                 var winner = a > b ? 0 : b > a ? 1 : -1;
                 GameOver(winner, winner < 0 ? "Time! A draw" : "Time! " + WinText(winner));
@@ -549,6 +556,7 @@ namespace Tapzy.Games.Carrom
 
             phase = Phase.Pause;
             timer = 0.8f;
+            decided = o.winner;
             afterPause = () =>
             {
                 if (o.winner >= 0) GameOver(o.winner, WinText(o.winner));
