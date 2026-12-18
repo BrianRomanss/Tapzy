@@ -180,7 +180,7 @@ namespace Tapzy.Hub
             {
                 var done = Kit.Shape(root, Theme.Inset, new Vector2(0f, 100f), new Vector2(CardW, 140f), Theme.ButtonRadius, Ui.Bottom);
                 Kit.Draw(done.transform, Icon.Check, new Vector2(-260f, 0f), 56f);
-                Kit.Strong(done.transform, "Checked in today. See you tomorrow!", 40, Theme.Good, new Vector2(40f, 0f), new Vector2(700f, 60f));
+                Ui.Fit(Kit.Strong(done.transform, "Checked in today. See you tomorrow!", 40, Theme.Good, new Vector2(40f, 0f), new Vector2(700f, 60f)), 30);
             }
         }
 
@@ -506,7 +506,7 @@ namespace Tapzy.Hub
                 var won = reply.diamondsEarned > 0;
                 Kit.Strong(card.transform, won ? (game != null && game.IsBoard ? "Match won" : "Target reached") : reply.won ? "Win" : "Round over", 44, Theme.Text,
                     new Vector2(-150f, 172f), new Vector2(660f, 60f));
-                Kit.Label(card.transform, reply.diamondNote, 32, Theme.TextDim, new Vector2(-150f, 124f), new Vector2(660f, 46f));
+                Ui.Fit(Kit.Label(card.transform, reply.diamondNote, 32, Theme.TextDim, new Vector2(-150f, 124f), new Vector2(660f, 46f)), 20);
                 if (won)
                 {
                     Kit.Draw(card.transform, Icon.Diamond, new Vector2(300f, 150f), 66f);

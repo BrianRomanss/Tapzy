@@ -310,6 +310,18 @@ namespace Tapzy.UI
 
         public static string Coins(int n) => n.ToString("N0");
 
+        /// <summary>
+        /// Lets a label shrink (down to <paramref name="minSize"/>) instead of spilling out of its box when its
+        /// text is longer than the design expected: player names, server notes. Returns the label.
+        /// </summary>
+        public static Text Fit(Text t, int minSize)
+        {
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = Mathf.Min(minSize, t.fontSize);
+            t.resizeTextMaxSize = t.fontSize;
+            return t;
+        }
+
         // ---------- internals ----------
 
         static RectTransform NewRect(Transform parent, string name)

@@ -264,7 +264,7 @@ namespace Tapzy.Hub
                 Kit.Dot(avatar.transform, Theme.Accent, Vector2.zero, 108f);
                 Ui.Label(avatar.transform, Initial(s.displayName), 56, Theme.Text, Vector2.zero, new Vector2(108f, 108f), bold: true, outline: false);
                 Kit.Tap(avatar.transform, () => Open(Page.Profile));
-                Kit.Strong(header, s.displayName, 40, Theme.Text, new Vector2(-250f, 22f), new Vector2(210f, 54f));
+                Ui.Fit(Kit.Strong(header, s.displayName, 40, Theme.Text, new Vector2(-250f, 22f), new Vector2(210f, 54f)), 18);
                 Kit.Label(header, s.isGuest ? "Guest" : "Signed in", 32, Theme.TextDim, new Vector2(-250f, -26f), new Vector2(210f, 44f));
                 Kit.Pill(header, Icon.Coin, Ui.Coins(s.coins), new Vector2(-15f, 0f), new Vector2(240f, 86f));
                 Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(233f, 0f), new Vector2(220f, 86f));

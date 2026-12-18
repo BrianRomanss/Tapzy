@@ -43,7 +43,7 @@ namespace Tapzy.Hub
             else
             {
                 Kit.Draw(cal.transform, Icon.Check, new Vector2(270f, 120f), 50f);
-                Kit.Strong(cal.transform, "Checked in", 36, Theme.Good, new Vector2(380f, 120f), new Vector2(200f, 50f));
+                Ui.Fit(Kit.Strong(cal.transform, "Checked in", 36, Theme.Good, new Vector2(380f, 120f), new Vector2(200f, 50f)), 26);
             }
 
             // the last seven days, today on the right

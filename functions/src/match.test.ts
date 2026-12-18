@@ -108,3 +108,52 @@ test("an online result pays only a confirmed win, and a confirmed win can be cre
   const tooFast = R.submitResult(R.newPlayer(t0), { ...r, duration: 500 }, t0 + 60_000, { startedAt: t0, confirmedWin: true, winPending: false }).reply;
   assert.equal(tooFast.accepted, false, "a match cannot claim more time than has passed since it started");
 });
+
+test("a player who reported is never sent back into the match, and a settled match is over", () => {
+  // the opponent quit: a finishes against the stand-in bot and reports
+  const quit = live();
+  M.poll(quit, "b", 0, t0 + 1000);
+  assert.ok(M.rejoinable(quit, "a") && M.rejoinable(quit, "b"));
+  assert.equal(M.claim(quit, "a", 0, t0 + 120_000), "agreed");
+  assert.equal(quit.status, "over", "no one is waiting on b, so the match ends");
+  assert.equal(M.rejoinable(quit, "a"), false, "a reported: not back into it");
+  assert.equal(M.rejoinable(quit, "b"), false, "b left more than 30 s ago: the match is over");
+
+  // still waiting on the other player: live for them, done for the reporter
+  const wait = live();
+  M.poll(wait, "b", 0, t0 + 100_000);
+  assert.equal(M.claim(wait, "a", 0, t0 + 101_000), "pending");
+  assert.equal(wait.status, "live");
+  assert.equal(M.rejoinable(wait, "a"), false);
+  assert.equal(M.rejoinable(wait, "b"), true);
+  // b leaves without reporting: a's win becomes payable
+  assert.equal(M.unpaidWinner(wait, t0 + 101_000), null);
+  assert.equal(M.unpaidWinner(wait, t0 + 140_000), "a");
+
+  // both say they won: disputed, and over
+  const d = live();
+  M.poll(d, "b", 0, t0 + 1000);
+  M.claim(d, "a", 0, t0 + 2000);
+  assert.equal(M.claim(d, "b", 1, t0 + 3000), "disputed");
+  assert.equal(d.status, "over");
+
+  assert.equal(M.rejoinable(live(), "stranger"), false);
+});
+
+test("a phone that rejoined late still counts the match's real length", () => {
+  const p = R.newPlayer(t0);
+  R.roll(p, R.dayKey(t0), "a");
+  const r: R.GameResult = {
+    gameId: "ludo", score: 300, duration: 8, seed: 1, mode: R.GameMode.Online, level: R.BotLevel.Medium,
+    won: true, tier: 0, ownWin: false, placement: 1, usedItem: false, opponentId: "b", privateRoom: false, matchId: "m1",
+  };
+  // the match started 5 minutes ago; this phone's own clock says 8 seconds
+  const late = R.submitResult(p, r, t0 + 300_000, { startedAt: t0, confirmedWin: true, winPending: false }).reply;
+  assert.ok(late.accepted, late.rejectReason);
+  assert.equal(late.diamondsEarned, R.findGame("ludo")!.winOnline);
+  // but a match that really was short is still refused
+  const q = R.newPlayer(t0);
+  R.roll(q, R.dayKey(t0), "c");
+  const short = R.submitResult(q, r, t0 + 9_000, { startedAt: t0, confirmedWin: true, winPending: false }).reply;
+  assert.equal(short.accepted, false);
+});

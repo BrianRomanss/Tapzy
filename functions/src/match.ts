@@ -74,6 +74,12 @@ export const roomFresh = (createdAt: number, now: number) => now - createdAt < M
 
 export const seatOf = (m: MatchDoc, uid: string) => m.seats.indexOf(uid);
 
+/**
+ * True while this player can (re)join the match: it is live and they have not reported a result yet.
+ * A player who already reported is done with it, even if the other player never reports.
+ */
+export const rejoinable = (m: MatchDoc, uid: string) => m.status === "live" && seatOf(m, uid) >= 0 && m.claims[uid] === undefined;
+
 /** Milliseconds since a seat's phone last polled or posted. */
 export function awayMs(m: MatchDoc, seat: number, now: number): number {
   const uid = m.seats[seat];
@@ -135,15 +141,16 @@ export function claim(m: MatchDoc, uid: string, winnerSeat: number, now: number)
   m.claims[uid] = winnerSeat;
   m.lastSeen[uid] = now;
   const others = m.seats.filter((s) => s !== uid);
-  let pending = false;
+  let pending = false, disputed = false;
   for (const other of others) {
     const theirs = m.claims[other];
     if (theirs === undefined) {
       if (awayMs(m, m.seats.indexOf(other), now) <= MatchRules.AwayMs) pending = true;
-    } else if (theirs !== winnerSeat) return "disputed";
+    } else if (theirs !== winnerSeat) disputed = true;
   }
-  if (Object.keys(m.claims).length >= m.seats.length) m.status = "over";
-  return pending ? "pending" : "agreed";
+  // settled (agreed, disputed, or the others left): the match is over, so no one is sent back into it
+  if (disputed || !pending || Object.keys(m.claims).length >= m.seats.length) m.status = "over";
+  return disputed ? "disputed" : pending ? "pending" : "agreed";
 }
 
 /**

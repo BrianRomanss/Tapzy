@@ -195,7 +195,7 @@ namespace Tapzy.Hub
         public static void Message(HubController hub, string title, string body)
         {
             var root = Open(hub, 1300f, out var panel);
-            Ui.Label(panel, title, 70, Theme.Text, new Vector2(0f, 550f), new Vector2(880f, 90f), bold: true, outline: false);
+            Ui.Fit(Ui.Label(panel, title, 70, Theme.Text, new Vector2(0f, 550f), new Vector2(880f, 90f), bold: true, outline: false), 40);
             Ui.Label(panel, body, 36, Theme.TextDim, new Vector2(0f, 20f), new Vector2(840f, 900f), TextAnchor.UpperLeft);
             Kit.Btn(panel, "OK", Theme.Primary, new Vector2(0f, -540f), new Vector2(560f, 130f), () => Close(root));
         }
@@ -288,7 +288,8 @@ namespace Tapzy.Hub
                 if (reply.Matched)
                 {
                     Close(root);
-                    Services.Match.Play(game, reply.match);
+                    // always the match's own game (the server only rejoins the same game, but never load a mismatch)
+                    Services.Match.Play(Services.Catalogue.Find(reply.match.gameId) ?? game, reply.match);
                 }
                 else if (reply.status == "signin" || reply.status == "offline")
                 {
@@ -376,11 +377,13 @@ namespace Tapzy.Hub
             });
         }
 
+        static readonly System.Collections.Generic.HashSet<string> offeredRejoins = new System.Collections.Generic.HashSet<string>();
+
         /// <summary>A match is still running on the server (the app closed or the connection dropped): back in, or leave it.</summary>
         public static void Rejoin(HubController hub, MatchInfo match)
         {
             var game = Services.Catalogue.Find(match.gameId);
-            if (game == null) return;
+            if (game == null || !offeredRejoins.Add(match.matchId)) return; // asked once per match per session, not on every hub visit
             var opponent = "";
             for (var i = 0; i < match.names.Count; i++)
                 if (i != match.seat) opponent = match.names[i];

@@ -35,7 +35,7 @@ setGlobalOptions({ region: "asia-south1", maxInstances: 20, memory: "256MiB" });
 /** Comma-separated Google account emails allowed to use the admin page. Set on first deploy. */
 const adminEmails = defineString("ADMIN_EMAILS", { description: "Emails allowed to review redemptions, comma separated" });
 
-/** The Android package name, as in the Play Console (com.chuchugames.tapzy or similar). */
+/** The Android package name, as in the Play Console (com.hyperspacestudio.tapzy or similar). */
 const androidPackage = defineString("ANDROID_PACKAGE", { description: "Android package name of the app in the Play Console" });
 /** "true" during the closed test so license testers' purchases count; "false" for release. */
 const allowTestPurchases = defineString("ALLOW_TEST_PURCHASES", { default: "false", description: "Credit license-tester purchases (true/false)" });
@@ -409,9 +409,11 @@ async function quickMatch(uid: string, token: Token, gameId: string) {
     const [qSnap, meSnap] = await Promise.all([tx.get(queue), tx.get(playerRef(uid))]);
     const me = meSnap.exists ? R.upgrade(meSnap.data() as Partial<R.Player>) : R.newPlayer(now);
     if (me.match) {
+      // back into a match of this game that is still running for this player; any other match is left behind
       const current = await tx.get(matchRef(me.match));
-      if (current.exists && (current.data() as M.MatchDoc).status === "live")
-        return { status: "matched", match: infoFor(current.id, current.data() as M.MatchDoc, uid) };
+      const cm = current.data() as M.MatchDoc | undefined;
+      if (cm && cm.gameId === gameId && M.rejoinable(cm, uid))
+        return { status: "matched", match: infoFor(current.id, cm, uid) };
     }
     const waiting = qSnap.exists ? (qSnap.data() as M.QueueEntry) : undefined;
     const { partner, queue: next } = M.pairOrWait(waiting, { uid, name: me.displayName, at: now });
@@ -470,13 +472,36 @@ async function joinRoom(uid: string, code: string) {
   });
 }
 
-/** The live match this player is in, if any: for a host waiting on a room, and for rejoining after a disconnect. */
+/**
+ * The live match this player is in, if any: for a host waiting on a room, and for rejoining after a
+ * disconnect. Also settles a win this player reported while the other player was still there: once
+ * the other player has gone without reporting, the win is paid (with a notice) and the match ends.
+ */
 async function matchStatus(uid: string) {
-  const id = (await playerRef(uid).get()).get("match") as string | undefined;
-  if (!id) return { status: "none" };
-  const snap = await matchRef(id).get();
-  if (!snap.exists || (snap.data() as M.MatchDoc).status !== "live") return { status: "none" };
-  return { status: "matched", match: infoFor(id, snap.data() as M.MatchDoc, uid) };
+  return db.runTransaction(async (tx) => {
+    const now = Date.now();
+    const meSnap = await tx.get(playerRef(uid));
+    const id = meSnap.get("match") as string | undefined;
+    if (!id) return { status: "none" };
+    const snap = await tx.get(matchRef(id));
+    const m = snap.data() as M.MatchDoc | undefined;
+    if (m && M.rejoinable(m, uid)) return { status: "matched", match: infoFor(id, m, uid) };
+    if (m && m.claims[uid] !== undefined && M.unpaidWinner(m, now) === uid) {
+      const p = R.upgrade(meSnap.data() as Partial<R.Player>);
+      R.roll(p, R.dayKey(now), uid);
+      R.creditOnlineWin(p, m.gameId, m.privateRoom, m.seats.find((s) => s !== uid) ?? "");
+      p.match = "";
+      m.paid.push(uid);
+      m.status = "over";
+      tx.set(playerRef(uid), p);
+      tx.set(matchRef(id), m);
+      return { status: "none" };
+    }
+    // keep pointing at a reported win the other player may still confirm; otherwise forget the match
+    const waitingToBePaid = m && m.status === "live" && m.claims[uid] === M.seatOf(m, uid) && !m.paid.includes(uid);
+    if (!waitingToBePaid) tx.update(playerRef(uid), { match: "" });
+    return { status: "none" };
+  });
 }
 
 async function matchPoll(uid: string, id: string, since: number) {
@@ -528,7 +553,6 @@ async function submitOnlineResult(uid: string, token: Token, r: R.GameResult) {
     const claimed = r.won ? mine : m.seats.length === 2 ? 1 - mine : -1;
     const outcome = M.claim(m, uid, claimed, now);
     const winner = M.unpaidWinner(m, now);
-    if (winner) m.paid.push(winner);
 
     const today = R.dayKey(now);
     const p = meSnap.exists ? R.upgrade(meSnap.data() as Partial<R.Player>) : R.newPlayer(now);
@@ -542,7 +566,10 @@ async function submitOnlineResult(uid: string, token: Token, r: R.GameResult) {
     if (weekBestChanged) {
       tx.set(boardRef(R.weekKey(today), r.gameId).doc(uid), { uid, name: p.displayName, score: p.bests[r.gameId].weekBest, at: now });
     }
-    if (m.status === "over") p.match = "";
+    // marked paid only once really paid: this player's own win only if their result was accepted
+    if (winner && (winner !== uid || reply.accepted)) m.paid.push(winner);
+    // done with this match, unless a win is waiting for the other player to confirm (matchStatus settles it)
+    if (m.status === "over" || !(r.won && outcome === "pending")) p.match = "";
     const state = R.toState(uid, p, today, accountOf(token), now);
     p.notices = [];
     tx.set(playerRef(uid), p);

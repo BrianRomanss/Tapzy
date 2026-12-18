@@ -156,8 +156,46 @@ namespace Tapzy.Online
                 done?.Invoke(Failed("Played offline, so this round didn't count."));
                 return;
             }
-            Call<RoundReply>("submitResult", result, done, _ => done?.Invoke(Failed("Couldn't reach the server. This round didn't count.")));
+            Submit(result, done, Failed, 0);
         }
+
+        /// <summary>Waits before each retry of a round result: a dropped connection at the end of a round should not lose it.</summary>
+        static readonly float[] SubmitRetryDelays = { 1.5f, 4f };
+
+        /// <summary>
+        /// Sends a round result, retrying when the call fails. The server counts a round once (by its seed,
+        /// or by the match for online play), so a retry never pays twice. If an earlier try did arrive and
+        /// only its reply was lost, the retry is refused as "already submitted": the round did count, so
+        /// say so and fetch the new balances instead of telling the player it was lost.
+        /// </summary>
+        void Submit(GameResult result, Action<RoundReply> done, Func<string, RoundReply> failed, int attempt)
+        {
+            Call<RoundReply>("submitResult", result, reply =>
+            {
+                if (attempt > 0 && reply != null && !reply.accepted && IsAlreadySubmitted(reply.rejectReason))
+                {
+                    GetState(state =>
+                    {
+                        Services.Apply(state);
+                        done?.Invoke(failed("Your result was saved, but the reply got lost on the way. Your balances are up to date."));
+                    });
+                    return;
+                }
+                done?.Invoke(reply);
+            }, error =>
+            {
+                if (attempt < SubmitRetryDelays.Length)
+                {
+                    Debug.LogWarning("Tapzy: submitting the round failed (" + error + "), trying again");
+                    MainThread.After(SubmitRetryDelays[attempt], () => Submit(result, done, failed, attempt + 1));
+                    return;
+                }
+                done?.Invoke(failed("Couldn't reach the server. This round didn't count."));
+            });
+        }
+
+        static bool IsAlreadySubmitted(string reason) =>
+            !string.IsNullOrEmpty(reason) && reason.IndexOf("already submitted", StringComparison.OrdinalIgnoreCase) >= 0;
 
         public void DoubleRound(Action<ActionReply> done) =>
             Call<ActionReply>("doubleRound", null, done, e => done?.Invoke(Fail(e)));

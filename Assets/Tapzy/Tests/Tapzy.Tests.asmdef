@@ -8,7 +8,9 @@
         "Tapzy.GameKit",
         "Tapzy.Games.Carrom",
         "Tapzy.Games.Pool",
-        "Tapzy.UI"
+        "Tapzy.UI",
+        "Tapzy.Hub",
+        "UnityEngine.UI"
     ],
     "overrideReferences": true,
     "precompiledReferences": [

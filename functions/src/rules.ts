@@ -783,15 +783,17 @@ export function submitResult(p: Player, r: GameResult, nowMs: number, online?: O
   const openIndex = online ? -1 : p.openRounds.findIndex((o) => o.seed === r.seed && o.gameId === r.gameId);
   const open = online ? { seed: r.seed, gameId: r.gameId, at: online.startedAt } : openIndex >= 0 ? p.openRounds.splice(openIndex, 1)[0] : undefined;
   const elapsed = open ? (nowMs - open.at) / 1000 : 0;
+  // online, the match's real length counts: a phone that rejoined late has a short clock of its own
+  const duration = online ? Math.max(r.duration, elapsed) : r.duration;
 
   // the same checks as LocalBackend, plus one the device could not make: the round cannot
   // claim to have lasted longer than the time that really passed since it started
   if (!def) reply.rejectReason = "Unknown game.";
   else if (!open) reply.rejectReason = "This round was already submitted.";
   else if (!Number.isInteger(r.score) || r.score < 0) reply.rejectReason = "Invalid score.";
-  else if (!(r.duration >= def.minDuration)) reply.rejectReason = "Round was too short to count.";
+  else if (!(duration >= def.minDuration)) reply.rejectReason = "Round was too short to count.";
   else if (r.duration > elapsed + ClockSlackSeconds) reply.rejectReason = "Round time could not be verified.";
-  else if (r.score > def.scoreBase + def.maxScorePerSecond * r.duration) reply.rejectReason = "Score could not be verified.";
+  else if (r.score > def.scoreBase + def.maxScorePerSecond * duration) reply.rejectReason = "Score could not be verified.";
   else if (r.mode === GameMode.Online && !online) reply.rejectReason = "Online results must come with their match.";
   else if (online && r.mode !== GameMode.Online) reply.rejectReason = "This round was not an online match.";
   else reply.rejectReason = checkMode(def, r) ?? "";

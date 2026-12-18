@@ -505,6 +505,7 @@ namespace Tapzy.Games.SnakesLadders
                 // exact roll needed: no move, and say what would have done it
                 var need = Last - square[turn];
                 Pop("Need " + need + "!", DiePos + new Vector2(0f, 210f), Theme.TextDim, 60);
+                turnsTaken++; // counts toward the turn cap too, or players stuck short of 100 could go on for ever
                 Pause(0.9f, NextTurn);
                 return;
             }
@@ -654,7 +655,7 @@ namespace Tapzy.Games.SnakesLadders
                 {
                     Shake(16f, 0.3f);
                     Sfx.Play(Cue.Fall, 0.6f);
-                    for (var p = 1; p < players; p++) if (match[p].Kind == SeatKind.Bot && Random.value < 0.5f) { Emote(p, "Haha!"); break; }
+                    for (var p = 0; p < players; p++) if (p != MySeat && match[p].Kind == SeatKind.Bot && Random.value < 0.5f) { Emote(p, "Haha!"); break; }
                 }
                 else if (match.CurrentPlayer.Kind == SeatKind.Bot) Emote(turn, "Grr!");
                 EndMove();
@@ -712,8 +713,10 @@ namespace Tapzy.Games.SnakesLadders
             if (won)
             {
                 // a bigger lead over the nearest opponent is worth more
+                // online, this phone's seat isn't always 0
                 var nearest = 0;
-                for (var p = 1; p < players; p++) nearest = Mathf.Max(nearest, square[p]);
+                for (var p = 0; p < players; p++)
+                    if (p != MySeat) nearest = Mathf.Max(nearest, square[p]);
                 var bonus = 300 + (Last - nearest) * 5;
                 Score += bonus;
                 Flash(Theme.Good, 0.3f);
@@ -730,8 +733,8 @@ namespace Tapzy.Games.SnakesLadders
                 Sfx.Play(Cue.Fall, 0.8f);
                 Haptics.Medium();
             }
-            for (var p = 1; p < players; p++)
-                if (match[p].Kind == SeatKind.Bot) { Emote(p, "GG"); break; }
+            for (var p = 0; p < players; p++)
+                if (p != MySeat && match[p].Kind == SeatKind.Bot) { Emote(p, "GG"); break; }
         }
 
         /// <summary>A bot's sticker above its name. Cosmetic: never decides anything, never free text.</summary>
