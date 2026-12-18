@@ -9,7 +9,8 @@ namespace Tapzy.Core
     /// <summary>
     /// The four placements from the GDD: rewarded (continue, double coins, second spin), interstitial
     /// (on the way back to the hub), and a banner on Home, Games, leaderboard and Shop. On Android the
-    /// real network sits behind this (Tapzy.Ads: Google AdMob); elsewhere <see cref="PlaceholderAds"/>.
+    /// real network sits behind this (the HyperSpace Ads package, Packages/com.hyperspacestudio.ads: Google AdMob);
+    /// elsewhere <see cref="PlaceholderAds"/>.
     /// Ads never pay diamonds or Embers.
     /// </summary>
     public interface IAds
@@ -56,6 +57,15 @@ namespace Tapzy.Core
 
         public void SetBanner(bool show, float bottomPx) => inner.SetBanner(show, bottomPx);
         public float BannerHeightPx => inner.BannerHeightPx;
+    }
+
+    /// <summary>The HyperSpace Ads package (Packages/com.hyperspacestudio.ads) behind Tapzy's <see cref="IAds"/>.</summary>
+    public sealed class PackageAds : IAds
+    {
+        public void ShowRewarded(Action<bool> done) => HyperSpace.Ads.Ads.ShowRewarded(done);
+        public void ShowInterstitial(Action done) => HyperSpace.Ads.Ads.ShowInterstitial(done);
+        public void SetBanner(bool show, float bottomPx) => HyperSpace.Ads.Ads.SetBanner(show, bottomPx);
+        public float BannerHeightPx => HyperSpace.Ads.Ads.BannerHeightPx;
     }
 
     /// <summary>A labelled stand-in so the ad flows can be built and tested before any ad SDK exists.</summary>

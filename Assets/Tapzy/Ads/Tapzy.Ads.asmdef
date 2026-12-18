@@ -1,8 +1,0 @@
-{
-    "name": "Tapzy.Ads",
-    "rootNamespace": "Tapzy.Ads",
-    "references": [
-        "Tapzy.Core"
-    ],
-    "autoReferenced": false
-}

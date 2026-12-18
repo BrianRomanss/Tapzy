@@ -1,0 +1,12 @@
+{
+  "name": "com.hyperspacestudio.iap",
+  "version": "1.0.0",
+  "displayName": "HyperSpace IAP",
+  "description": "In-app purchases behind one static API, on Unity IAP 5 (Google Play and the App Store). List products in a settings asset or in code, call Store.Buy, grant in one event. Optional server check before a purchase is confirmed.",
+  "unity": "2022.3",
+  "author": { "name": "HyperSpace Studio" },
+  "keywords": [ "iap", "purchasing", "billing", "store" ],
+  "dependencies": {
+    "com.unity.purchasing": "5.1.0"
+  }
+}

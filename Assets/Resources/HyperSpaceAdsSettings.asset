@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fa3d92274e2d1048b4724b4617f89ae, type: 3}
+  m_Name: ChuchuAdsSettings
+  m_EditorClassIdentifier: 
+  useTestAds: 1
+  initializeOnStart: 1
+  androidAppId: 
+  androidBanner: 
+  androidInterstitial: 
+  androidRewarded: 
+  iosAppId: 
+  iosBanner: 
+  iosInterstitial: 
+  iosRewarded: 
+  pauseAudioDuringAds: 1
+  minSecondsBetweenInterstitials: 0
+  maxContentRating: 2
+  requestConsent: 1
+  placeholderSeconds: 2
+  testDeviceIds: []
+  autoInstallAdMob: 1

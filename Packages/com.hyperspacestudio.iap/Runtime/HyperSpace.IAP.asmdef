@@ -1,0 +1,8 @@
+{
+    "name": "HyperSpace.IAP",
+    "rootNamespace": "HyperSpace.IAP",
+    "references": [
+        "Unity.Purchasing"
+    ],
+    "autoReferenced": true
+}

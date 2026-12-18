@@ -5,8 +5,7 @@
         "Tapzy.Core",
         "Tapzy.GameKit",
         "Tapzy.Hub",
-        "Tapzy.UI",
-        "Tapzy.Ads"
+        "Tapzy.UI"
     ],
     "includePlatforms": [
         "Editor"

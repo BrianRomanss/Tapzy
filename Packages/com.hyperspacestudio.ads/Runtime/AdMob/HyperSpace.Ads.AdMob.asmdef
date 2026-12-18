@@ -1,0 +1,20 @@
+{
+    "name": "HyperSpace.Ads.AdMob",
+    "rootNamespace": "HyperSpace.Ads",
+    "references": [
+        "HyperSpace.Ads"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "CHUCHU_ADMOB"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.google.ads.mobile",
+            "expression": "9.0.0",
+            "define": "CHUCHU_ADMOB"
+        }
+    ]
+}

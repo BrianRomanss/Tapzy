@@ -1,0 +1,11 @@
+{
+    "name": "HyperSpace.Ads.Editor",
+    "rootNamespace": "HyperSpace.Ads.Editor",
+    "references": [
+        "HyperSpace.Ads"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}

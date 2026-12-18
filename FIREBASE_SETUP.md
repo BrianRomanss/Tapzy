@@ -41,7 +41,7 @@ This blocks bots from running up SMS bills to foreign numbers.
 ## 4. Add the Android app
 
 1. **Project settings > Your apps > Add app > Android**.
-2. Package name: the one in Unity under **Player Settings > Android > Identification** (for example `com.chuchugames.tapzy`).
+2. Package name: the one in Unity under **Player Settings > Android > Identification** (for example `com.hyperspacestudio.tapzy`).
 3. Add the **SHA-1 and SHA-256** fingerprints. Without them, Google and phone sign-in fail on Android.
    - Debug builds (Unity's debug keystore):
      ```

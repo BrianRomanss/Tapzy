@@ -7,14 +7,18 @@
         "Tapzy.Contract",
         "Tapzy.Core",
         "Tapzy.GameKit",
-        "Tapzy.UI"
+        "Tapzy.UI",
+        "HyperSpace.IAP",
+        "HyperSpace.Ads",
+        "HyperSpace.Ads.Editor"
     ],
     "includePlatforms": [
         "Editor"
     ],
     "overrideReferences": true,
     "precompiledReferences": [
-        "nunit.framework.dll"
+        "nunit.framework.dll",
+        "Newtonsoft.Json.dll"
     ],
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"

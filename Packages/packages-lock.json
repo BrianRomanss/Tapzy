@@ -1,5 +1,19 @@
 {
   "dependencies": {
+    "com.hyperspacestudio.ads": {
+      "version": "file:com.hyperspacestudio.ads",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
+    },
+    "com.hyperspacestudio.iap": {
+      "version": "file:com.hyperspacestudio.iap",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {
+        "com.unity.purchasing": "5.1.0"
+      }
+    },
     "com.google.ads.mobile": {
       "version": "11.7.0",
       "depth": 0,

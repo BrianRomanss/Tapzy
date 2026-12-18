@@ -1,0 +1,11 @@
+{
+    "name": "HyperSpace.IAP.Editor",
+    "rootNamespace": "HyperSpace.IAP.Editor",
+    "references": [
+        "HyperSpace.IAP"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}

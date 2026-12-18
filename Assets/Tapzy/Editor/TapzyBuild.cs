@@ -10,7 +10,7 @@ namespace Tapzy.Editor
     {
         const string WindowsPath = "Builds/Windows/Tapzy.exe";
         const string AndroidPath = "Builds/Android/Tapzy.apk";
-        const string AndroidId = "com.chuchugames.tapzy";
+        const string AndroidId = "com.hyperspacestudio.tapzy";
 
         /// <summary>
         /// An APK to sideload on a phone for testing. Signed with Unity's debug key (no keystore

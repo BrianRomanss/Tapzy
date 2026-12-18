@@ -1,0 +1,10 @@
+{
+  "name": "com.hyperspacestudio.ads",
+  "version": "1.0.0",
+  "displayName": "HyperSpace Ads",
+  "description": "Rewarded, interstitial and banner ads behind one static API. Google AdMob on Android and iOS (installed for you on first import), a placeholder in the editor. Works with Google's test ids before any setup.",
+  "unity": "2022.3",
+  "author": { "name": "HyperSpace Studio" },
+  "keywords": [ "ads", "admob", "rewarded", "interstitial", "banner" ],
+  "dependencies": {}
+}

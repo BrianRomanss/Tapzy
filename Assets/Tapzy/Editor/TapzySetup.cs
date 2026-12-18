@@ -50,7 +50,6 @@ namespace Tapzy.Editor
 
             foreach (var dir in new[] { Root, SceneDir, CatalogueDir, ResourcesDir }) EnsureFolder(dir);
             ModelSetBuilder.Run(); // the Blender models, loadable by the 3D games
-            AdsSetup.Run(); // the AdMob app id the Android build needs
 
             var definitions = new List<GameDefinition>();
             foreach (var type in GameTypes())

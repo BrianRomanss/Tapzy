@@ -75,4 +75,4 @@ within 3 days. See the in-app Rules for details.
 - **Content rating questionnaire**: no violence beyond cartoon fruit and blades; no gambling (no stakes);
   "users can redeem digital rewards": answer honestly.
 - **Target audience**: 18+ for redemption; set the target age groups accordingly (not "children").
-- Switch ads to live ids (`Assets/Tapzy/Ads/AdIds.cs`) and set `ALLOW_TEST_PURCHASES=false` for release.
+- Switch ads to live ids (HyperSpace Studio > Ads > Settings: paste the AdMob ids, untick Use Test Ads; see `Packages/com.hyperspacestudio.ads/README.md`) and set `ALLOW_TEST_PURCHASES=false` for release.
