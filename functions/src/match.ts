@@ -18,6 +18,12 @@ export const MatchRules = {
   /** Matches are deleted this long after they start. */
   KeepMs: 24 * 60 * 60 * 1000,
   MaxMoves: 3000,
+  /** A poll refreshes "still here" at most this often (a write per poll would be a write every 1.2 s per phone). */
+  SeenEveryMs: 10_000,
+  /** Quick Match: one caller per game pairs everyone waiting, at most this often. */
+  PairEveryMs: 1500,
+  /** Quick Match: players paired per pass (the rest wait for the next pass, 1.5 s later). */
+  PairBatch: 300,
   MaxMoveBytes: 4000,
 };
 
@@ -59,11 +65,24 @@ export function newMatch(gameId: string, seats: string[], names: string[], priva
   };
 }
 
-/** Quick Match: pair with the waiting player if they are still searching, else wait in their place. */
-export function pairOrWait(waiting: QueueEntry | undefined, me: QueueEntry): { partner?: QueueEntry; queue: QueueEntry | null } {
-  if (waiting && waiting.uid !== me.uid && me.at - waiting.at < MatchRules.QueueFreshMs) return { partner: waiting, queue: null };
-  return { queue: me };
+/**
+ * Quick Match at scale: searchers only write their own queue entry (no two searchers write the same
+ * document), and one caller per game at a time pairs everyone waiting, longest-waiting first. Returns the
+ * pairs, the player who waited longer first (they take seat 0 and move first). Stale entries (players who
+ * stopped searching) and duplicates are skipped; an odd one out waits for the next pass.
+ */
+export function pairUp(waiting: QueueEntry[], now: number): [QueueEntry, QueueEntry][] {
+  const seen = new Set<string>();
+  const fresh = waiting
+    .filter((w) => now - w.at < MatchRules.QueueFreshMs && !seen.has(w.uid) && seen.add(w.uid))
+    .sort((a, b) => a.at - b.at);
+  const pairs: [QueueEntry, QueueEntry][] = [];
+  for (let i = 0; i + 1 < fresh.length; i += 2) pairs.push([fresh[i], fresh[i + 1]]);
+  return pairs;
 }
+
+/** True when a poll should save "still here": not on every poll, but well inside the 30 s away limit. */
+export const seenIsStale = (m: MatchDoc, uid: string, now: number) => now - (m.lastSeen[uid] ?? 0) >= MatchRules.SeenEveryMs;
 
 /** A 6-digit room code (GDD: a friend types it in). */
 export function roomCode(): string {

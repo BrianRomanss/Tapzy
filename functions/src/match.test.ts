@@ -10,17 +10,6 @@ function live(): M.MatchDoc {
   return M.newMatch("ludo", ["a", "b"], ["Asha", "Bilal"], false, t0);
 }
 
-test("quick match pairs with a player who is still searching, else waits", () => {
-  const me = { uid: "b", name: "Bilal", at: t0 };
-  assert.deepEqual(M.pairOrWait(undefined, me), { queue: me });
-  const fresh = { uid: "a", name: "Asha", at: t0 - 5_000 };
-  assert.equal(M.pairOrWait(fresh, me).partner?.uid, "a");
-  assert.equal(M.pairOrWait(fresh, me).queue, null);
-  const stale = { uid: "a", name: "Asha", at: t0 - 60_000 };
-  assert.equal(M.pairOrWait(stale, me).partner, undefined, "someone who stopped searching is not paired");
-  assert.equal(M.pairOrWait({ ...me, at: t0 - 1 }, me).partner, undefined, "never with yourself");
-});
-
 test("room codes have 6 digits and last 15 minutes", () => {
   for (let i = 0; i < 50; i++) assert.match(M.roomCode(), /^\d{6}$/);
   assert.equal(M.roomFresh(t0, t0 + 14 * 60_000), true);
@@ -156,4 +145,23 @@ test("a phone that rejoined late still counts the match's real length", () => {
   R.roll(q, R.dayKey(t0), "c");
   const short = R.submitResult(q, r, t0 + 9_000, { startedAt: t0, confirmedWin: true, winPending: false }).reply;
   assert.equal(short.accepted, false);
+});
+
+test("quick match at scale: everyone waiting is paired longest-waiting first, never twice or stale", () => {
+  const waiting = [
+    { uid: "c", name: "C", at: t0 - 3000 },
+    { uid: "stale", name: "S", at: t0 - 30_000 },
+    { uid: "a", name: "A", at: t0 - 9000 },
+    { uid: "a", name: "A", at: t0 - 1000 },
+    { uid: "b", name: "B", at: t0 - 5000 },
+    { uid: "d", name: "D", at: t0 - 2000 },
+    { uid: "e", name: "E", at: t0 - 500 },
+  ];
+  const pairs = M.pairUp(waiting, t0);
+  assert.deepEqual(pairs.map(([x, y]) => x.uid + y.uid), ["ab", "cd"], "e is the odd one out and waits");
+  assert.deepEqual(M.pairUp([], t0), []);
+  const m = live();
+  M.poll(m, "a", 0, t0 + 1000);
+  assert.equal(M.seenIsStale(m, "a", t0 + 5000), false, "no write on every poll");
+  assert.equal(M.seenIsStale(m, "a", t0 + 11_000), true, "but well inside the 30 s away limit");
 });

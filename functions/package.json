@@ -9,7 +9,8 @@
     "build": "tsc",
     "test": "tsc && node --test lib/rules.test.js lib/purchases.test.js lib/match.test.js",
     "serve": "tsc && firebase emulators:start --only functions,firestore,auth",
-    "deploy": "firebase deploy --only functions,firestore"
+    "deploy": "firebase deploy --only functions,firestore",
+    "loadtest": "tsc && node loadtest/load.mjs"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "firebase-functions-test": "^4.0.0",
     "typescript": "^5.6.0"
   }
 }

@@ -394,46 +394,107 @@ function startMatch(tx: Transaction, gameId: string, seats: string[], names: str
   return { id: ref.id, m };
 }
 
+/** Each searching player's own queue entry, so searchers never write the same document. */
+const waitingRef = (gameId: string, uid: string) => db.doc(`queues/${gameId}/waiting/${uid}`);
+/** Per game: who is pairing players, and until when. */
+const leaseRef = (gameId: string) => db.doc(`queues/${gameId}`);
+
 /**
- * Quick Match (GDD): pairs with the player waiting in this game's queue, or waits there. The app calls
- * again every few seconds while it searches; after 20 seconds it offers a bot instead (never a fake player).
+ * Quick Match (GDD): joins this game's queue, and reports a match once a pairing pass has made one. The
+ * app calls again every 2 seconds while it searches; after 20 seconds it offers a bot instead (never a
+ * fake player). Built for many players at once (loadtest/ showed a single shared queue document stops
+ * matching anyone at a thousand players): a searcher only ever writes their own queue entry, and at most
+ * every 1.5 s one caller per game takes a short lease and pairs everyone waiting. A pass marks both
+ * entries with the match (it never touches an entry the player changed meanwhile), and the searcher
+ * picks the match up from their own entry on their next call.
  */
 async function quickMatch(uid: string, token: Token, gameId: string) {
   const game = R.findGame(gameId);
   if (!game || !R.isBoard(game)) throw new HttpsError("invalid-argument", "Online play is for the board games.");
   if (!accountOf(token).google && !accountOf(token).phone)
     return { status: "signin", message: "Sign in with Google or your phone number to play online." };
-  const queue = db.doc(`queues/${gameId}`);
-  return db.runTransaction(async (tx) => {
-    const now = Date.now();
-    const [qSnap, meSnap] = await Promise.all([tx.get(queue), tx.get(playerRef(uid))]);
-    const me = meSnap.exists ? R.upgrade(meSnap.data() as Partial<R.Player>) : R.newPlayer(now);
-    if (me.match) {
-      // back into a match of this game that is still running for this player; any other match is left behind
-      const current = await tx.get(matchRef(me.match));
-      const cm = current.data() as M.MatchDoc | undefined;
-      if (cm && cm.gameId === gameId && M.rejoinable(cm, uid))
-        return { status: "matched", match: infoFor(current.id, cm, uid) };
+  const myEntry = waitingRef(gameId, uid);
+  const meSnap = await playerRef(uid).get();
+  const me = R.upgrade((meSnap.data() ?? {}) as Partial<R.Player>);
+
+  // a match of this game still running for this player (the app closed mid-match): back into it
+  if (me.match) {
+    const found = await liveMatchFor(me.match, uid, gameId);
+    if (found) return { status: "matched", match: found };
+  }
+
+  // join (or stay in) the queue, or collect the match a pass made for us: one document, our own
+  const joined = await db.runTransaction(async (tx) => {
+    const t = Date.now();
+    const mine = await tx.get(myEntry);
+    const matchedTo = mine.get("matchedTo") as string | undefined;
+    if (matchedTo) {
+      tx.delete(myEntry);
+      return matchedTo;
     }
-    const waiting = qSnap.exists ? (qSnap.data() as M.QueueEntry) : undefined;
-    const { partner, queue: next } = M.pairOrWait(waiting, { uid, name: me.displayName, at: now });
-    if (!partner) {
-      tx.set(queue, next!);
-      return { status: "waiting" };
-    }
-    tx.delete(queue);
-    // the player who waited moves first (seat 0)
-    const { id, m } = startMatch(tx, gameId, [partner.uid, uid], [partner.name, me.displayName], false, now);
-    return { status: "matched", match: infoFor(id, m, uid) };
+    const since = (mine.get("since") as number | undefined) ?? t;
+    tx.set(myEntry, { uid, name: me.displayName, at: t, since, matchedTo: "" });
+    return null;
   });
+  if (joined) {
+    const found = await liveMatchFor(joined, uid, gameId);
+    if (found) return { status: "matched", match: found };
+  }
+
+  await maybePair(gameId);
+
+  // the pass may just have paired us
+  const after = await myEntry.get();
+  const matchedTo = after.get("matchedTo") as string | undefined;
+  if (matchedTo) {
+    await myEntry.delete();
+    const found = await liveMatchFor(matchedTo, uid, gameId);
+    if (found) return { status: "matched", match: found };
+  }
+  return { status: "waiting" };
+}
+
+async function liveMatchFor(matchId: string, uid: string, gameId: string) {
+  const snap = await matchRef(matchId).get();
+  const m = snap.data() as M.MatchDoc | undefined;
+  return m && m.gameId === gameId && M.rejoinable(m, uid) ? infoFor(snap.id, m, uid) : null;
+}
+
+/** Pairs everyone waiting in this game, unless another caller did within the last 1.5 s. Cheap when one did. */
+async function maybePair(gameId: string) {
+  const lease = leaseRef(gameId);
+  // a plain read first: almost every caller sees the lease held and stops here without writing
+  if (((await lease.get()).get("until") as number | undefined ?? 0) > Date.now()) return;
+  // no transaction here: hundreds of callers see the lease run out at the same moment, and a transaction
+  // on it becomes the next hot spot (loadtest/ measured ~20 s waits). A plain write stops nearly everyone;
+  // the odd second pass at the same time is harmless, because a pair is only made from entries unchanged since read.
+  await lease.set({ until: Date.now() + M.MatchRules.PairEveryMs });
+
+  const t = Date.now();
+  const waiting = await db.collection(`queues/${gameId}/waiting`)
+    .where("at", ">", t - M.MatchRules.QueueFreshMs).orderBy("at").limit(M.MatchRules.PairBatch).get();
+  const docs = new Map(waiting.docs.map((d) => [d.id, d]));
+  // longest-searching first (by when they started, not their latest re-queue); already-matched entries are skipped
+  const entries = waiting.docs
+    .filter((d) => !d.get("matchedTo"))
+    .map((d) => ({ uid: d.id, name: d.get("name") as string, at: Math.max((d.get("since") as number) ?? t, t - M.MatchRules.QueueFreshMs + 1) }));
+  const pairs = M.pairUp(entries, t);
+  await Promise.all(pairs.map(async ([a, b]) => {
+    const ref = db.collection("matches").doc();
+    const batch = db.batch();
+    // only if neither entry changed since we read it (re-queued, cancelled, or taken): else the next pass tries again
+    batch.update(waitingRef(gameId, a.uid), { matchedTo: ref.id }, { lastUpdateTime: docs.get(a.uid)!.updateTime });
+    batch.update(waitingRef(gameId, b.uid), { matchedTo: ref.id }, { lastUpdateTime: docs.get(b.uid)!.updateTime });
+    batch.set(ref, M.newMatch(gameId, [a.uid, b.uid], [a.name, b.name], false, t));
+    batch.set(playerRef(a.uid), { match: ref.id }, { merge: true }); // so either can rejoin later
+    batch.set(playerRef(b.uid), { match: ref.id }, { merge: true });
+    await batch.commit().catch(() => undefined);
+  }));
 }
 
 async function cancelMatch(uid: string, gameId: string) {
-  const queue = db.doc(`queues/${gameId}`);
-  await db.runTransaction(async (tx) => {
-    const q = await tx.get(queue);
-    if (q.exists && q.get("uid") === uid) tx.delete(queue);
-  });
+  // a pass may have just paired us: then the match stays, and the hub offers to rejoin it
+  await waitingRef(gameId, uid).delete();
   return { ok: true };
 }
 
@@ -504,16 +565,21 @@ async function matchStatus(uid: string) {
   });
 }
 
+/**
+ * A plain read, not a transaction: both phones poll every 1.2 s, and "still here" is saved at most every
+ * 10 s (MatchRules.SeenEveryMs), well inside the 30 s away limit. Writing on every poll would put about
+ * two writes a second on each match document, above Firestore's sustained guideline.
+ */
 async function matchPoll(uid: string, id: string, since: number) {
-  return db.runTransaction(async (tx) => {
-    const snap = await tx.get(matchRef(id));
-    if (!snap.exists) return { status: "gone", moves: [], away: [] };
-    const m = snap.data() as M.MatchDoc;
-    if (M.seatOf(m, uid) < 0) throw new HttpsError("permission-denied", "Not your match.");
-    const reply = M.poll(m, uid, since, Date.now());
-    tx.update(matchRef(id), { [`lastSeen.${uid}`]: m.lastSeen[uid] });
-    return reply;
-  });
+  const snap = await matchRef(id).get();
+  if (!snap.exists) return { status: "gone", moves: [], away: [] };
+  const m = snap.data() as M.MatchDoc;
+  if (M.seatOf(m, uid) < 0) throw new HttpsError("permission-denied", "Not your match.");
+  const now = Date.now();
+  const stale = M.seenIsStale(m, uid, now);
+  const reply = M.poll(m, uid, since, now);
+  if (stale) await matchRef(id).update({ [`lastSeen.${uid}`]: now });
+  return reply;
 }
 
 async function matchMove(uid: string, id: string, seq: number, seat: number, data: string, rollDice: boolean) {
@@ -592,12 +658,20 @@ async function submitOnlineResult(uid: string, token: Token, r: R.GameResult) {
 }
 
 /** Daily: deletes matches older than a day (GDD: the match node is deleted after 24 hours). */
-export const matchCleanup = onSchedule({ schedule: "every 24 hours", timeZone: "Asia/Kolkata" }, async () => {
-  const old = await db.collection("matches").where("createdAt", "<", Date.now() - M.MatchRules.KeepMs).limit(400).get();
-  const batch = db.batch();
-  old.docs.forEach((d) => batch.delete(d.ref));
-  await batch.commit();
-  console.log(`Deleted ${old.size} old matches.`);
+export const matchCleanup = onSchedule({ schedule: "every 24 hours", timeZone: "Asia/Kolkata", timeoutSeconds: 540 }, async () => {
+  // in batches until none are left (a thousand players make thousands of matches a day), within the time limit
+  const cutoff = Date.now() - M.MatchRules.KeepMs;
+  const stopAt = Date.now() + 480_000;
+  let deleted = 0;
+  while (Date.now() < stopAt) {
+    const old = await db.collection("matches").where("createdAt", "<", cutoff).limit(400).get();
+    if (old.empty) break;
+    const batch = db.batch();
+    old.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+    deleted += old.size;
+  }
+  console.log(`Deleted ${deleted} old matches.`);
 });
 
 // ---------- leaderboard ----------
