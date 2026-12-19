@@ -47,6 +47,53 @@ namespace Tapzy.Editor
             }
         }
 
+        const string AndroidArm64Path = "Builds/Android/Tapzy-il2cpp-arm64.apk";
+
+        /// <summary>
+        /// A release-like test APK: IL2CPP (as the store build), 64-bit ARM only, so it builds in about half the
+        /// time and memory of the full ARM64 + ARMv7 build and runs on every modern phone. Debug-signed, for
+        /// sideloading. The store build's architectures (ARM64 + ARMv7) are put back afterwards.
+        /// </summary>
+        [MenuItem("Tapzy/Build Android APK (IL2CPP ARM64 test)")]
+        public static void BuildAndroidArm64()
+        {
+            TapzySetup.Run();
+
+            var android = UnityEditor.Build.NamedBuildTarget.Android;
+            if (PlayerSettings.GetApplicationIdentifier(android).StartsWith("com.UnityTechnologies"))
+                PlayerSettings.SetApplicationIdentifier(android, AndroidId);
+            var architectures = PlayerSettings.Android.targetArchitectures;
+            var succeeded = false;
+            try
+            {
+                PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+                PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
+                PlayerSettings.Android.useCustomKeystore = false;
+                EditorUserBuildSettings.buildAppBundle = false;
+
+                var summary = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = EditorBuildSettings.scenes.Where(sc => sc.enabled).Select(sc => sc.path).ToArray(),
+                    locationPathName = AndroidArm64Path,
+                    target = BuildTarget.Android,
+                    options = BuildOptions.None
+                }).summary;
+                succeeded = summary.result == BuildResult.Succeeded;
+                if (succeeded)
+                    Debug.Log("Tapzy: Android IL2CPP ARM64 build ready at " + summary.outputPath + " (" + summary.totalSize / (1024 * 1024) + " MB)");
+                else
+                    Debug.LogError("Tapzy: Android IL2CPP ARM64 build failed with " + summary.totalErrors + " errors.");
+            }
+            finally
+            {
+                PlayerSettings.Android.targetArchitectures = architectures;
+                AssetDatabase.SaveAssets();
+            }
+            if (!succeeded && Application.isBatchMode) EditorApplication.Exit(1);
+        }
+
         const string AndroidMonoPath = "Builds/Android/Tapzy-mono-test.apk";
 
         /// <summary>
