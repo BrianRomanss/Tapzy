@@ -62,6 +62,7 @@ within 3 days. See the in-app Rules for details.
 | Purchase history | Yes (coin packs) | No | App functionality | Yes |
 | App interactions (game activity) | Yes | No | App functionality, fraud prevention | No |
 | Device or other IDs (advertising ID) | Yes, by AdMob | Yes, with Google (ads) | Advertising | No |
+| Device or other IDs (push ID, Firebase Installation ID) | Yes, when notifications are on | No | App functionality (notifications) | Yes |
 
 - Data is encrypted in transit: yes.
 - Players can request deletion: yes, in the app (Profile > Delete my data).

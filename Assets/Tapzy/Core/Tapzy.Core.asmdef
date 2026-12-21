@@ -6,7 +6,9 @@
         "Tapzy.UI",
         "UnityEngine.UI",
         "HyperSpace.IAP",
-        "HyperSpace.Ads"
+        "HyperSpace.Ads",
+        "HyperSpace.Notifications",
+        "HyperSpace.Push"
     ],
     "autoReferenced": false
 }

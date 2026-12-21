@@ -13,6 +13,7 @@
 //   queues/{gameId}                              the player waiting for a Quick Match in that game, if any
 //   rooms/{code}                                 private rooms waiting for a friend to type the code
 //   matches/{id}                                 online matches: seats, seed, move log, results (match.ts)
+//   push/{uid}                                   the player's phones for push notifications: { ids, updatedAt } (push.ts)
 
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -21,10 +22,12 @@ import { defineString } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue, Transaction, WriteBatch } from "firebase-admin/firestore";
 import { getAuth, DecodedIdToken } from "firebase-admin/auth";
+import { getMessaging } from "firebase-admin/messaging";
 import { GoogleAuth } from "google-auth-library";
 import * as R from "./rules";
 import * as P from "./purchases";
 import * as M from "./match";
+import * as PU from "./push";
 
 initializeApp();
 const db = getFirestore();
@@ -239,6 +242,10 @@ export const api = onCall(async (req) => {
       case "requestRedemption":
         return requestRedemption(uid, token, str(args.cardId, "card"), args.adult === true);
 
+      // ----- push notifications -----
+      case "setPushId":
+        return setPushId(uid, args.id, args.on !== false);
+
       // ----- privacy -----
       case "deleteMyData":
         await deleteMyData(uid);
@@ -253,6 +260,10 @@ export const api = onCall(async (req) => {
         requireAdmin(token);
         return adminResolve(str(args.id, "id"), args.approve === true, typeof args.code === "string" ? args.code : "",
           typeof args.note === "string" ? args.note : "", token.email as string);
+
+      case "adminBroadcast":
+        requireAdmin(token);
+        return adminBroadcast(args.title, args.body, token.email as string);
 
       default:
         throw new HttpsError("invalid-argument", "Unknown call.");
@@ -520,7 +531,9 @@ async function createRoom(uid: string, gameId: string) {
 async function joinRoom(uid: string, code: string) {
   if (!/^\d{6}$/.test(code)) return { ok: false, message: "Room codes have 6 digits." };
   const ref = db.doc(`rooms/${code}`);
-  return db.runTransaction(async (tx) => {
+  let hostToTell: { uid: string; friend: string; gameId: string } | null = null;
+  const reply = await db.runTransaction(async (tx) => {
+    hostToTell = null;
     const now = Date.now();
     const [snap, meSnap] = await Promise.all([tx.get(ref), tx.get(playerRef(uid))]);
     if (!snap.exists || !M.roomFresh(snap.get("createdAt") as number, now)) return { ok: false, message: "No room with that code. Check it and try again." };
@@ -529,8 +542,13 @@ async function joinRoom(uid: string, code: string) {
     const name = meSnap.exists ? (meSnap.get("displayName") as string) : "Player";
     tx.delete(ref);
     const { id, m } = startMatch(tx, snap.get("gameId") as string, [host, uid], [snap.get("hostName") as string, name], true, now);
+    hostToTell = { uid: host, friend: name, gameId: m.gameId };
     return { ok: true, message: "", match: infoFor(id, m, uid) };
   });
+  // the host may have left the app to send the code (WhatsApp...): tell them the match has started
+  const told = hostToTell as { uid: string; friend: string; gameId: string } | null;
+  if (told) await sendPush([told.uid], PU.roomJoined(told.friend, gameTitle(told.gameId)));
+  return reply;
 }
 
 /**
@@ -583,14 +601,33 @@ async function matchPoll(uid: string, id: string, since: number) {
 }
 
 async function matchMove(uid: string, id: string, seq: number, seat: number, data: string, rollDice: boolean) {
-  return db.runTransaction(async (tx) => {
+  let nudge: { uids: string[]; names: string[]; seats: string[]; gameId: string } | null = null;
+  const reply = await db.runTransaction(async (tx) => {
+    nudge = null;
     const snap = await tx.get(matchRef(id));
     if (!snap.exists) return { ok: false, message: "This match has ended.", dice: 0, seq: 0 };
     const m = snap.data() as M.MatchDoc;
-    const reply = M.appendMove(m, uid, seq, seat, data, rollDice, Date.now());
-    if (reply.ok) tx.update(matchRef(id), { moves: m.moves, [`lastSeen.${uid}`]: m.lastSeen[uid] });
+    const now = Date.now();
+    const reply = M.appendMove(m, uid, seq, seat, data, rollDice, now);
+    if (!reply.ok) return reply;
+    // a player who went quiet (left the app) hears once that the match goes on without them
+    const quiet = PU.toNudge(m, uid, now);
+    const update: Record<string, unknown> = { moves: m.moves, [`lastSeen.${uid}`]: m.lastSeen[uid] };
+    if (quiet.length > 0) {
+      update.nudged = [...(m.nudged ?? []), ...quiet];
+      nudge = { uids: quiet, names: m.names, seats: m.seats, gameId: m.gameId };
+    }
+    tx.update(matchRef(id), update);
     return reply;
   });
+  const n = nudge as { uids: string[]; names: string[]; seats: string[]; gameId: string } | null;
+  if (n) {
+    await Promise.all(n.uids.map((quietUid) => {
+      const other = n.names[n.seats.findIndex((s) => s !== quietUid)] ?? "Your opponent";
+      return sendPush([quietUid], PU.matchWaiting(other, gameTitle(n.gameId)));
+    }));
+  }
+  return reply;
 }
 
 /**
@@ -714,6 +751,7 @@ export const weeklyPrizes = onSchedule({ schedule: "10 0 * * 1", timeZone: "Asia
       try {
         await playerRef(d.id).update({ coins: FieldValue.increment(R.Economy.LeaderboardReward), notices: FieldValue.arrayUnion(notice) });
         paid++;
+        await sendPush([d.id], PU.prize(i + 1, game.title, R.Economy.LeaderboardReward));
       } catch {
         // the player deleted their account since
       }
@@ -776,7 +814,9 @@ async function adminList() {
 async function adminResolve(id: string, approve: boolean, code: string, note: string, adminEmail: string) {
   code = code.trim();
   if (approve && !code) throw new HttpsError("invalid-argument", "Enter the gift card code to approve.");
-  return db.runTransaction(async (tx) => {
+  let tell: { uid: string; rupees: number; brand: string } | null = null;
+  const reply = await db.runTransaction(async (tx) => {
+    tell = null;
     const ref = db.doc(`redemptions/${id}`);
     const snap = await tx.get(ref);
     if (!snap.exists || snap.get("status") !== "pending") throw new HttpsError("failed-precondition", "Already handled.");
@@ -805,9 +845,13 @@ async function adminResolve(id: string, approve: boolean, code: string, note: st
         p.notices.push(`Your gift card request was not approved${note ? ": " + note : "."} Your ${inDiamonds ? "diamonds were" : "coins were"} returned.`);
       }
       tx.set(pRef, p);
+      tell = { uid, rupees: snap.get("rupees") as number, brand: snap.get("brand") as string };
     }
     return { ok: true };
   });
+  const t = tell as { uid: string; rupees: number; brand: string } | null;
+  if (t) await sendPush([t.uid], PU.redemption(approve, t.rupees, t.brand));
+  return reply;
 }
 
 // ---------- privacy ----------
@@ -824,6 +868,7 @@ async function deleteMyData(uid: string) {
     ...requests.docs.map((d) => (b: WriteBatch) =>
       b.update(d.ref, { uid: "deleted", phone: "", email: "", account: "", displayName: "" })),
     (b) => b.delete(playerRef(uid)),
+    (b) => b.delete(pushRef(uid)),
   ];
   for (let i = 0; i < writes.length; i += 400) {
     const batch = db.batch();
@@ -831,4 +876,54 @@ async function deleteMyData(uid: string) {
     await batch.commit();
   }
   await getAuth().deleteUser(uid);
+}
+
+// ---------- push notifications (push.ts) ----------
+
+const pushRef = (uid: string) => db.doc(`push/${uid}`);
+
+const gameTitle = (gameId: string) => (R.findGame(gameId)?.title ?? "Tapzy").replace(/^Tapzy /, "");
+
+/** The app sends its Firebase Installation ID after sign-in (on = notifications switched on in Profile). */
+async function setPushId(uid: string, id: unknown, on: boolean) {
+  if (!PU.validId(id)) throw new HttpsError("invalid-argument", "Bad push id.");
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(pushRef(uid));
+    const doc = snap.data() as PU.PushDoc | undefined;
+    const now = Date.now();
+    tx.set(pushRef(uid), on ? PU.addId(doc, id, now) : PU.removeIds(doc, [id], now));
+  });
+  return { ok: true };
+}
+
+/**
+ * Sends to every phone of these players. Never throws: a push is a nice extra, and the action that caused
+ * it (a payout, a match) has already been saved. Ids FCM reports dead are removed.
+ * FCM's `tokens` field takes Installation IDs too during Google's move from tokens to FIDs; once
+ * firebase-admin is 14.1 or newer, switch to `fids`.
+ */
+async function sendPush(uids: string[], push: PU.Push) {
+  try {
+    const docs = await Promise.all(uids.map((u) => pushRef(u).get()));
+    for (const [i, snap] of docs.entries()) {
+      const doc = snap.data() as PU.PushDoc | undefined;
+      const ids = doc?.ids ?? [];
+      if (ids.length === 0) continue;
+      const res = await getMessaging().sendEachForMulticast({ tokens: ids, ...PU.payload(push) });
+      const dead = PU.deadIds(ids, res.responses.map((r) => ({ success: r.success, error: r.error ? { code: r.error.code } : undefined })));
+      if (dead.length > 0) await pushRef(uids[i]).set(PU.removeIds(doc, dead, Date.now()));
+    }
+  } catch (e) {
+    console.warn("Push not sent:", e);
+  }
+}
+
+/** The admin page's message to everyone with notifications on (the "all" topic). */
+async function adminBroadcast(title: unknown, body: unknown, adminEmail: string) {
+  const refusal = PU.broadcastRefusal(title, body);
+  if (refusal) return { ok: false, message: refusal };
+  const push = PU.broadcast(title as string, body as string);
+  const messageId = await getMessaging().send({ topic: PU.PushRules.Topic, ...PU.payload(push) });
+  await db.collection("broadcasts").add({ title: push.title, body: push.body, by: adminEmail, at: Date.now(), messageId });
+  return { ok: true, message: "Sent." };
 }

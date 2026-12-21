@@ -1,0 +1,26 @@
+{
+    "name": "HyperSpace.Notifications.Mobile",
+    "rootNamespace": "HyperSpace.Notifications",
+    "references": [
+        "HyperSpace.Notifications",
+        "Unity.Notifications.Unified",
+        "Unity.Notifications.Android",
+        "Unity.Notifications.iOS"
+    ],
+    "includePlatforms": [
+        "Android",
+        "iOS"
+    ],
+    "excludePlatforms": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "HYPERSPACE_MOBILE_NOTIFICATIONS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.mobile.notifications",
+            "expression": "2.1.0",
+            "define": "HYPERSPACE_MOBILE_NOTIFICATIONS"
+        }
+    ]
+}

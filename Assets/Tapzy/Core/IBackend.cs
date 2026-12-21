@@ -92,6 +92,12 @@ namespace Tapzy.Core
         void SetDisplayName(string name, Action<ActionReply> done);
         void DeleteMyData(Action<ActionReply> done);
 
+        /// <summary>
+        /// Saves (on) or forgets (off) this phone's push id, a Firebase Installation ID from the HyperSpace Push
+        /// package, so the server can send this player pushes. Calls back true when the server took it.
+        /// </summary>
+        void SetPushId(string id, bool on, Action<bool> done);
+
         // ---------- account: turns the guest into a Google or phone account, keeping progress ----------
 
         void SignInWithGoogle(Action<SignInReply> done);

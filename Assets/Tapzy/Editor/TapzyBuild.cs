@@ -143,6 +143,28 @@ namespace Tapzy.Editor
             if (!succeeded && Application.isBatchMode) EditorApplication.Exit(1);
         }
 
+        /// <summary>
+        /// Compiles the Android player scripts only (no APK), in a minute or two: catches errors in code that
+        /// only builds for phones, such as the notifications and AdMob parts of the HyperSpace packages.
+        /// </summary>
+        [MenuItem("Tapzy/Check Android Scripts Compile")]
+        public static void CheckAndroidScripts()
+        {
+            var dir = "Temp/AndroidScriptCheck";
+            var settings = new UnityEditor.Build.Player.ScriptCompilationSettings
+            {
+                target = BuildTarget.Android,
+                group = BuildTargetGroup.Android,
+            };
+            var result = UnityEditor.Build.Player.PlayerBuildInterface.CompilePlayerScripts(settings, dir);
+            var ok = result.assemblies != null && result.assemblies.Count > 0 &&
+                     result.assemblies.Contains("HyperSpace.Notifications.Mobile.dll");
+            if (ok) Debug.Log("Tapzy: Android scripts compile (" + result.assemblies.Count + " assemblies).");
+            else Debug.LogError("Tapzy: Android script compile failed or skipped an assembly. Assemblies: " +
+                                (result.assemblies == null ? "none" : string.Join(", ", result.assemblies)));
+            if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
+        }
+
         [MenuItem("Tapzy/Build Windows (test)")]
         public static void BuildWindows()
         {

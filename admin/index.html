@@ -22,6 +22,11 @@
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   #status { color: var(--muted); }
   .warn { color: var(--bad); font-weight: 600; }
+  #broadcast { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); }
+  #broadcast h2 { font-size: 18px; margin: 0 0 4px; }
+  #broadcast p { color: var(--muted); margin: 0 0 12px; }
+  #broadcast input, #broadcast textarea { display: block; width: 100%; max-width: 520px; box-sizing: border-box; margin-bottom: 8px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: none; }
+  #broadcast textarea { height: 80px; resize: vertical; }
 </style>
 </head>
 <body>
@@ -36,6 +41,14 @@
   <thead><tr><th>Requested</th><th>Player</th><th>Card</th><th>Account</th><th>Code / action</th></tr></thead>
   <tbody></tbody>
 </table>
+
+<section id="broadcast" hidden>
+  <h2>Message all players</h2>
+  <p>A push notification to every phone with Tapzy notifications on. Use it sparingly: too many and players turn them off.</p>
+  <input id="bTitle" maxlength="65" placeholder="Title, e.g. Double coins this weekend!" aria-label="Title">
+  <textarea id="bBody" maxlength="240" placeholder="Message" aria-label="Message"></textarea>
+  <button id="bSend">Send to everyone</button> <span id="bStatus"></span>
+</section>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
@@ -59,9 +72,27 @@ onAuthStateChanged(auth, (user) => {
   $("who").textContent = user ? user.email : "";
   $("signin").textContent = user ? "Sign out" : "Sign in with Google";
   $("refresh").hidden = !user;
+  $("broadcast").hidden = !user;
   if (user) load();
   else { $("list").hidden = true; status("Sign in with an admin Google account (listed in ADMIN_EMAILS on the server)."); }
 });
+
+$("bSend").onclick = async () => {
+  const title = $("bTitle").value.trim(), body = $("bBody").value.trim();
+  if (!title || !body) { $("bStatus").textContent = "Enter a title and a message."; return; }
+  if (!confirm(`Send this to every player with notifications on?\n\n${title}\n${body}`)) return;
+  $("bSend").disabled = true;
+  $("bStatus").textContent = "Sending…";
+  try {
+    const { data } = await api({ op: "adminBroadcast", args: { title, body } });
+    $("bStatus").textContent = data.message;
+    if (data.ok) $("bTitle").value = $("bBody").value = "";
+  } catch (e) {
+    $("bStatus").textContent = e.code === "functions/permission-denied" ? "This Google account is not an admin." : "Failed: " + e.message;
+  } finally {
+    $("bSend").disabled = false;
+  }
+};
 
 async function load() {
   status("Loading…");

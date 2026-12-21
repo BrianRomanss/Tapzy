@@ -575,6 +575,9 @@ namespace Tapzy.Core
             });
         }
 
+        /// <summary>Offline there is no server to send pushes: nothing to save.</summary>
+        public void SetPushId(string id, bool on, Action<bool> done) => done?.Invoke(true);
+
         public void SetDisplayName(string name, Action<ActionReply> done)
         {
             name = (name ?? "").Trim();

@@ -72,6 +72,8 @@ namespace Tapzy.Core
                 Ads = new QuietAds(HyperSpace.Ads.Ads.IsRealNetwork ? new PackageAds() : new PlaceholderAds());
                 SceneLoader = new SceneLoader();
                 Round.ContinueProvider = done => Ads.ShowRewarded(done);
+                Reminders.Start(); // local reminders while the player is away (HyperSpace Notifications package)
+                PushLink.Start(); // server pushes (HyperSpace Push package, Firebase Cloud Messaging)
             }
             if (Ready)
             {

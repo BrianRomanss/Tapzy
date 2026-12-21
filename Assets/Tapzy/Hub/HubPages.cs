@@ -184,6 +184,12 @@ namespace Tapzy.Hub
             }
         }
 
+        static System.Collections.IEnumerator OfferRemindersSoon(HubController hub)
+        {
+            yield return new WaitForSeconds(1.5f); // let the coin burst and toast play first
+            if (hub != null) HubPopups.OfferReminders(hub);
+        }
+
         static void CheckIn(HubController hub, Component from)
         {
             var origin = HubFx.ScreenPos(from);
@@ -196,6 +202,7 @@ namespace Tapzy.Hub
                 }
                 HubFx.CoinBurst(hub.FxLayer, origin, 18);
                 hub.Toast("+" + r.coins + " coins. " + r.state.calendar.streak + "-day streak!");
+                hub.StartCoroutine(OfferRemindersSoon(hub));
             });
         }
 
@@ -747,6 +754,11 @@ namespace Tapzy.Hub
                 Music.Enabled = !Music.Enabled;
                 hub.Redraw();
             });
+            Row(Reminders.On ? "Notifications: On" : "Notifications: Off", Theme.Panel, () => Reminders.Toggle(message =>
+            {
+                hub.Toast(message);
+                hub.Redraw();
+            }));
             Row("Rules", Theme.Panel, () => HubPopups.Message(hub, "Rules", HubPopups.RulesText));
             Row("Privacy policy", Theme.Panel, () => HubPopups.Message(hub, "Privacy", HubPopups.PrivacyText));
             Row("Delete my data", Theme.Bad, () => HubPopups.Confirm(hub, "Delete everything?",

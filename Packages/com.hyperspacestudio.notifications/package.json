@@ -1,0 +1,12 @@
+{
+  "name": "com.hyperspacestudio.notifications",
+  "version": "1.0.0",
+  "displayName": "HyperSpace Notifications",
+  "description": "Local reminder notifications behind one static API: schedule by key, plan reminders when the game goes to the background, quiet hours, a player on/off switch, and the tap that opened the app. Unity Mobile Notifications on Android and iOS, a log in the editor.",
+  "unity": "6000.0",
+  "author": { "name": "HyperSpace Studio" },
+  "keywords": [ "notifications", "reminders", "local notifications", "android", "ios" ],
+  "dependencies": {
+    "com.unity.mobile.notifications": "2.5.0"
+  }
+}

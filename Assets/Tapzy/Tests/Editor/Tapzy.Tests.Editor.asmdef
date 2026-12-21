@@ -10,7 +10,9 @@
         "Tapzy.UI",
         "HyperSpace.IAP",
         "HyperSpace.Ads",
-        "HyperSpace.Ads.Editor"
+        "HyperSpace.Ads.Editor",
+        "HyperSpace.Notifications",
+        "HyperSpace.Push"
     ],
     "includePlatforms": [
         "Editor"

@@ -53,6 +53,8 @@ export interface MatchDoc {
   claims: Record<string, number>;
   /** Players already paid for an online win in this match, so a win is never paid twice. */
   paid: string[];
+  /** Players already sent a "come back" push in this match (push.ts), so it is sent once. */
+  nudged?: string[];
 }
 
 export function newMatch(gameId: string, seats: string[], names: string[], privateRoom: boolean, now: number): MatchDoc {

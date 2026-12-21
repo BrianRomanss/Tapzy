@@ -1,0 +1,22 @@
+{
+    "name": "HyperSpace.Push.Firebase",
+    "rootNamespace": "HyperSpace.Push",
+    "references": [
+        "HyperSpace.Push"
+    ],
+    "includePlatforms": [
+        "Android",
+        "iOS"
+    ],
+    "excludePlatforms": [],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Firebase.App.dll",
+        "Firebase.Platform.dll",
+        "Firebase.Messaging.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "HYPERSPACE_FIREBASE_MESSAGING"
+    ]
+}

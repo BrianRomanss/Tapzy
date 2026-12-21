@@ -1,0 +1,10 @@
+{
+  "name": "com.hyperspacestudio.push",
+  "version": "1.0.0",
+  "displayName": "HyperSpace Push",
+  "description": "Push notifications from your server through Firebase Cloud Messaging, behind one static API: the phone's push id, topics, messages received in the game, and the tap that opened it. Switches itself on when the Firebase Messaging SDK is in the project; a stand-in until then and in the editor.",
+  "unity": "6000.0",
+  "author": { "name": "HyperSpace Studio" },
+  "keywords": [ "push", "notifications", "firebase", "fcm", "messaging" ],
+  "dependencies": {}
+}

@@ -1,0 +1,11 @@
+{
+    "name": "HyperSpace.Push.Editor",
+    "rootNamespace": "HyperSpace.Push.Editor",
+    "references": [
+        "HyperSpace.Push"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "tsc && node --test lib/rules.test.js lib/purchases.test.js lib/match.test.js",
+    "test": "tsc && node --test lib/rules.test.js lib/purchases.test.js lib/match.test.js lib/push.test.js",
     "serve": "tsc && firebase emulators:start --only functions,firestore,auth",
     "deploy": "firebase deploy --only functions,firestore",
     "loadtest": "tsc && node loadtest/load.mjs"

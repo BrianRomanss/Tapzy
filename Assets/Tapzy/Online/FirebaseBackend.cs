@@ -219,6 +219,9 @@ namespace Tapzy.Online
         public void SetDisplayName(string name, Action<ActionReply> done) =>
             Call<ActionReply>("setDisplayName", new NameArgs { name = name }, done, e => done?.Invoke(Fail(e)));
 
+        public void SetPushId(string id, bool on, Action<bool> done) =>
+            Call<ActionReply>("setPushId", new PushArgs { id = id, on = on }, r => done?.Invoke(r.ok), _ => done?.Invoke(false));
+
         public void DeleteMyData(Action<ActionReply> done)
         {
             Call<ActionReply>("deleteMyData", null, reply =>
@@ -514,6 +517,7 @@ namespace Tapzy.Online
         [Serializable] class MissionArgs { public string missionId; }
         [Serializable] class CardArgs { public string cardId; public bool adult; }
         [Serializable] class NameArgs { public string name; }
+        [Serializable] class PushArgs { public string id; public bool on; }
         [Serializable] class DayArgs { public int day; }
         [Serializable] class IndexArgs { public int index; }
         [Serializable] class SpinArgs { public bool afterAd; }

@@ -391,6 +391,26 @@ namespace Tapzy.Hub
                 "Rejoin", () => Services.Match.Play(game, match));
         }
 
+        /// <summary>Offered once, after a check-in: says why before the phone's own permission prompt.</summary>
+        public static void OfferReminders(HubController hub)
+        {
+            if (!Reminders.ShouldOffer) return;
+            var root = Open(hub, 760f, out var panel);
+            Ui.Label(panel, "Turn on notifications?", 64, Theme.Text, new Vector2(0f, 270f), new Vector2(880f, 84f), bold: true);
+            Ui.Label(panel, "We'll tell you when your daily coins are ready, before your streak runs out, and when a friend joins your room. Reminders stay quiet at night.",
+                40, Theme.TextDim, new Vector2(0f, 110f), new Vector2(820f, 200f));
+            Kit.Btn(panel, "Remind me", Theme.Good, new Vector2(0f, -110f), new Vector2(640f, 130f), () =>
+            {
+                Close(root);
+                Reminders.Ask(ok => hub.Toast(ok ? "Notifications on. Change it any time in Profile." : "No notifications. You can turn them on in Profile."));
+            });
+            Kit.Btn(panel, "Not now", Theme.PanelLight, new Vector2(0f, -270f), new Vector2(640f, 120f), () =>
+            {
+                Close(root);
+                Reminders.Decline();
+            });
+        }
+
         public static void Confirm(HubController hub, string title, string body, string yes, Action onYes)
         {
             var root = Open(hub, 760f, out var panel);

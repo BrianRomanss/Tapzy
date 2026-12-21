@@ -10,6 +10,7 @@ backend, so nothing breaks while you work through this.
 | `functions/` | The server: one Cloud Function (`api`) holding the coin rules, plus a weekly prize job |
 | `functions/src/rules.ts` | The GDD v2 economy (coins, diamonds, Embers, per-game diamond limits, calendar, spin, missions, skins, score checks); a port of `LocalBackend.cs` |
 | `functions/src/purchases.ts` | Coin packs: the Play purchase check and refunds |
+| `functions/src/push.ts` | Push notifications: which phones, which messages, the "come back" nudge |
 | `functions/src/catalogue.json`, `skins.json` | Games and skins, exported from Unity (Tapzy > Online > Export Catalogue For Server) |
 | `functions/src/catalogue.json` | The server's copy of the games list. Re-export with **Tapzy > Online > Export Catalogue For Server** after changing games |
 | `firestore.rules` | Locks the database so only the server can touch it |
@@ -59,14 +60,15 @@ This blocks bots from running up SMS bills to foreign numbers.
 ## 5. Install the Firebase Unity SDK
 
 1. Download the Firebase Unity SDK from https://firebase.google.com/download/unity
-2. Import **only** `FirebaseAuth.unitypackage` (Assets > Import Package > Custom Package). It brings
-   Firebase App with it. You don't need Firestore or Functions packages: the game talks to the server over HTTPS.
+2. Import `FirebaseAuth.unitypackage` and `FirebaseMessaging.unitypackage` (Assets > Import Package > Custom Package).
+   They bring Firebase App with them. You don't need Firestore or Functions packages: the game talks to the server over HTTPS.
+   Messaging is for push notifications (section 8d). The HyperSpace Push package notices it and switches itself on.
 3. Run **Assets > External Dependency Manager > Android Resolver > Force Resolve**.
    This also adds the Google sign-in libraries listed in `Assets/Tapzy/Online/Editor/TapzyOnlineDependencies.xml`.
 
 ## 6. Android player settings
 
-- **Minimum API Level**: 23 or higher. **Target API Level**: the highest installed.
+- **Minimum API Level**: 24 or higher (Firebase Unity SDK 14). **Target API Level**: the highest installed.
 - If you turn on **Minify** (Publishing Settings), add `Assets/Plugins/Android/proguard-user.txt` with:
   ```
   -keep class androidx.credentials.** { *; }
@@ -149,6 +151,35 @@ Nothing to switch on: the same `api` function serves online play once deployed. 
 **Cost**: during a match each phone calls the server about once a second (polling). That is fine for the
 closed test; for launch, consider moving the move log to Realtime Database listeners (the GDD's
 recommendation) so phones are pushed new moves instead of asking.
+
+## 8d. Push notifications
+
+What the server sends (`functions/src/push.ts`):
+
+| When | To | Tapping opens |
+|---|---|---|
+| A friend types your Private Room code | the host, who may have gone to WhatsApp to send it | the match |
+| Your opponent moves while you have been away 12+ seconds (once per match) | the player who left | the match |
+| A gift card request is approved or rejected | the player | Redeem |
+| Weekly leaderboard prize paid | each winner | Home |
+| You send a message from the admin page (*Message all players*) | everyone with notifications on (topic `all`) | Home |
+
+Local reminders (daily coins, streak, come back) are scheduled on the phone and need no server.
+
+Setup:
+1. Firebase console > **Project settings > Cloud Messaging**: check that the *Firebase Cloud Messaging API (V1)* is **Enabled**.
+   The server sends with the functions' own service account, so there is no key to copy.
+2. `FirebaseMessaging.unitypackage` imported (step 5). It works with Unity 6's GameActivity entry point (it builds its own activity on top of it).
+3. Deploy (step 8). Phones send their push id (`setPushId`) after sign-in, and the server keeps up to 5 per player in `push/{uid}`.
+4. Test: run on a phone, find `Push id` in logcat (or Firebase console > **Messaging > New campaign > Send test message**,
+   then paste the id). Then create a Private Room, leave the app, and join it from a second phone.
+
+Players switch everything off in **Profile > Notifications**. Android 13+ asks for permission the first time (Tapzy asks after
+the first daily check-in). The admin broadcast reaches only phones that have opened the game since installing, with notifications on.
+Keep broadcasts rare (a few a month): players who get too many turn them off or uninstall.
+
+Before release, set an Android small icon (white shape on transparent) in `Assets/Resources/HyperSpaceNotificationsSettings.asset`,
+or notifications show a plain white square.
 
 ## 9. Test on a phone
 

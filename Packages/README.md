@@ -5,6 +5,8 @@ These are reusable Unity packages. Each one is a self-contained folder that work
 | Package | Namespace | What it does | Guide |
 |---|---|---|---|
 | `com.hyperspacestudio.ads` | `HyperSpace.Ads` | AdMob rewarded / interstitial / banner, plus an editor placeholder; installs the AdMob SDK itself | [README](com.hyperspacestudio.ads/README.md) |
+| `com.hyperspacestudio.notifications` | `HyperSpace.Notifications` | Local reminders: plan when the game leaves, quiet hours, daily cap, player switch, tap-to-open data | [README](com.hyperspacestudio.notifications/README.md) |
+| `com.hyperspacestudio.push` | `HyperSpace.Push` | Server pushes through Firebase Cloud Messaging: push id, topics, received/tapped messages; switches on when the Firebase SDK is imported | [README](com.hyperspacestudio.push/README.md) |
 | `com.hyperspacestudio.iap` | `HyperSpace.IAP` | Unity IAP 5 purchases: products, prices, ownership, restore, optional server check | [README](com.hyperspacestudio.iap/README.md) |
 
 ## Using a module in another project

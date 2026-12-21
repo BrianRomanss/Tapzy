@@ -1,5 +1,15 @@
 {
   "dependencies": {
+    "com.google.ads.mobile": {
+      "version": "11.7.0",
+      "depth": 0,
+      "source": "registry",
+      "dependencies": {
+        "com.unity.external-dependency-manager": "2.1.1",
+        "com.unity.modules.androidjni": "1.0.0"
+      },
+      "url": "https://package.openupm.com"
+    },
     "com.hyperspacestudio.ads": {
       "version": "file:com.hyperspacestudio.ads",
       "depth": 0,
@@ -14,15 +24,19 @@
         "com.unity.purchasing": "5.1.0"
       }
     },
-    "com.google.ads.mobile": {
-      "version": "11.7.0",
+    "com.hyperspacestudio.notifications": {
+      "version": "file:com.hyperspacestudio.notifications",
       "depth": 0,
-      "source": "registry",
+      "source": "embedded",
       "dependencies": {
-        "com.unity.external-dependency-manager": "2.1.1",
-        "com.unity.modules.androidjni": "1.0.0"
-      },
-      "url": "https://package.openupm.com"
+        "com.unity.mobile.notifications": "2.5.0"
+      }
+    },
+    "com.hyperspacestudio.push": {
+      "version": "file:com.hyperspacestudio.push",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
     },
     "com.unity.ai.navigation": {
       "version": "2.0.9",
@@ -110,6 +124,15 @@
       "depth": 2,
       "source": "registry",
       "dependencies": {},
+      "url": "https://packages.unity.com"
+    },
+    "com.unity.mobile.notifications": {
+      "version": "2.5.0",
+      "depth": 1,
+      "source": "registry",
+      "dependencies": {
+        "com.unity.modules.androidjni": "1.0.0"
+      },
       "url": "https://packages.unity.com"
     },
     "com.unity.multiplayer.center": {

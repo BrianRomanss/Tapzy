@@ -1,0 +1,19 @@
+{
+    "name": "HyperSpace.Notifications.Editor",
+    "rootNamespace": "HyperSpace.Notifications.Editor",
+    "references": [
+        "HyperSpace.Notifications",
+        "Unity.Notifications"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false,
+    "versionDefines": [
+        {
+            "name": "com.unity.mobile.notifications",
+            "expression": "2.1.0",
+            "define": "HYPERSPACE_MOBILE_NOTIFICATIONS"
+        }
+    ]
+}

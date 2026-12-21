@@ -59,6 +59,8 @@ namespace Tapzy.Hub
         void OnDestroy()
         {
             Services.Changed -= Redraw;
+            Reminders.Tapped -= OnReminderTapped;
+            PushLink.Toast -= Toast;
             Services.Ads?.SetBanner(false, 0f); // games never show the banner
         }
 
@@ -79,16 +81,49 @@ namespace Tapzy.Hub
 
             built = true;
             Services.Changed += Redraw;
+            Reminders.Tapped += OnReminderTapped;
+            PushLink.Toast += Toast;
 
             // coming back from a round shows its result; otherwise the calendar opens once a day
             var reply = Services.SceneLoader.TakePendingReply();
             if (reply != null) pages.Add(new PageEntry { page = Page.Result, game = Services.SceneLoader.LastGame, reply = reply });
-            else OpenCalendarIfFirstVisit();
+            else if (!OpenFromReminder(true)) OpenCalendarIfFirstVisit();
             Redraw();
             HubPopups.Notices(this);
             // a match left running (the app closed, or the connection dropped): offer to rejoin it
             if (reply == null) Services.Match.CheckRejoin(match => HubPopups.Rejoin(this, match));
             DevCapture.TryStart(this);
+        }
+
+        /// <summary>
+        /// The player came back by tapping a reminder or push: opens the page it names (calendar, Redeem) or, for a
+        /// match, offers to rejoin it. True when it added a page (the caller redraws).
+        /// </summary>
+        bool OpenFromReminder(bool starting = false)
+        {
+            switch (Reminders.TakeOpened())
+            {
+                case Reminders.OpenCalendar:
+                    if (CurrentPage == Page.Calendar) return false;
+                    pages.Add(new PageEntry { page = Page.Calendar });
+                    return true;
+                case Reminders.OpenRedeem:
+                    tab = Tab.Redeem;
+                    pages.Clear();
+                    return true;
+                case Reminders.OpenMatch:
+                    // Build already checks for a match to rejoin when the hub starts
+                    if (!starting) Services.Match.CheckRejoin(match => HubPopups.Rejoin(this, match));
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        void OnReminderTapped()
+        {
+            if (!built || Frozen) return;
+            if (OpenFromReminder()) Redraw();
         }
 
         void OpenCalendarIfFirstVisit()
