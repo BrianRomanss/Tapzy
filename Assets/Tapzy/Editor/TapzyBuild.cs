@@ -26,7 +26,7 @@ namespace Tapzy.Editor
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.ARMv7;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24; // play-services-ads 25.x needs Android 7.0+
             PlayerSettings.Android.useCustomKeystore = false;
             EditorUserBuildSettings.buildAppBundle = false;
 
@@ -69,7 +69,7 @@ namespace Tapzy.Editor
                 PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
                 PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
                 PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
-                PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
+                PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24; // play-services-ads 25.x needs Android 7.0+
                 PlayerSettings.Android.useCustomKeystore = false;
                 EditorUserBuildSettings.buildAppBundle = false;
 
