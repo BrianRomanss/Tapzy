@@ -98,7 +98,40 @@ namespace Tapzy.Hub
                 Time.timeScale = 2f;
                 yield return new WaitForSecondsRealtime(4f);
                 Time.timeScale = 1f;
+                if (game != solo) TryCall(RunningGame(), "DevShowcase");
                 yield return Shot(folder, "game_" + game.id + "_play");
+                if (TryCall(RunningGame(), "DevFinish"))
+                {
+                    // a game's own ending, caught at a few moments (Bubble Pop: perfect clear, bonus launch, level card)
+                    yield return new WaitForSecondsRealtime(0.2f);
+                    yield return Shot(folder, "game_" + game.id + "_end1");
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    yield return Shot(folder, "game_" + game.id + "_end2");
+                    yield return new WaitForSecondsRealtime(1.5f);
+                    yield return Shot(folder, "game_" + game.id + "_end3");
+                }
+                if (game == solo)
+                {
+                    // the shared feedback set (banners, praise, toast, confetti, revive), shown once
+                    var g = RunningGame();
+                    Call(g, "DevShowcase");
+                    Call(g, "Banner", "COMBO 6", Kind(g, "Combo"), null, 200f, 0.5f, false);
+                    Call(g, "Praise", 2, new Vector2(0f, -250f));
+                    yield return Shot(folder, "fx_1_combo");
+                    Call(g, "Banner", "PERFECT CLEAR!", Kind(g, "Gold"), null, 200f, 0.5f, false);
+                    yield return Shot(folder, "fx_2_gold");
+                    Call(g, "Banner", "Foul", Kind(g, "Foul"), "Potting the striker is a foul", 200f, 0.5f, false);
+                    yield return Shot(folder, "fx_3_foul");
+                    Call(g, "Banner", "You are Stripes!", Kind(g, "Info"), null, 200f, 0.5f, false);
+                    Call(g, "Toast", "It's your turn", -760f, 2f);
+                    yield return Shot(folder, "fx_4_info");
+                    Call(g, "Banner", "YOU WIN!", Kind(g, "Win"), null, 200f, 0.5f, false);
+                    Call(g, "Confetti", 70);
+                    yield return Shot(folder, "fx_5_win");
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    Call(g, "ShowContinue");
+                    yield return Shot(folder, "fx_6_revive");
+                }
                 Round.Abandon();
                 while (SceneManager.GetActiveScene().name != Services.HubScene) yield return null;
                 yield return new WaitForSecondsRealtime(0.3f);
@@ -142,6 +175,50 @@ namespace Tapzy.Hub
                 timer?.GetType().GetMethod("Start")?.Invoke(timer, new object[] { turnSeconds });
                 return;
             }
+        }
+
+        static MonoBehaviour RunningGame()
+        {
+            foreach (var mb in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            {
+                var t = mb.GetType();
+                while (t != null && t.Name != "MiniGameBase") t = t.BaseType;
+                if (t != null) return mb;
+            }
+            return null;
+        }
+
+        /// <summary>Calls a MiniGameBase method by name (the hub does not reference GameKit), passing every argument.</summary>
+        static void Call(MonoBehaviour game, string method, params object[] args)
+        {
+            if (game == null) return;
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+            for (var t = game.GetType(); t != null; t = t.BaseType)
+                foreach (var m in t.GetMethods(Any | BindingFlags.DeclaredOnly))
+                    if (m.Name == method && m.GetParameters().Length == args.Length)
+                    {
+                        m.Invoke(game, args);
+                        return;
+                    }
+            Debug.LogWarning("DevCapture: no " + method + "(" + args.Length + ")");
+        }
+
+        /// <summary>Calls a game's private no-argument dev hook if it has one. True if it did.</summary>
+        static bool TryCall(MonoBehaviour game, string method)
+        {
+            if (game == null) return false;
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+            var m = game.GetType().GetMethod(method, Any, null, Type.EmptyTypes, null);
+            if (m == null) return false;
+            m.Invoke(game, null);
+            return true;
+        }
+
+        static object Kind(MonoBehaviour game, string name)
+        {
+            var type = game == null ? null : game.GetType().Assembly.GetType("Tapzy.GameKit.BannerKind");
+            for (var t = game?.GetType(); type == null && t != null; t = t.BaseType) type = t.Assembly.GetType("Tapzy.GameKit.BannerKind");
+            return type == null ? null : Enum.Parse(type, name);
         }
 
         static IEnumerator Shot(string folder, string name)

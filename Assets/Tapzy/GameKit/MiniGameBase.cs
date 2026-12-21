@@ -25,7 +25,7 @@ namespace Tapzy.GameKit
     /// A game scene also runs on its own (press Play in the game scene): it then picks its own
     /// seed and shows a retry overlay instead of reporting to the hub.
     /// </summary>
-    public abstract class MiniGameBase : MonoBehaviour
+    public abstract partial class MiniGameBase : MonoBehaviour
     {
         enum State { Ready, Playing, Ended }
 
@@ -59,6 +59,18 @@ namespace Tapzy.GameKit
         /// behind the HUD, and the camera clears to <see cref="Background"/> instead.
         /// </summary>
         protected virtual bool World3D => false;
+
+        /// <summary>
+        /// Score-chase layout (Block Burst): a gold crown with the best score at the top left that counts up
+        /// live once beaten, and a bigger score in the middle. Off by default ("Best N" under the score).
+        /// </summary>
+        protected virtual bool CrownBest => false;
+
+        /// <summary>The HUD (score, clock, pause) for games that add their own touch to it, such as a glow behind the score.</summary>
+        protected RectTransform HudRoot => hudRoot;
+
+        /// <summary>Where the live score sits in <see cref="HudRoot"/> (anchored to the top centre).</summary>
+        protected Vector2 ScorePos => scoreText != null ? scoreText.rectTransform.anchoredPosition : Vector2.zero;
 
         // ----- what a game uses -----
 
@@ -108,10 +120,11 @@ namespace Tapzy.GameKit
                 if (Time.unscaledTime - lastScoreChange > 0.15f) scorePunch = 1f;
                 lastScoreChange = Time.unscaledTime;
 
+                if (beatBest && CrownBest) bestText.text = score.ToString("N0"); // the crown counts up with the run
                 if (best > 0 && !beatBest && score > best && state == State.Playing)
                 {
                     beatBest = true;
-                    bestText.text = "New best!";
+                    bestText.text = CrownBest ? score.ToString("N0") : "New best!";
                     bestText.color = Theme.Coin;
                     Pop("NEW BEST!", new Vector2(0f, 520f), Theme.Coin, 96);
                     Flash(Theme.Coin, 0.25f);
@@ -178,12 +191,12 @@ namespace Tapzy.GameKit
         protected Text Label(string text, Vector2 pos, int size, Color color, float width = 900f) =>
             Ui.Label(Field, text, size, color, pos, new Vector2(width, size * 1.4f), bold: true);
 
-        /// <summary>Floating text that drifts up and fades ("+10", "Miss").</summary>
-        protected void Pop(string text, Vector2 pos, Color color, int size = 56)
+        /// <summary>Floating text that drifts up and fades ("+10", "Miss"). <paramref name="life"/> in seconds.</summary>
+        protected void Pop(string text, Vector2 pos, Color color, int size = 56, float life = 0.7f)
         {
             var t = Ui.Label(popLayer, text, size, color, pos, new Vector2(Mathf.Max(600f, size * 10f), size * 1.4f), bold: true);
             t.SetScale(0.6f);
-            pops.Add(new PopText { text = t, age = 0f });
+            pops.Add(new PopText { text = t, age = 0f, life = Mathf.Max(0.2f, life) });
         }
 
         /// <summary>Rattles the playfield. Use it for hits, crashes and big clears.</summary>
@@ -234,6 +247,7 @@ namespace Tapzy.GameKit
             comboStep = Mathf.Min(count, 10);
             comboPunch = 1f;
             comboHold = 1.6f;
+            if (count >= 3) Burst(new Vector2(0f, 560f), comboText.color, 8 + count, 640f, 18f, 0.5f); // star burst behind a real streak
         }
 
         protected void BreakCombo() => comboHold = Mathf.Min(comboHold, 0f);
@@ -312,7 +326,7 @@ namespace Tapzy.GameKit
             targetRow = new GameObject("NextDiamond", typeof(RectTransform)).GetComponent<RectTransform>();
             targetRow.SetParent(hudRoot, false);
             targetRow.anchorMin = targetRow.anchorMax = Ui.Top;
-            targetRow.anchoredPosition = new Vector2(0f, -236f);
+            targetRow.anchoredPosition = new Vector2(0f, CrownBest ? -280f : -236f);
             targetRow.sizeDelta = new Vector2(620f, 56f);
             Kit.Draw(targetRow, Icon.Diamond, new Vector2(-TargetBarWidth * 0.5f - 40f, 0f), 46f);
             var track = Ui.Box(targetRow, Theme.Inset, Vector2.zero, new Vector2(TargetBarWidth, 18f));
@@ -377,11 +391,11 @@ namespace Tapzy.GameKit
         // ----- internals -----
 
         const float SwipeDistance = 70f;
-        const float ContinueSeconds = 6f;
-        const float ContinueBarWidth = 700f;
+        const float ContinueSeconds = 5f;
 
-        struct PopText { public Text text; public float age; }
-        struct Spark { public Image image; public Vector2 vel; public float age, life, gravity; }
+        struct PopText { public Text text; public float age, life; }
+        /// <summary>A burst dot or a confetti piece. spin: degrees/s; keep: no shrink or drag (confetti).</summary>
+        struct Spark { public Image image; public Vector2 vel; public float age, life, gravity, spin; public bool keep; }
 
         State state = State.Ready;
         bool paused, continueUsed, swiped, pressValid;
@@ -414,7 +428,8 @@ namespace Tapzy.GameKit
         float shakeLeft, shakeTime, shakeStrength, continueLeft;
         Text bestText;
         Image flash;
-        RectTransform continueBar;
+        Image continueRing;
+        Text continueCount;
 
         void Awake()
         {
@@ -481,6 +496,22 @@ namespace Tapzy.GameKit
             var pause = Ui.Btn(hud, "II", Theme.PanelLight, new Vector2(440f, -110f), new Vector2(120f, 120f), TogglePause, Ui.Top, 48);
             pauseRect = (RectTransform)pause.transform;
 
+            if (CrownBest)
+            {
+                var crown = Ui.Box(hud, Theme.Coin, new Vector2(-460f, -110f), new Vector2(72f, 58f), Ui.Top, false);
+                crown.sprite = Shapes.Crown;
+                bestText.text = best.ToString("N0");
+                bestText.color = Theme.Coin;
+                bestText.fontSize = 54;
+                bestText.font = Ui.Font;
+                bestText.alignment = TextAnchor.MiddleLeft;
+                bestText.rectTransform.anchoredPosition = new Vector2(-260f, -110f);
+                bestText.rectTransform.sizeDelta = new Vector2(320f, 80f);
+                scoreText.fontSize = 150;
+                scoreText.rectTransform.anchoredPosition = new Vector2(0f, -170f);
+                scoreText.rectTransform.sizeDelta = new Vector2(700f, 190f);
+            }
+
             // board games are won or lost: their points still count for the leaderboard, but a number
             // on screen only distracts, so the HUD keeps just the clock and the pause button
             if (info != null && info.Kind == "Board")
@@ -497,6 +528,8 @@ namespace Tapzy.GameKit
             TickPops(dt);
             TickSparks(dt);
             TickFeedback(dt);
+            TickBanners(dt);
+            TickToast(dt);
 
             if (state == State.Playing && !built) Build(0); // started without the start screen (tests, screenshots)
             if (state == State.Ready)
@@ -608,8 +641,19 @@ namespace Tapzy.GameKit
                 // the continue offer runs out on its own, like an arcade "continue?" screen
                 continueLeft -= dt;
                 if (continueLeft <= 0f) Finish();
-                else if (continueBar != null)
-                    continueBar.sizeDelta = new Vector2(Mathf.Max(16f, ContinueBarWidth * continueLeft / ContinueSeconds), 16f);
+                else if (continueRing != null)
+                {
+                    continueRing.fillAmount = continueLeft / ContinueSeconds;
+                    var second = Mathf.CeilToInt(continueLeft);
+                    if (continueCount.text != second.ToString())
+                    {
+                        continueCount.text = second.ToString();
+                        continueCount.SetScale(1.3f);
+                        Sfx.Play(Cue.Tick, 0.6f, 1f, false);
+                        Haptics.Tick();
+                    }
+                    continueCount.SetScale(Mathf.MoveTowards(continueCount.transform.localScale.x, 1f, dt * 2.5f));
+                }
             }
         }
 
@@ -675,7 +719,7 @@ namespace Tapzy.GameKit
             {
                 var p = pops[i];
                 p.age += dt;
-                if (p.age >= 0.7f)
+                if (p.age >= p.life)
                 {
                     Destroy(p.text.gameObject);
                     pops.RemoveAt(i);
@@ -687,7 +731,7 @@ namespace Tapzy.GameKit
                     ? Mathf.Lerp(0.6f, 1.25f, p.age / 0.1f)
                     : Mathf.Lerp(1.25f, 1f, Mathf.Clamp01((p.age - 0.1f) / 0.12f)));
                 var c = p.text.color;
-                c.a = 1f - p.age / 0.7f;
+                c.a = Mathf.Clamp01((p.life - p.age) / 0.35f); // stays solid, then fades over its last moment
                 p.text.color = c;
                 pops[i] = p;
             }
@@ -705,12 +749,18 @@ namespace Tapzy.GameKit
                     sparks.RemoveAt(i);
                     continue;
                 }
-                p.vel *= 1f - Mathf.Min(1f, 2.5f * dt); // air drag, so bursts slow down instead of flying off
+                if (!p.keep) p.vel *= 1f - Mathf.Min(1f, 2.5f * dt); // air drag, so bursts slow down instead of flying off
                 p.vel.y -= p.gravity * dt;
+                if (p.keep) p.vel.y = Mathf.Max(p.vel.y, -520f); // paper flutters down at a steady speed
                 p.image.rectTransform.anchoredPosition += p.vel * dt;
                 var k = p.age / p.life;
-                p.image.color = p.image.color.Alpha(1f - k * k);
-                p.image.SetScale(1f - 0.5f * k);
+                if (p.spin != 0f) p.image.transform.localEulerAngles += new Vector3(0f, 0f, p.spin * dt);
+                if (p.keep) p.image.color = p.image.color.Alpha(Mathf.Clamp01((p.life - p.age) / 0.4f));
+                else
+                {
+                    p.image.color = p.image.color.Alpha(1f - k * k);
+                    p.image.SetScale(1f - 0.5f * k);
+                }
                 sparks[i] = p;
             }
         }
@@ -813,11 +863,22 @@ namespace Tapzy.GameKit
             var root = OpenOverlay(0.85f);
             Sfx.Play(Cue.Whoosh, 0.5f, 0.6f); // a soft whoomp as the screen drops in
             Music.Duck(true);
-            Ui.Label(root, "Keep going?", 96, Theme.Text, new Vector2(0f, 320f), new Vector2(900f, 140f), bold: true);
-            Ui.Label(root, "Score " + score.ToString("N0"), 60, Theme.TextDim, new Vector2(0f, 200f), new Vector2(900f, 80f));
+            Haptics.Strong();
+            Ui.Label(root, "Game Over", 110, Theme.Text, new Vector2(0f, 500f), new Vector2(900f, 150f), bold: true);
+            Ui.Label(root, "Score " + score.ToString("N0"), 60, Theme.TextDim, new Vector2(0f, 390f), new Vector2(900f, 80f));
             // say exactly what the continue is worth right now
-            Ui.Label(root, ContinueTease(), 48, Theme.Coin, new Vector2(0f, 110f), new Vector2(980f, 66f), bold: true);
-            var watch = Ui.Btn(root, "Watch ad to continue", Theme.Good, new Vector2(0f, -50f), new Vector2(760f, 160f), () =>
+            Ui.Label(root, ContinueTease(), 48, Theme.Coin, new Vector2(0f, 300f), new Vector2(980f, 66f), bold: true);
+
+            // the countdown: a ring that empties around the seconds left
+            Kit.Ring(root, Theme.PanelLight, new Vector2(0f, 60f), 300f);
+            continueRing = Kit.Ring(root, Theme.Good, new Vector2(0f, 60f), 300f);
+            continueRing.type = Image.Type.Filled;
+            continueRing.fillMethod = Image.FillMethod.Radial360;
+            continueRing.fillOrigin = (int)Image.Origin360.Top;
+            continueRing.fillClockwise = false;
+            continueCount = Ui.Label(root, Mathf.CeilToInt(ContinueSeconds).ToString(), 150, Theme.Text, new Vector2(0f, 60f), new Vector2(260f, 200f), bold: true);
+
+            var watch = Ui.Btn(root, "", Theme.Good, new Vector2(0f, -220f), new Vector2(620f, 170f), () =>
             {
                 continueLeft = 0f;
                 CloseOverlay();
@@ -838,12 +899,16 @@ namespace Tapzy.GameKit
                     Flash(Theme.Good, 0.25f);
                     Sfx.Great();
                 });
-            }, null, 52);
+            });
             watch.gameObject.AddComponent<Pulse>();
+            // a small "video" badge, then the word, so it reads as "watch an ad to revive"
+            var badge = Ui.Box(watch.transform, Theme.Good.Shade(0.55f), new Vector2(-170f, 6f), new Vector2(100f, 80f));
+            Kit.Draw(badge.transform, Icon.Play, new Vector2(4f, 0f), 54f, Color.white);
+            Ui.Label(watch.transform, "Revive", 72, Theme.Text, new Vector2(60f, 6f), new Vector2(360f, 110f), bold: true);
 
-            Ui.Box(root, Theme.PanelLight, new Vector2(0f, -180f), new Vector2(ContinueBarWidth, 16f));
-            continueBar = Ui.Box(root, Theme.Coin, new Vector2(0f, -180f), new Vector2(ContinueBarWidth, 16f)).rectTransform;
-            Ui.Btn(root, "No thanks", Theme.PanelLight, new Vector2(0f, -310f), new Vector2(700f, 130f), Finish);
+            var skip = Ui.Label(root, "No thanks", 48, Theme.TextDim, new Vector2(0f, -420f), new Vector2(500f, 100f), bold: true);
+            skip.raycastTarget = true;
+            Kit.Tap(skip.transform, Finish);
             continueLeft = ContinueSeconds;
         }
 

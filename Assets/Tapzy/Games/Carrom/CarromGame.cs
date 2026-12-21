@@ -25,6 +25,11 @@ namespace Tapzy.Games.Carrom
     ///
     /// Score (the phone's first player): 30 per own coin, 80 for a covered queen, 300 for winning,
     /// minus 20 per foul.
+    ///
+    /// Look pass (Dec 2026, after the reference videos): the camera looks straight down on a deep-blue
+    /// spotlight, both players sit at the top (green glow and timer ring on whoever shoots, their tally,
+    /// queen badge), a striker slider at the bottom lights up on your turn, the power arrow turns
+    /// yellow to orange to red, and the big moments are banners: COMBO SHOT!, Foul, Queen covered!, YOU WIN.
     /// </summary>
     [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "C8873A", Order = 5, DiamondLimit = 5, PassAndPlay = true, Online = true,
         MaxScorePerSecond = 3f, ScoreBase = 700f, MinDuration = 20f, MissionScore = 200)]
@@ -33,10 +38,13 @@ namespace Tapzy.Games.Carrom
         const float TurnSeconds = 20f;
         const int IdleLimit = 3;            // turns the player may sleep through against a bot before forfeiting
         const float MatchSeconds = 300f;    // Quick mode: the most points when the clock runs out
-        const float BoardFieldY = 210f;     // where the board's centre sits on the 1080 x 1920 field
+        const float BoardFieldY = 30f;      // where the board's centre sits on the 1080 x 1920 field
         const float BoardFieldWidth = 1010f;
-        const float CameraElevation = 72f;  // degrees above the board: nearly top-down, a little tilt
-        const float CameraDistance = 16f;
+        const float CameraElevation = 89.5f; // degrees above the board: straight down, so the board reads flat
+        const float PlayersY = 705f;        // the two player panels above the board
+        const float SliderY = -640f;        // the striker slider under the board
+        const float SliderHalf = 360f;
+        const float CameraDistance = 30f; // far back with a narrow lens, so the board barely shows perspective
         const float SlideBand = 0.5f;       // presses this close to your baseline slide the striker
 
         /// <summary>The board skin: a texture set from Tools/Blender/carrom.py ("red_lacquer"...).</summary>
@@ -73,11 +81,16 @@ namespace Tapzy.Games.Carrom
 
         // screen
         readonly List<Image> aimDots = new List<Image>();
-        Image ghost, powerBack, powerRing;
-        readonly Image[] avatarRing = new Image[2], avatar = new Image[2], queenBadge = new Image[2];
+        Image ghost, powerBack, powerRing, powerArrow, powerTip;
+        readonly Image[] avatarRing = new Image[2], avatar = new Image[2], queenBadge = new Image[2], avatarGlow = new Image[2];
         readonly Text[] nameText = new Text[2], tallyText = new Text[2];
         Text status;
         float ringPulse;
+        // the striker slider
+        Image sliderBar, sliderThumb;
+        bool sliderDrag;
+        float queenPunch;
+        float devPower; // screenshot tool only: hold an aim on screen
 
         struct Fx
         {
@@ -92,7 +105,7 @@ namespace Tapzy.Games.Carrom
         protected override bool World3D => true;
         // online there is no shared clock between phones, so the match runs to nine coins
         protected override float TimeLimit => OnlinePlay ? 0f : MatchSeconds;
-        protected override Color Background => Theme.Hex("221A44");
+        protected override Color Background => Theme.Hex("0A1640");
 
         static Color SeatColour(int seat) => seat == 0 ? Theme.Hex("F2E6C9") : Theme.Hex("2E2A28");
 
@@ -166,6 +179,7 @@ namespace Tapzy.Games.Carrom
                 Debug.LogError("Carrom: no model set. Run Tapzy > Setup Project.");
                 return;
             }
+            models.Spotlight(world, Theme.Hex("1C3A86"), Theme.Hex("060E28"), 26f, -0.45f); // deep blue, a pool of light under the board
             models.Spawn("Board_Surface", models.Material(models.Texture("carrom_surface_" + boardSkin), 0.45f), world);
             models.Spawn("Board_Frame", models.Material(models.Texture("carrom_frame_" + boardSkin), 0.7f), world);
             models.Spawn("Board_Pockets", models.Material(null, 0.1f, 0f, Theme.Hex("141018")), world);
@@ -221,30 +235,50 @@ namespace Tapzy.Games.Carrom
             powerRing.fillOrigin = (int)Image.Origin360.Top;
             powerBack.Show(false);
             powerRing.Show(false);
+            // the power arrow: points the way the striker will go, yellow to orange to red as the pull grows
+            powerArrow = Box(Vector2.zero, new Vector2(22f, 100f), Theme.Coin, false);
+            powerArrow.rectTransform.pivot = new Vector2(0.5f, 0f);
+            powerTip = Ui.Box(powerArrow.transform, Theme.Coin, new Vector2(0f, 100f), new Vector2(52f, 52f), null, false);
+            powerTip.SetRot(45f);
+            powerArrow.Show(false);
 
+            // the players, side by side above the board: avatar, name, pocketed count, queen badge
             for (var seat = 0; seat < 2; seat++)
             {
                 var side = seat == 0 ? -1f : 1f;
-                var at = new Vector2(side * 390f, -420f);
-                Ring(at, 156f, Theme.PanelLight);
-                avatarRing[seat] = Ring(at, 156f, Theme.Coin);
+                var at = new Vector2(side * 420f, PlayersY);
+                avatarGlow[seat] = Disc(at, 190f, Theme.Good.Alpha(0f));
+                Ring(at, 148f, Color.white.Alpha(0.15f));
+                avatarRing[seat] = Ring(at, 148f, Theme.Good);
                 avatarRing[seat].type = Image.Type.Filled;
                 avatarRing[seat].fillMethod = Image.FillMethod.Radial360;
                 avatarRing[seat].fillOrigin = (int)Image.Origin360.Top;
                 avatarRing[seat].fillClockwise = false;
-                avatar[seat] = Disc(at, 104f, SeatColour(seat));
-                Ui.Disc(avatar[seat].transform, SeatColour(seat) * 0.85f, Vector2.zero, 56f);
-                queenBadge[seat] = Disc(at + new Vector2(side * -44f, 40f), 40f, Theme.Hex("D32F2F"));
-                Ui.Label(queenBadge[seat].transform, "Q", 26, Color.white, Vector2.zero, new Vector2(40f, 40f), bold: true);
-                queenBadge[seat].Show(false);
+                avatar[seat] = Disc(at, 112f, Theme.Hex("2C4FA8"));
+                Ui.Disc(avatar[seat].transform, SeatColour(seat), Vector2.zero, 76f);
+                Ui.Disc(avatar[seat].transform, SeatColour(seat) * 0.82f, Vector2.zero, 40f);
 
                 var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
-                nameText[seat] = Ui.Label(Field, "", 36, Theme.Text, new Vector2(side * 140f, -395f), new Vector2(360f, 50f), align, null, true);
-                tallyText[seat] = Ui.Label(Field, "", 32, Theme.TextDim, new Vector2(side * 140f, -445f), new Vector2(360f, 46f), align);
+                var textX = side * 195f;
+                nameText[seat] = Ui.Label(Field, "", 34, Theme.Text, new Vector2(textX, PlayersY + 40f), new Vector2(270f, 48f), align, null, true);
+                Ui.Fit(nameText[seat], 22);
+                tallyText[seat] = Ui.Label(Field, "", 30, Theme.TextDim, new Vector2(textX, PlayersY - 12f), new Vector2(270f, 44f), align);
+                Ui.Fit(tallyText[seat], 20);
+                queenBadge[seat] = Disc(new Vector2(side * 300f, PlayersY - 70f), 46f, Theme.Hex("D32F2F"));
+                var crown = Ui.Box(queenBadge[seat].transform, Theme.Coin, new Vector2(0f, 1f), new Vector2(28f, 22f), null, false);
+                crown.sprite = Tapzy.UI.Shapes.Crown;
+                queenBadge[seat].Show(false);
             }
-            status = Label("", new Vector2(0f, -575f), 52, Theme.Text, 1040f);
-            Ui.Label(Field, "Drag along your line to place the striker", 30, Theme.TextDim, new Vector2(0f, -770f), new Vector2(1040f, 44f));
-            Ui.Label(Field, "Pull back anywhere and let go to shoot", 30, Theme.TextDim, new Vector2(0f, -815f), new Vector2(1040f, 44f));
+            status = Label("", new Vector2(0f, -545f), 50, Theme.Text, 1040f);
+
+            // the striker slider: drag it to move the striker along your line
+            sliderBar = Box(new Vector2(0f, SliderY), new Vector2(SliderHalf * 2f + 60f, 54f), Theme.Hex("8A5A2B"));
+            sliderBar.raycastTarget = false;
+            Ui.Box(sliderBar.transform, Theme.Hex("5C3A18"), Vector2.zero, new Vector2(SliderHalf * 2f + 20f, 18f));
+            sliderThumb = Disc(new Vector2(0f, SliderY), 84f, Theme.Hex("F4E6C4"));
+            Ui.Disc(sliderThumb.transform, Theme.Hex("E0873A"), Vector2.zero, 56f);
+            Ui.Disc(sliderThumb.transform, Theme.Hex("F4E6C4"), Vector2.zero, 30f);
+            Ui.Label(Field, "Slide to place the striker, then pull back to shoot", 30, Theme.TextDim, new Vector2(0f, -735f), new Vector2(1040f, 44f));
         }
 
         Image Ring(Vector2 pos, float size, Color colour)
@@ -261,7 +295,9 @@ namespace Tapzy.Games.Carrom
                 var n = table.Pocketed[CarromTable.ColourOf(seat)];
                 var pts = table.Points(seat);
                 tallyText[seat].text = n + "/" + CarromTable.CoinsEach + " coins  ·  " + pts + " pts";
+                var had = queenBadge[seat].gameObject.activeSelf;
                 queenBadge[seat].Show(table.QueenOwner == seat);
+                if (!had && table.QueenOwner == seat) queenPunch = 1f; // the queen locks in with a pop
             }
         }
 
@@ -284,6 +320,12 @@ namespace Tapzy.Games.Carrom
             {
                 status.text = Mode.play == GameMode.PassAndPlay ? names[turn] + ": your shot" : t.Again ? "Shoot again!" : "Your turn!";
                 if (match.NeedsHandOff) Pop("Pass to " + names[turn], new Vector2(0f, BoardFieldY), Theme.Coin, 84);
+                else if (!t.Again)
+                {
+                    // a turn of your own begins: a soft chime and a light tap
+                    Sfx.Play(Cue.Select, 0.5f, 1.15f);
+                    Haptics.Light();
+                }
             }
             else
             {
@@ -369,6 +411,7 @@ namespace Tapzy.Games.Carrom
             {
                 case Phase.Aim:
                     if (LocalTurn) TickInput();
+                    if (devPower > 0f && LocalTurn) ShowAim(new Vector2(0.35f, CarromTable.ForwardOf(turn)).normalized, devPower, false);
                     else if (botPlan.HasValue && match.WaitingForMove)
                     {
                         if (botHand == null) ShowAim(botPlan.Value.vel.normalized, PowerOf(botPlan.Value.vel), false);
@@ -433,6 +476,28 @@ namespace Tapzy.Games.Carrom
         {
             var board = BoardPoint(PointerScreen);
             var s = table.StrikerPiece;
+            // the slider under the board moves the striker too
+            if (PointerDown && Mathf.Abs(PointerPos.y - SliderY) < 80f && Mathf.Abs(PointerPos.x) < SliderHalf + 70f)
+            {
+                sliderDrag = true;
+                sliding = aiming = false;
+            }
+            if (sliderDrag)
+            {
+                if (PointerHeld)
+                {
+                    var x = Mathf.Clamp(PointerPos.x / SliderHalf, -1f, 1f) * CarromTable.BaseHalf;
+                    x *= ScreenSign;
+                    if (Mathf.Abs(x - lastTickX) > 0.3f)
+                    {
+                        lastTickX = x;
+                        Haptics.Tick();
+                    }
+                    table.PlaceStriker(turn, x);
+                }
+                if (!PointerHeld) sliderDrag = false;
+                return;
+            }
             if (PointerDown)
             {
                 var onLine = Mathf.Abs(board.y - CarromTable.BaseOf(turn)) < SlideBand && Mathf.Abs(board.x) < CarromTable.BaseHalf + 0.6f;
@@ -465,7 +530,11 @@ namespace Tapzy.Games.Carrom
             {
                 ShowAim(dir, power, Mode.play == GameMode.Bot && Mode.level == BotLevel.Easy);
                 var step = Mathf.FloorToInt(power * 10f);
-                if (step > powerStep) Sfx.Rise(step, 330f, 0.04f, 0.15f);
+                if (step > powerStep)
+                {
+                    Sfx.Rise(step, 330f, 0.04f, 0.15f);
+                    if (step >= 7) Haptics.Tick(); // the red zone ticks under the thumb
+                }
                 powerStep = step;
             }
             else HideAim();
@@ -481,6 +550,9 @@ namespace Tapzy.Games.Carrom
             }
             else ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot { x = s.pos.x, vel = dir * Mathf.Lerp(CarromTable.MinShot, CarromTable.MaxShot, power) });
         }
+
+        /// <summary>1 while the board's +x runs to the right of the screen, -1 while the view is turned round.</summary>
+        float ScreenSign => Mathf.Cos(yaw * Mathf.Deg2Rad) >= 0f ? 1f : -1f;
 
         static float PowerOf(Vector2 vel) => Mathf.InverseLerp(CarromTable.MinShot, CarromTable.MaxShot, vel.magnitude);
 
@@ -500,22 +572,17 @@ namespace Tapzy.Games.Carrom
             }
 
             Sfx.Play(Cue.Thunk, 0.85f, 0.95f); // a soft wooden thud into the pocket
-            Haptics.Strong();
+            Sfx.Rise(potsThisShot * 3, 660f, 0.06f, 0.14f);
+            Haptics.Medium();
             AddRim(at);
             potsThisShot++;
             Pop("+1", field + new Vector2(0f, 70f), Theme.Good, 64);
-            if (potsThisShot == 2)
-            {
-                Pop("Double!", new Vector2(0f, BoardFieldY + 120f), Theme.Coin, 96);
-                Sfx.Play(Cue.Jingle, 0.8f);
-            }
+            if (potsThisShot == 2) Banner("COMBO SHOT!", BannerKind.Combo, null, BoardFieldY + 120f, 0.9f);
             else if (potsThisShot >= 3)
             {
-                Pop("Triple!", new Vector2(0f, BoardFieldY + 120f), Theme.Coin, 110);
+                Banner("COMBO SHOT x" + potsThisShot + "!", BannerKind.Combo, null, BoardFieldY + 120f, 0.9f);
                 Burst(field, Theme.Coin, 26, 700f, 26f, 0.8f);
                 Flash(Theme.Coin, 0.25f);
-                Sfx.Play(Cue.Jingle, 0.85f);
-                Sfx.Play(Cue.PowerUp, 0.6f);
             }
             if (p.kind == CarromTable.Queen)
             {
@@ -535,17 +602,14 @@ namespace Tapzy.Games.Carrom
             var points = 0;
             if (o.foul)
             {
-                Pop("Foul!", centre + new Vector2(0f, 80f), Theme.Bad, 100);
-                Sfx.Play(Cue.Error, 0.75f);
-                if (mine) Haptics.Medium();
+                var back = o.penaltyCoins > 0 ? "  ·  " + o.penaltyCoins + " coin back to the centre" : "";
+                Banner("Foul", BannerKind.Foul, "Potting the striker is a foul" + back, centre.y + 60f, 1.3f, mine || Mode.play != GameMode.Online);
                 if (mine) Score -= 20;
             }
             if (o.queenCovered)
             {
-                Pop("Queen covered!", centre, Theme.Coin, 90);
-                Sfx.Play(Cue.Jingle, 0.85f);
+                Banner("Queen covered!", BannerKind.Info, null, centre.y - 60f, 1.0f);
                 Sfx.Play(Cue.Glass, 0.7f);
-                Haptics.Medium();
                 points += 80;
             }
             else if (o.queenReturned && !o.foul) Pop("The queen goes back", centre, Theme.TextDim, 64);
@@ -577,19 +641,13 @@ namespace Tapzy.Games.Carrom
             won = winner == MySeat;
             status.text = "";
             HideAim();
-            Box(new Vector2(0f, BoardFieldY), new Vector2(940f, 280f), Theme.Dark.Alpha(0.92f));
-            Label(message, new Vector2(0f, BoardFieldY), 88, won ? Theme.Coin : Theme.Text, 900f);
+            // a win (or a pass-and-play winner) gets the gold banner and confetti; a loss or a draw a quiet strip
+            var celebrate = won || (Mode.play == GameMode.PassAndPlay && winner >= 0);
+            Banner(message, celebrate ? BannerKind.Win : BannerKind.Lose, null, BoardFieldY, 2.0f);
             if (won)
             {
                 Score += 300;
                 Flash(Theme.Good, 0.3f);
-                Sfx.Play(Cue.Win, 0.9f);
-                Haptics.Strong();
-            }
-            else
-            {
-                Sfx.Play(Cue.Fall, 0.8f);
-                Haptics.Medium();
             }
         }
 
@@ -707,8 +765,35 @@ namespace Tapzy.Games.Carrom
             powerBack.SetSize(size, size);
             powerRing.SetSize(size, size);
             powerRing.fillAmount = power;
-            powerRing.color = Color.Lerp(Theme.Good, Theme.Bad, power);
+            var heat = PowerColour(power);
+            powerRing.color = heat;
+            powerBack.color = Color.white.Alpha(0.14f);
+
+            // the arrow from the striker along the shot, longer and hotter the harder the pull
+            var ahead = WorldToField(cam, World(s.pos + dir));
+            var screenDir = (ahead - centre).normalized;
+            powerArrow.Show(true);
+            powerArrow.SetPos(centre + screenDir * (r + 8f));
+            powerArrow.SetSize(22f, 60f + 200f * power);
+            powerArrow.SetRot(Mathf.Atan2(screenDir.y, screenDir.x) * Mathf.Rad2Deg - 90f);
+            powerArrow.color = heat;
+            powerTip.color = heat;
+            powerTip.SetPos(0f, 60f + 200f * power);
         }
+
+        /// <summary>Screenshot tool only (DevCapture): a strong aim held on screen and a combo banner.</summary>
+        void DevShowcase()
+        {
+            devPower = 0.85f;
+            match.TurnSeconds = TurnSeconds;
+            match.Timer.Start(TurnSeconds);
+            Banner("COMBO SHOT!", BannerKind.Combo, null, BoardFieldY + 120f, 2f, false);
+        }
+
+        /// <summary>Yellow, then orange, then red as the shot gets harder.</summary>
+        static Color PowerColour(float power) => power < 0.5f
+            ? Color.Lerp(Theme.Hex("FFD54A"), Theme.Hex("FF8A1F"), power / 0.5f)
+            : Color.Lerp(Theme.Hex("FF8A1F"), Theme.Hex("F03A2E"), (power - 0.5f) / 0.5f);
 
         void HideAim()
         {
@@ -716,6 +801,7 @@ namespace Tapzy.Games.Carrom
             ghost.Show(false);
             powerBack.Show(false);
             powerRing.Show(false);
+            powerArrow.Show(false);
         }
 
         /// <summary>Framed every frame, in every state, so the board is right behind the start screen too.</summary>
@@ -754,18 +840,32 @@ namespace Tapzy.Games.Carrom
             if (strikerMat != null)
                 strikerMat.SetColor("_BaseColor", phase == Phase.Aim && LocalTurn && table.StrikerBlocked ? Theme.Bad : strikerTint);
 
-            // whose turn: the timer ring round their avatar drains, and pulses in the last five seconds
+            // whose turn: a green glow and a timer ring that drains, pulsing red in the last five seconds
             ringPulse = Mathf.Max(0f, ringPulse - dt * 3f);
+            queenPunch = Mathf.Max(0f, queenPunch - dt * 2.5f);
             for (var seat = 0; seat < 2; seat++)
             {
                 var active = seat == turn && phase != Phase.Over;
                 var waiting = active && match.WaitingForMove;
                 avatarRing[seat].fillAmount = waiting ? match.Timer.Fraction : active ? 1f : 0f;
-                avatarRing[seat].color = waiting && match.Timer.Warning ? Theme.Bad : Theme.Coin;
+                avatarRing[seat].color = waiting && match.Timer.Warning ? Theme.Bad : Theme.Good;
                 var punch = waiting && match.Timer.Warning ? ringPulse * 0.12f : 0f;
                 avatarRing[seat].SetScale(1f + punch);
                 avatar[seat].SetScale(active ? 1f + punch : 0.86f);
+                avatarGlow[seat].color = Theme.Good.Alpha(active ? 0.22f + 0.1f * Mathf.Sin(Elapsed * 5f) : 0f);
                 nameText[seat].color = active ? Theme.Text : Theme.TextDim;
+                queenBadge[seat].SetScale(1f + 0.5f * queenPunch);
+            }
+
+            // the slider follows the striker: lit wood on your turn, dimmed otherwise
+            if (sliderThumb != null)
+            {
+                var mine = phase == Phase.Aim && LocalTurn;
+                var x = strikerShownX / CarromTable.BaseHalf * SliderHalf;
+                x *= ScreenSign;
+                sliderThumb.SetPos(Mathf.Clamp(x, -SliderHalf, SliderHalf), SliderY);
+                sliderBar.color = mine ? Theme.Hex("C8873A") : Theme.Hex("5A4A3E").Alpha(0.6f);
+                sliderThumb.color = Theme.Hex("F4E6C4").Alpha(mine ? 1f : 0.45f);
             }
 
             for (var i = fx.Count - 1; i >= 0; i--)

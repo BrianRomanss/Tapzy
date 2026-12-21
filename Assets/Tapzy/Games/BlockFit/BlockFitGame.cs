@@ -17,19 +17,32 @@ namespace Tapzy.Games.BlockFit
     /// up before the drop; cleared blocks pop one by one with a rising note; "Combo x3" grows and
     /// shakes harder each step; "Double!", "Triple!", "Mega!"; confetti on a Perfect Clear; the
     /// background pulses red when the grid is over 75% full.
+    ///
+    /// Look pass (Dec 2026, after the reference videos): blue backdrop, dark navy board, glossy
+    /// bevelled blocks, crown + best score, a rainbow glow round lines about to clear, cleared blocks
+    /// taking the placed piece's colour, stars on multi-line clears, praise words, a diamond glow
+    /// behind the score that brightens with the combo, "Legendary Comeback" when a crowded board is
+    /// rescued, and a revive (rewarded ad) that clears the three fullest rows.
     /// </summary>
     [MiniGame("block_fit", "Block Burst", Kind = "Arcade", Colour = "4A6CF7", Order = 1, DiamondLimit = 5, Target1 = 1500, Target2 = 4000,
         MaxScorePerSecond = 60f, ScoreBase = 600f, MinDuration = 5f, MissionScore = 250)]
     public class BlockFitGame : MiniGameBase
     {
+        /// <summary>The default blocks: seven bright, saturated colours that read well on the navy board.</summary>
+        static readonly Color[] Bright = Hexes("EF4747", "9B51E0", "2BB8EA", "3CC45A", "F5841F", "F7C21B", "3E74E8");
+
         /// <summary>Block colours: the Blocks skin's palette (colour only; blocks have no colour rules).</summary>
-        Color[] palette = Theme.Palette;
+        Color[] palette = Bright;
+
+        static readonly Color Backdrop = Theme.Hex("3A5DB8");
+        static readonly Color BoardColour = Theme.Hex("1B244F");
+        static readonly Color EmptyCell = Theme.Hex("222D5E");
 
         static Color[] Hexes(params string[] hex) => System.Array.ConvertAll(hex, Theme.Hex);
 
         const int N = 8;
         const float Pitch = 120f;
-        const float CellSize = 112f;
+        const float CellSize = 114f;
         const float TrayScale = 0.5f;
         const float TrayY = -640f;
         const float PickRadius = 170f;
@@ -37,7 +50,9 @@ namespace Tapzy.Games.BlockFit
         const int PerfectBonus = 300;
         const float DangerFill = 0.75f;
         const float PopGap = 0.028f;
-        static readonly Vector2 GridCentre = new Vector2(0f, 180f);
+        static readonly Vector2 GridCentre = new Vector2(0f, 120f);
+        const int ComebackFill = 40; // blocks on the board (of 64) that make a multi-line clear a comeback
+        const float ComebackGap = 15f;
         static readonly float[] SlotX = { -340f, 0f, 340f };
 
         // Rows top to bottom, 'X' = filled. Every orientation is listed explicitly.
@@ -63,7 +78,7 @@ namespace Tapzy.Games.BlockFit
         }
 
         /// <summary>A cleared block waiting for its turn to pop.</summary>
-        class PendingPop { public int x, y, step; public float delay; public Color color; }
+        class PendingPop { public int x, y, step; public float delay; public Color color; public Image star; }
 
         readonly Image[,] cellImages = new Image[N, N];
         readonly Color[,] cellColours = new Color[N, N];
@@ -83,8 +98,17 @@ namespace Tapzy.Games.BlockFit
         const float GreyTime = 1.4f;
         Image danger;
         float dangerLevel;
+        // look pass: line glows (rows 0..7, then columns), the combo diamond behind the score
+        readonly Image[] lineGlow = new Image[2 * N];
+        readonly float[] glowFlash = new float[2 * N];
+        readonly bool[] glowLit = new bool[2 * N];
+        Image comboGlow, comboCore;
+        float comboPunchLocal, lastComeback = -99f;
 
         protected override string Hint => "Drag shapes. Fill lines.";
+        protected override Color Background => Backdrop;
+        protected override bool CrownBest => true;
+        protected override bool AllowContinue => true;
 
         static Vector2Int[][] BuildShapes()
         {
@@ -119,31 +143,51 @@ namespace Tapzy.Games.BlockFit
                 "jelly_blocks" => Hexes("FF4D8D", "4DD8FF", "7CFF8A", "FFE14D", "C07CFF", "FF9A4D"),
                 "neon_blocks" => Hexes("FF2BD6", "00F0FF", "39FF14", "FFF000", "B026FF", "FF6A00"),
                 "galaxy_blocks" => Hexes("6E3BD8", "3A2A8C", "9B5CFF", "2F5BD3", "C04AE0", "5B3FD0"),
-                _ => Theme.Palette
+                _ => Bright
             };
             danger = Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Theme.Bad.Alpha(0f), false);
             danger.raycastTarget = false;
-            Box(GridCentre, new Vector2(N * Pitch + 30f, N * Pitch + 30f), Theme.Dark);
+            // the board: a soft light rim, the navy tray, then a glow strip for every row and column
+            Box(GridCentre, new Vector2(N * Pitch + 46f, N * Pitch + 46f), Color.white.Alpha(0.12f));
+            Box(GridCentre, new Vector2(N * Pitch + 28f, N * Pitch + 28f), BoardColour);
+            for (var i = 0; i < N; i++)
+            {
+                lineGlow[i] = Box(new Vector2(GridCentre.x, CellPos(0, i).y), new Vector2(N * Pitch + 22f, Pitch + 14f), Color.clear);
+                lineGlow[N + i] = Box(new Vector2(CellPos(i, 0).x, GridCentre.y), new Vector2(Pitch + 14f, N * Pitch + 22f), Color.clear);
+            }
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
             {
-                cellColours[x, y] = Theme.Panel;
-                cellImages[x, y] = Box(CellPos(x, y), new Vector2(CellSize, CellSize), Theme.Panel);
+                cellImages[x, y] = Box(CellPos(x, y), new Vector2(CellSize, CellSize), EmptyCell, false);
+                Paint(x, y, EmptyCell);
             }
             for (var i = 0; i < 9; i++)
             {
-                var g = Box(Vector2.zero, new Vector2(CellSize, CellSize), Color.white);
+                var g = Box(Vector2.zero, new Vector2(CellSize, CellSize), Color.white, false);
+                Bevel(g);
                 g.Show(false);
                 ghost.Add(g);
             }
+            // a diamond behind the score that glows brighter, and shifts from blue to cyan, as a combo builds
+            comboGlow = Ui.Box(HudRoot, Theme.Diamond.Alpha(0f), ScorePos, new Vector2(170f, 170f), Ui.Top, false);
+            comboGlow.SetRot(45f);
+            comboCore = Ui.Box(comboGlow.transform, Color.white.Alpha(0f), Vector2.zero, new Vector2(110f, 110f), null, false);
+            comboGlow.transform.SetAsFirstSibling();
             Deal();
             RefreshTray();
+        }
+
+        static void Bevel(Image img)
+        {
+            img.sprite = Tapzy.UI.Shapes.Bevel;
+            img.type = Image.Type.Sliced;
         }
 
         protected override void OnTick(float dt)
         {
             TickPops(dt);
             TickDanger(dt);
+            TickGlow(dt);
             if (gameOver)
             {
                 endTimer -= dt;
@@ -153,7 +197,7 @@ namespace Tapzy.Games.BlockFit
                 {
                     var y = N - 1 - greyRows;
                     for (var x = 0; x < N; x++)
-                        if (filled[x, y]) cellImages[x, y].color = Color.Lerp(cellColours[x, y], Theme.PanelLight, 0.75f);
+                        if (filled[x, y]) cellImages[x, y].color = Color.Lerp(cellColours[x, y], Theme.Hex("6B7394"), 0.8f);
                     Sfx.Rise(N - greyRows, 260f, 0.05f, 0.14f);
                     greyRows++;
                 }
@@ -290,8 +334,12 @@ namespace Tapzy.Games.BlockFit
                         if (row) would[j, i] = true;
                         if (col) would[i, j] = true;
                     }
+                    glowLit[i] = row;
+                    glowLit[N + i] = col;
                 }
             }
+            else
+                for (var i = 0; i < glowLit.Length; i++) glowLit[i] = false;
             var glow = 0.65f + 0.35f * Mathf.Abs(Mathf.Sin(Elapsed * 10f));
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
@@ -309,10 +357,18 @@ namespace Tapzy.Games.BlockFit
             }
         }
 
+        /// <summary>Colours a cell: a glossy block, or a flat empty square when given <see cref="EmptyCell"/>.</summary>
         void Paint(int x, int y, Color c)
         {
             cellColours[x, y] = c;
-            cellImages[x, y].color = c;
+            var img = cellImages[x, y];
+            img.color = c;
+            if (c == EmptyCell)
+            {
+                img.sprite = null;
+                img.type = Image.Type.Simple;
+            }
+            else Bevel(img);
         }
 
         void Place(int index, Vector2Int origin)
@@ -334,7 +390,7 @@ namespace Tapzy.Games.BlockFit
             Destroy(p.node.gameObject);
             tray[index] = null;
 
-            if (!ClearLines(mid))
+            if (!ClearLines(mid, p.color))
             {
                 Pop("+" + p.cells.Length, mid, p.color, 48);
                 if (combo >= 2) BreakCombo(); // a combo break fades quietly
@@ -359,10 +415,13 @@ namespace Tapzy.Games.BlockFit
         }
 
         /// <summary>Clears full lines. Returns false when nothing cleared.</summary>
-        bool ClearLines(Vector2 where)
+        bool ClearLines(Vector2 where, Color pieceColour)
         {
             var clear = new bool[N, N];
             var lines = 0;
+            var before = 0;
+            foreach (var f in filled) if (f) before++;
+            var cleared = new bool[2 * N];
             for (var i = 0; i < N; i++)
             {
                 bool row = true, col = true;
@@ -378,17 +437,31 @@ namespace Tapzy.Games.BlockFit
                 }
                 if (row) lines++;
                 if (col) lines++;
+                cleared[i] = row;
+                cleared[N + i] = col;
             }
             if (lines == 0) return false;
 
-            // blocks pop one by one, left to right, each a note higher
+            // the cleared lines flash their glow
+            for (var i = 0; i < cleared.Length; i++) if (cleared[i]) glowFlash[i] = 0.5f;
+
+            // the cleared blocks take the placed piece's colour for a beat, then pop one by one,
+            // left to right, each a note higher; a multi-line clear puts a star on every one
             var step = 0;
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
             {
                 if (!clear[x, y]) continue;
                 filled[x, y] = false;
-                popQueue.Add(new PendingPop { x = x, y = y, step = step, delay = step * PopGap, color = cellColours[x, y] });
+                Paint(x, y, pieceColour);
+                cellImages[x, y].SetScale(1.1f);
+                Image star = null;
+                if (lines >= 2)
+                {
+                    star = Box(CellPos(x, y), new Vector2(70f, 70f), Color.white, false);
+                    star.sprite = Tapzy.UI.Shapes.Star;
+                }
+                popQueue.Add(new PendingPop { x = x, y = y, step = step, delay = 0.12f + step * PopGap, color = pieceColour, star = star });
                 step++;
             }
 
@@ -400,13 +473,14 @@ namespace Tapzy.Games.BlockFit
             Sfx.Play(Cue.Whoosh, 0.6f, 1f + 0.15f * lines);
             Flash(Color.white, 0.12f);
             if (combo >= 2) Sfx.Play(Cue.PowerUp, 0.5f, 0.85f + 0.1f * Mathf.Min(combo, 8), false);
-            Pop("+" + points, where + new Vector2(0f, 60f), Theme.Text, 84);
-            if (combo >= 2) ShowCombo(combo);
+            Pop("+" + points, where + new Vector2(0f, 60f), Theme.Text, 84 + 14 * Mathf.Min(lines, 4), 0.9f);
+            if (combo >= 2) ShowCombo(combo, "Combo ");
+            comboPunchLocal = 1f;
 
+            if (lines >= 2 || combo >= 3)
+                Praise(Mathf.Min(lines - 1 + (combo >= 3 ? 1 : 0) + (combo >= 5 ? 1 : 0), 5), GridCentre + new Vector2(0f, 160f));
             if (lines >= 2)
             {
-                var word = lines == 2 ? "Double!" : lines == 3 ? "Triple!" : "Mega!";
-                Pop(word, GridCentre + new Vector2(0f, 160f), lines >= 4 ? Theme.Flame : Theme.Coin, 110);
                 Flash(Color.white, 0.18f + 0.05f * lines);
                 HitStop(0.04f + 0.01f * lines);
                 Shake(8f + 4f * lines, 0.25f);
@@ -419,13 +493,19 @@ namespace Tapzy.Games.BlockFit
             if (empty)
             {
                 Score += PerfectBonus;
-                Pop("Perfect Clear! +" + PerfectBonus, GridCentre, Theme.Coin, 96);
+                Banner("PERFECT CLEAR!", BannerKind.Gold, "+" + PerfectBonus, GridCentre.y + 120f);
+                Confetti();
                 for (var i = 0; i < palette.Length; i++)
                     Burst(GridCentre + new Vector2(Rand(-380f, 380f), Rand(-200f, 300f)), palette[i], 16, 900f, 26f, 1.1f, 1400f);
                 Flash(Theme.Coin, 0.4f);
                 HitStop(0.08f);
-                Haptics.Strong();
-                Sfx.Play(Cue.Win, 0.9f);
+            }
+            else if (before >= ComebackFill && lines >= 2 && Elapsed - lastComeback > ComebackGap)
+            {
+                // a crowded board rescued by a big clear
+                lastComeback = Elapsed;
+                Banner("Legendary Comeback", BannerKind.Gold, null, GridCentre.y + 120f);
+                Flash(Theme.Coin, 0.3f);
             }
             return true;
         }
@@ -439,8 +519,13 @@ namespace Tapzy.Games.BlockFit
                 if (p.delay > 0f) continue;
                 popQueue.RemoveAt(i);
                 Burst(CellPos(p.x, p.y), p.color, 6, 380f, 22f, 0.45f, 900f);
+                if (p.star != null)
+                {
+                    Burst(CellPos(p.x, p.y), Color.white, 4, 300f, 14f, 0.4f);
+                    Destroy(p.star.gameObject);
+                }
                 Sfx.Rise(p.step, 520f, 0.04f, 0.16f);
-                if (!filled[p.x, p.y]) Paint(p.x, p.y, Theme.Panel); // unless a new piece already sits there
+                if (!filled[p.x, p.y]) Paint(p.x, p.y, EmptyCell); // unless a new piece already sits there
             }
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
@@ -449,6 +534,92 @@ namespace Tapzy.Games.BlockFit
                 var s = img.transform.localScale.x;
                 if (s != 1f) img.SetScale(Mathf.MoveTowards(s, 1f, dt * 1.5f));
             }
+        }
+
+        /// <summary>Line glows (rainbow while a line would clear, a bright flash when it does) and the combo diamond.</summary>
+        void TickGlow(float dt)
+        {
+            for (var i = 0; i < lineGlow.Length; i++)
+            {
+                glowFlash[i] = Mathf.Max(0f, glowFlash[i] - dt);
+                var hue = Mathf.Repeat(Elapsed * 0.6f + i * 0.07f, 1f);
+                var rainbow = Color.HSVToRGB(hue, 0.55f, 1f);
+                var a = glowFlash[i] > 0f ? glowFlash[i] / 0.5f : glowLit[i] && dragging >= 0 ? 0.55f + 0.3f * Mathf.Sin(Elapsed * 12f) : 0f;
+                lineGlow[i].color = rainbow.Alpha(a);
+            }
+            if (comboGlow == null) return;
+            comboPunchLocal = Mathf.Max(0f, comboPunchLocal - dt * 3f);
+            var level = Mathf.Clamp01(combo / 6f);
+            var want = combo >= 1 ? 0.25f + 0.45f * level : 0f;
+            var colour = Color.Lerp(Theme.Hex("3E74E8"), Theme.Diamond, level);
+            var current = comboGlow.color.a;
+            comboGlow.color = colour.Alpha(Mathf.MoveTowards(current, want, dt * 1.5f));
+            comboCore.color = Color.white.Alpha(comboGlow.color.a * 0.35f);
+            comboGlow.SetScale(1f + 0.25f * comboPunchLocal + 0.04f * Mathf.Sin(Elapsed * 4f) * level);
+        }
+
+        /// <summary>The revive: the three fullest rows are cleared, the board lights up again, and the tray is dealt afresh if nothing fits.</summary>
+        protected override void OnContinue()
+        {
+            gameOver = false;
+            greyRows = 0;
+            var rows = new List<int>();
+            for (var y = 0; y < N; y++) rows.Add(y);
+            rows.Sort((a, b) => Count(b).CompareTo(Count(a)));
+            for (var r = 0; r < 3; r++)
+            {
+                var y = rows[r];
+                for (var x = 0; x < N; x++)
+                {
+                    if (!filled[x, y]) continue;
+                    filled[x, y] = false;
+                    Burst(CellPos(x, y), cellColours[x, y], 5, 380f, 20f, 0.45f, 900f);
+                    Paint(x, y, EmptyCell);
+                }
+                glowFlash[y] = 0.5f;
+            }
+            for (var x = 0; x < N; x++)
+            for (var y = 0; y < N; y++)
+                Paint(x, y, filled[x, y] ? cellColours[x, y] : EmptyCell); // undo the grey-out
+            var fits = false;
+            foreach (var t in tray) fits |= t != null && FitsAnywhere(t.cells);
+            if (!fits)
+            {
+                for (var i = 0; i < tray.Length; i++)
+                    if (tray[i] != null)
+                    {
+                        Destroy(tray[i].node.gameObject);
+                        tray[i] = null;
+                    }
+                Deal();
+            }
+            RefreshTray();
+            Shake(10f, 0.2f);
+
+            int Count(int y)
+            {
+                var n = 0;
+                for (var x = 0; x < N; x++) if (filled[x, y]) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Screenshot tool only (DevCapture): a half-full board with a line one block short, and a combo going.</summary>
+        void DevShowcase()
+        {
+            var rnd = new System.Random(7);
+            for (var x = 0; x < N; x++)
+            for (var y = 0; y < N; y++)
+            {
+                var on = y == 3 ? x != 5 : y < 3 ? rnd.NextDouble() < 0.7 : y < 6 && rnd.NextDouble() < 0.35;
+                if (!on) continue;
+                filled[x, y] = true;
+                Paint(x, y, palette[(x * 3 + y * 5) % palette.Length]);
+            }
+            combo = 3;
+            glowLit[3] = true;
+            dragging = 0;
+            RefreshTray();
         }
 
         /// <summary>Over 75% full, the background slowly pulses red.</summary>
@@ -505,7 +676,9 @@ namespace Tapzy.Games.BlockFit
             foreach (var c in cells)
             {
                 var local = new Vector2((c.x - (p.w - 1) * 0.5f) * Pitch, (c.y - (p.h - 1) * 0.5f) * Pitch);
-                p.images.Add(Ui.Box(p.node, p.color, local, new Vector2(CellSize, CellSize)));
+                var img = Ui.Box(p.node, p.color, local, new Vector2(CellSize, CellSize), null, false);
+                Bevel(img);
+                p.images.Add(img);
             }
             return p;
         }

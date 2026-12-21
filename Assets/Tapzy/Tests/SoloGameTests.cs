@@ -61,6 +61,46 @@ namespace Tapzy.Tests
             Round.Abandon();
         }
 
+        /// <summary>Block Burst's revive clears the three fullest rows, lifts the game over, and leaves a piece that fits.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator BlockBurstReviveClearsThreeRows()
+        {
+            Round.Begin("block_fit", 99, RoundMode.Solo, r => { }, () => { });
+            SceneManager.LoadScene("Game_BlockFit");
+            yield return null;
+            yield return null;
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Instance;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("Build", Any).Invoke(game, new object[] { 0 });
+            var t = game.GetType();
+            var filled = (bool[,])t.GetField("filled", Any).GetValue(game);
+            // a full board but one hole per row, so nothing clears by itself
+            for (var x = 0; x < 8; x++)
+            for (var y = 0; y < 8; y++)
+                filled[x, y] = x != y;
+            t.GetField("gameOver", Any).SetValue(game, true);
+
+            t.GetMethod("OnContinue", Any).Invoke(game, null);
+
+            var emptyRows = 0;
+            var anyFits = false;
+            for (var y = 0; y < 8; y++)
+            {
+                var empty = true;
+                for (var x = 0; x < 8; x++) empty &= !filled[x, y];
+                if (empty) emptyRows++;
+            }
+            Assert.AreEqual(3, emptyRows, "the three fullest rows are cleared");
+            Assert.IsFalse((bool)t.GetField("gameOver", Any).GetValue(game), "play goes on");
+            var tray = (Array)t.GetField("tray", Any).GetValue(game);
+            var fits = t.GetMethod("FitsAnywhere", Any);
+            foreach (var p in tray)
+                if (p != null) anyFits |= (bool)fits.Invoke(game, new[] { p.GetType().GetField("cells").GetValue(p) });
+            Assert.IsTrue(anyFits, "at least one offered piece fits after the revive");
+            yield return null;
+            Round.Abandon();
+        }
+
         /// <summary>A slice swaps the 3D fruit for its two pre-cut halves, fully dressed, which fly apart.</summary>
         [UnityTest, Timeout(60000)]
         public IEnumerator JuiceSlashSlicesFruitIntoTwoHalves()

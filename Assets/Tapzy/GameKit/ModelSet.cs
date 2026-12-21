@@ -57,6 +57,36 @@ namespace Tapzy.GameKit
             return m;
         }
 
+        /// <summary>
+        /// A wide floor under a table (look pass, Dec 2026): dark at the edges with a soft pool of light in
+        /// the middle, stretched <paramref name="stretch"/> times along z. Lit like the table, so it takes its shadow.
+        /// </summary>
+        public GameObject Spotlight(Transform parent, Color inner, Color outer, float size, float y, float stretch = 1f)
+        {
+            const int px = 128;
+            var tex = new Texture2D(px, px, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var colours = new Color[px * px];
+            for (var j = 0; j < px; j++)
+            for (var i = 0; i < px; i++)
+            {
+                var d = new Vector2((i - px * 0.5f) / (px * 0.5f), (j - px * 0.5f) / (px * 0.38f)).magnitude;
+                colours[j * px + i] = Color.Lerp(inner, outer, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(d)));
+            }
+            tex.SetPixels(colours);
+            tex.Apply();
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            floor.name = "Spotlight";
+            Destroy(floor.GetComponent<Collider>());
+            floor.transform.SetParent(parent, false);
+            floor.transform.localPosition = new Vector3(0f, y, 0f);
+            floor.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            floor.transform.localScale = new Vector3(size, size * stretch, 1f);
+            var renderer = floor.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = Material(tex, 0f);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return floor;
+        }
+
         /// <summary>A game object showing one mesh of the set.</summary>
         public GameObject Spawn(string mesh, Material material, Transform parent, string name = null) =>
             Spawn(mesh, new[] { material }, parent, name);
