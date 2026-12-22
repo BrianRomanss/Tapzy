@@ -135,8 +135,7 @@ namespace Tapzy.Games.JuiceSlash
             back.worldCamera = cam;
             back.planeDistance = 40f;
             splatLayer = Ui.Node(back.transform, "Splats", Vector2.zero, new Vector2(Ui.W, Ui.H));
-            tint = Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Theme.Diamond.Alpha(0f), false);
-            tint.raycastTarget = false;
+            tint = Wash();
             if (!Timed)
                 for (var i = 0; i < MaxLives; i++)
                     hearts.Add(Disc(new Vector2(-440f + i * 70f, 700f), 50f, Theme.Bad));

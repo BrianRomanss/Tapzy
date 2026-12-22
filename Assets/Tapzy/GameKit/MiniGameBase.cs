@@ -461,6 +461,23 @@ namespace Tapzy.GameKit
             UpdateClock();
         }
 
+        /// <summary>
+        /// A colour over the whole screen but under everything in the Field, starting clear. Use it rather than
+        /// a Box in the Field, which is 1920 high and leaves the top and bottom of a taller phone untouched.
+        /// </summary>
+        protected Image Wash()
+        {
+            var layer = Ui.Fill(Field.parent, "Wash");
+            layer.SetSiblingIndex(Field.GetSiblingIndex());
+            var img = layer.gameObject.AddComponent<Image>();
+            img.color = Color.clear;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        /// <summary>Changes the backdrop picture, for games whose look depends on a skin or a theme.</summary>
+        protected void SetBackdrop(string artName) => Ui.Backdrop(canvas.transform.Find("Background").GetComponent<Image>(), artName);
+
         void BuildCanvas()
         {
             canvas = Ui.Canvas("GameCanvas", 0);

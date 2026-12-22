@@ -61,6 +61,33 @@ namespace Tapzy.Tests
             Round.Abandon();
         }
 
+        /// <summary>Snakes & Ladders: each theme has its backdrop, the two dice games have icons, and the winner is crowned on 100 before the match reports.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator SnakesWinnerIsCrowned()
+        {
+            foreach (var art in new[] { "snakes_bg_jungle", "snakes_bg_candy", "snakes_bg_space", "snakes_bg_desert", "tile_snakes_ladders", "tile_ludo" })
+                Assert.IsTrue(Tapzy.UI.Art.Has(art), art);
+            const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Instance;
+            GameResult? result = null;
+            Round.Begin("snakes_ladders", 4242, RoundMode.SamePhone(2, 0), r => result = r, () => { });
+            SceneManager.LoadScene("Game_SnakesLadders");
+            yield return null;
+            yield return null;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("CloseOverlay", Any).Invoke(game, null);
+            var state = typeof(MiniGameBase).GetField("state", Any);
+            state.SetValue(game, Enum.ToObject(state.FieldType, 1));
+            var type = game.GetType();
+            type.GetMethod("DevFinish", Any).Invoke(game, null);
+            Assert.AreEqual(0, (int)type.GetField("champion", Any).GetValue(game));
+            var tokens = (UnityEngine.UI.Image[])type.GetField("tokens", Any).GetValue(game);
+            Assert.IsNotNull(tokens[0].transform.Find("Crown"), "the winner wears the crown");
+            Assert.IsNull(tokens[1].transform.Find("Crown"));
+            for (var t = 0f; t < 10f && result == null; t += Time.unscaledDeltaTime) yield return null;
+            Assert.IsNotNull(result, "the match then ends on its own");
+            Assert.IsTrue(result.Value.won);
+        }
+
         /// <param name="seconds">Real seconds to play (at 3x speed). Physics games need longer: every shot rolls out.</param>
         static IEnumerator Play(string gameId, string scene, int seats, int variant, float seconds = 15f)
         {

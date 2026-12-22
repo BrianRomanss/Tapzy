@@ -148,8 +148,7 @@ namespace Tapzy.Games.BlockFit
                 "galaxy_blocks" => Hexes("6E3BD8", "3A2A8C", "9B5CFF", "2F5BD3", "C04AE0", "5B3FD0"),
                 _ => Bright
             };
-            danger = Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Theme.Bad.Alpha(0f), false);
-            danger.raycastTarget = false;
+            danger = Wash();
             // the board: a soft light rim, the navy tray, then a glow strip for every row and column
             Box(GridCentre, new Vector2(N * Pitch + 46f, N * Pitch + 46f), Color.white.Alpha(0.12f));
             Box(GridCentre, new Vector2(N * Pitch + 28f, N * Pitch + 28f), BoardColour);

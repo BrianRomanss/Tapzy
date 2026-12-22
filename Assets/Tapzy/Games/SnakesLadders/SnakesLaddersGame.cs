@@ -15,7 +15,8 @@ namespace Tapzy.Games.SnakesLadders
     ///
     /// Feel (GDD): the snake swallow gets the most animation time; the camera follows the active
     /// token and zooms out between turns; "Phew!" one square before a snake head, "So close!" one
-    /// square before a ladder. Three board themes rotate weekly.
+    /// square before a ladder. The free board themes rotate weekly, and each has its own backdrop
+    /// (ArtPrompts/draw_snakes.py). The winner is crowned on square 100 and dances there.
     ///
     /// Score (the phone's first player): 5 per square gained (ladders included), 300 for winning plus 5 per square of lead.
     /// </summary>
@@ -134,6 +135,8 @@ namespace Tapzy.Games.SnakesLadders
         Ladder climbing;
         int climbRung;
         bool won;
+        int champion = -1;       // the seat that won, once somebody has
+        float fireworkLeft;
         System.Action afterPause;
 
         RectTransform board;
@@ -183,6 +186,7 @@ namespace Tapzy.Games.SnakesLadders
                 : Themes[((week % FreeThemes) + FreeThemes) % FreeThemes];
             snakeColours = SkinOf("Snake") == "coral_snakes" ? CoralSnakes : SkinOf("Snake") == "neon_snakes" ? NeonSnakes : look.snakes;
             dieTint = SkinColour("Dice") ?? Color.white;
+            SetBackdrop("snakes_bg_" + look.name.ToLowerInvariant());
 
             PlaceSnakesAndLadders();
             BuildBoard();
@@ -300,7 +304,7 @@ namespace Tapzy.Games.SnakesLadders
             foreach (var ladder in ladders) DrawLadder(ladder);
             for (var i = 0; i < snakes.Count; i++) DrawSnake(snakes[i], snakeColours[i % snakeColours.Length]);
 
-            Ui.Label(Field, look.name + " board", 26, Theme.TextDim, BoardCentre + new Vector2(380f, Half + 22f), new Vector2(300f, 36f));
+            Ui.Label(Field, look.name + " board", 26, Theme.Text.Alpha(0.8f), BoardCentre + new Vector2(380f, Half + 22f), new Vector2(300f, 36f));
         }
 
         void DrawLadder(Ladder ladder)
@@ -355,14 +359,16 @@ namespace Tapzy.Games.SnakesLadders
 
         void BuildDie()
         {
-            status = Label("", new Vector2(0f, -400f), 48, Theme.Text, 1040f);
+            // a dark panel under the names, the status and the die: seat colours stay readable on every backdrop
+            Box(new Vector2(0f, -385f), new Vector2(1048f, 150f), Theme.Dark.Alpha(0.6f));
+            status = Label("", new Vector2(0f, -410f), 48, Theme.Text, 1040f);
             ringBack = Disc(DiePos, RingSize, Theme.PanelLight);
             ring = Disc(DiePos, RingSize, Theme.Coin);
             ring.type = Image.Type.Filled;
             ring.fillMethod = Image.FillMethod.Radial360;
             ring.fillOrigin = (int)Image.Origin360.Top;
             ring.fillClockwise = false;
-            Disc(DiePos, RingSize - 76f, Theme.GameBg);
+            Disc(DiePos, RingSize - 76f, look.frame.Shade(0.6f));
 
             dieBack = Box(DiePos, new Vector2(DieSize + 22f, DieSize + 22f), colours[0]);
             dieBox = Box(DiePos, new Vector2(DieSize, DieSize), dieTint);
@@ -377,7 +383,7 @@ namespace Tapzy.Games.SnakesLadders
             ShowFace(1);
 
             rollHint = Label("TAP OR SWIPE TO ROLL", new Vector2(0f, -850f), 44, Theme.Coin);
-            Ui.Label(Field, "Land exactly on 100 to win", 28, Theme.TextDim, new Vector2(0f, -910f), new Vector2(1000f, 40f));
+            Ui.Label(Field, "Land exactly on 100 to win", 28, Theme.Text.Alpha(0.8f), new Vector2(0f, -910f), new Vector2(1000f, 40f));
         }
 
         void ShowFace(int value)
@@ -703,13 +709,15 @@ namespace Tapzy.Games.SnakesLadders
         {
             match.Stop();
             phase = Phase.Over;
-            timer = 2.4f;
+            champion = winner;
+            timer = winner >= 0 ? 3.2f : 2.4f; // time to watch the winner dance
             won = winner == MySeat;
             status.text = "";
             focus = winner >= 0 ? SquarePos(Last) : Vector2.zero;
-            Box(new Vector2(0f, 200f), new Vector2(940f, 280f), Theme.Dark);
             var cheer = won || (winner >= 0 && Mode.play == GameMode.PassAndPlay);
-            Label(message, new Vector2(0f, 200f), 96, cheer ? Theme.Coin : Theme.Text, 900f);
+            // the banner carries the sound, the vibration and the confetti; square 100 stays in view above it
+            Banner(message, cheer ? BannerKind.Win : BannerKind.Lose, null, -20f, 2.2f);
+            if (winner >= 0) Crown(winner);
             if (won)
             {
                 // a bigger lead over the nearest opponent is worth more
@@ -721,20 +729,39 @@ namespace Tapzy.Games.SnakesLadders
                 Score += bonus;
                 Flash(Theme.Good, 0.3f);
             }
-            if (cheer)
-            {
-                Burst(new Vector2(-250f, 300f), Theme.Coin, 20, 800f, 26f, 0.9f);
-                Burst(new Vector2(250f, 300f), colours[Mathf.Max(0, winner)], 20, 800f, 26f, 0.9f);
-                Sfx.Play(Cue.Win, 0.9f);
-                Haptics.Strong();
-            }
-            else
-            {
-                Sfx.Play(Cue.Fall, 0.8f);
-                Haptics.Medium();
-            }
             for (var p = 0; p < players; p++)
                 if (p != MySeat && match[p].Kind == SeatKind.Bot) { Emote(p, "GG"); break; }
+        }
+
+        /// <summary>Crowns the winner's token and lifts it out of the board's mask, which would cut the crown off at the top edge.</summary>
+        void Crown(int seat)
+        {
+            var crown = Ui.Box(tokens[seat].transform, Theme.Coin, new Vector2(0f, 46f), new Vector2(46f, 37f), null, false);
+            crown.name = "Crown";
+            crown.sprite = Shapes.Crown;
+            var rim = crown.gameObject.AddComponent<Outline>();
+            rim.effectColor = Theme.Hex("5A3200");
+            rim.effectDistance = new Vector2(2f, -2f);
+            tokens[seat].transform.SetParent(Field, true);
+            fireworkLeft = 0f;
+        }
+
+        /// <summary>Fireworks round square 100 while the winner dances.</summary>
+        void TickWin(float dt)
+        {
+            fireworkLeft -= dt;
+            if (fireworkLeft > 0f) return;
+            fireworkLeft = 0.38f;
+            var at = ToField(SquarePos(Last)) + new Vector2(Random.Range(-60f, 320f), Random.Range(-160f, 90f));
+            Burst(at, Random.value < 0.5f ? Theme.Coin : colours[champion], 14, 620f, 20f, 0.7f, 700f);
+            Sfx.Play(Cue.Pop, 0.35f, Random.Range(0.8f, 1.3f));
+        }
+
+        /// <summary>Screenshot tool only (DevCapture): the first player steps onto 100.</summary>
+        void DevFinish()
+        {
+            square[turn] = Last;
+            NextTurn();
         }
 
         /// <summary>A bot's sticker above its name. Cosmetic: never decides anything, never free text.</summary>
@@ -754,7 +781,9 @@ namespace Tapzy.Games.SnakesLadders
         {
             // the camera zooms in on the moving token and back out for an overview between turns
             var moving = phase == Phase.Hopping || phase == Phase.Climb || phase == Phase.Swallow;
-            var targetZoom = moving ? Zoom : 1f;
+            var crowned = phase == Phase.Over && champion >= 0;
+            if (crowned) TickWin(dt);
+            var targetZoom = moving || crowned ? Zoom : 1f;
             var ease = 1f - Mathf.Exp(-5f * dt);
             zoom = Mathf.Lerp(zoom, targetZoom, ease);
             var limit = Half * (zoom - 1f);
@@ -769,12 +798,15 @@ namespace Tapzy.Games.SnakesLadders
             {
                 var active = p == turn && moving;
                 var target = active ? shown[p] : TokenSpot(p, square[p]);
+                var dancing = crowned && p == champion;
+                if (dancing) target = ToField(SquarePos(Last) + new Vector2(0f, 26f * Mathf.Abs(Mathf.Sin(Elapsed * 7f))));
                 var current = tokens[p].GetPos();
                 tokens[p].SetPos(active ? target : Vector2.Lerp(current, target, dt > 0f ? glide : 1f));
                 if (!(p == turn && phase == Phase.Swallow))
-                    tokens[p].SetScale(p == turn && phase != Phase.Over ? 1.15f : 1f);
+                    tokens[p].SetScale(dancing ? 1.35f * zoom : p == turn && phase != Phase.Over ? 1.15f : 1f);
+                tokens[p].SetRot(dancing ? 10f * Mathf.Sin(Elapsed * 7f) : 0f);
             }
-            tokens[turn].transform.SetAsLastSibling();
+            if (!crowned) tokens[turn].transform.SetAsLastSibling();
 
             if (squash > 0f) squash = Mathf.Max(0f, squash - dt * 5f);
             dieBox.transform.localScale = new Vector3(1f + 0.25f * squash, 1f - 0.2f * squash, 1f);

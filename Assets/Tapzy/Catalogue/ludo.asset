@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Tapzy Ludo
   kind: Board
   sceneName: Game_Ludo
-  tileColour: {r: 0.9490196, g: 0.9490196, b: 0.96862745, a: 1}
+  tileColour: {r: 0.9098039, g: 0.3137255, b: 0.35686275, a: 1}
   icon: {fileID: 0}
   order: 7
   diamondLimit: 4

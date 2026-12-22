@@ -23,7 +23,7 @@ namespace Tapzy.Games.Ludo
     ///
     /// Score (the phone's first player): 1 per square moved, 50 per capture, 100 per token home, 300 for winning.
     /// </summary>
-    [MiniGame("ludo", "Tapzy Ludo", Kind = "Board", Colour = "F2F2F7", Order = 7, DiamondLimit = 4, WinMedium = 2, WinHard = 2, WinOnline = 2,
+    [MiniGame("ludo", "Tapzy Ludo", Kind = "Board", Colour = "E8505B", Order = 7, DiamondLimit = 4, WinMedium = 2, WinHard = 2, WinOnline = 2,
         MaxBots = 3, PassAndPlay = true, Online = true, Variants = "Quick,Classic",
         MaxScorePerSecond = 20f, ScoreBase = 600f, MinDuration = 20f, MissionScore = 200)]
     public class LudoGame : MiniGameBase
