@@ -151,6 +151,133 @@ namespace Tapzy.Tests
             if (Round.Active) Round.Abandon();
         }
 
+        const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+
+        static object Call(object target, string method, params object[] args) => target.GetType().GetMethod(method, Hidden).Invoke(target, args);
+        static T Read<T>(object target, string field) => (T)target.GetType().GetField(field, Hidden).GetValue(target);
+        static void Set(object target, string field, object value) => target.GetType().GetField(field, Hidden).SetValue(target, value);
+        static object Part(object thing, string field) => thing.GetType().GetField(field).GetValue(thing);
+        static int ScoreOf(MiniGameBase game) => (int)typeof(MiniGameBase).GetProperty("Score", Hidden).GetValue(game);
+
+        /// <summary>Juice Slash, built but not running, so a test can drive it by hand. No wave comes on its own.</summary>
+        static IEnumerator OpenJuice(int variant, Action<MiniGameBase> ready)
+        {
+            Round.Begin("juice_slash", 777, RoundMode.Solo, r => { }, () => { });
+            SceneManager.LoadScene("Game_JuiceSlash");
+            yield return null;
+            yield return null;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("Build", Hidden).Invoke(game, new object[] { variant });
+            typeof(MiniGameBase).GetMethod("CloseOverlay", Hidden).Invoke(game, null);
+            var state = typeof(MiniGameBase).GetField("state", Hidden);
+            state.SetValue(game, Enum.ToObject(state.FieldType, 1));
+            Set(game, "untilWave", 1000f);
+            ready(game);
+        }
+
+        static object SpawnJuice(MiniGameBase game, string kind, Vector2 pos, Vector2 vel, bool free = false)
+        {
+            var spawn = game.GetType().GetMethod("Spawn", Hidden);
+            spawn.Invoke(game, new[] { pos, vel, Enum.Parse(spawn.GetParameters()[2].ParameterType, kind), free });
+            var things = Read<IList>(game, "things");
+            return things[things.Count - 1];
+        }
+
+        /// <summary>Fruit thrown up in a frenzy never costs a life, even when it lands after the frenzy; ordinary fruit still does.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashFrenzyFruitIsNeverAMiss()
+        {
+            MiniGameBase game = null;
+            yield return OpenJuice(0, g => game = g);
+            Set(game, "frenzy", 1f);
+            for (var i = 0; i < 5; i++) Call(game, "StormFruit");
+            SpawnJuice(game, "Apple", Vector2.zero, Vector2.zero); // a wave fruit during the frenzy
+            Set(game, "frenzy", 0f);
+            for (var i = 0; i < 300; i++) Call(game, "MoveThings", 0.02f);
+            Assert.AreEqual(0, Read<IList>(game, "things").Count, "all of it fell away");
+            Assert.AreEqual(0, Read<int>(game, "misses"), "and no life was lost");
+
+            SpawnJuice(game, "Apple", Vector2.zero, Vector2.zero);
+            for (var i = 0; i < 300; i++) Call(game, "MoveThings", 0.02f);
+            Assert.AreEqual(1, Read<int>(game, "misses"), "an ordinary fruit is still a miss");
+            Round.Abandon();
+        }
+
+        /// <summary>A frenzy has no bombs: one in the air can't be cut and fizzles, and no wave brings another.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashFrenzyHasNoBombs()
+        {
+            MiniGameBase game = null;
+            yield return OpenJuice(0, g => game = g);
+            SpawnJuice(game, "Bomb", Vector2.zero, Vector2.zero);
+            Set(game, "frenzy", 4f);
+            Call(game, "Cut", new Vector2(-300f, 0f), new Vector2(300f, 0f));
+            Assert.AreEqual(0, Read<int>(game, "misses"), "cutting it does nothing");
+            typeof(MiniGameBase).GetProperty("Elapsed", Hidden).SetValue(game, 100f); // when bombs are most common
+            Call(game, "DefuseBombs");
+            Assert.AreEqual(0, Read<IList>(game, "things").Count, "it fizzled");
+            for (var i = 0; i < 60; i++) Call(game, "SpawnWave");
+            foreach (var t in Read<IList>(game, "things")) Assert.AreNotEqual("Bomb", Part(t, "kind").ToString());
+            Round.Abandon();
+        }
+
+        /// <summary>A stroke across a golden fruit is one hit at any frame rate; turning back across it is another.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashGoldenHitsDontDependOnFrameRate()
+        {
+            MiniGameBase game = null;
+            yield return OpenJuice(0, g => game = g);
+            foreach (var step in new[] { 12f, 25f, 50f, 100f, 200f })
+            {
+                Read<IList>(game, "things").Clear();
+                var gold = SpawnJuice(game, "Golden", Vector2.zero, Vector2.zero);
+                for (var x = -400f; x < 400f; x += step) Call(game, "Cut", new Vector2(x, 0f), new Vector2(x + step, 0f));
+                Assert.AreEqual(1, (int)Part(gold, "hits"), "one stroke, " + step + " px a frame");
+                for (var x = 400f; x > -400f; x -= step) Call(game, "Cut", new Vector2(x, 0f), new Vector2(x - step, 0f));
+                Assert.AreEqual(2, (int)Part(gold, "hits"), "and back again, " + step + " px a frame");
+            }
+            // a scribble that never leaves the fruit counts each turn, but a trembling finger doesn't
+            Read<IList>(game, "things").Clear();
+            var g2 = SpawnJuice(game, "Golden", Vector2.zero, Vector2.zero);
+            for (var i = 0; i < 4; i++) Call(game, "Cut", new Vector2(i % 2 == 0 ? -90f : 90f, 0f), new Vector2(i % 2 == 0 ? 90f : -90f, 0f));
+            Assert.AreEqual(4, (int)Part(g2, "hits"));
+            for (var i = 0; i < 8; i++) Call(game, "Cut", new Vector2(i % 2 * 5f, 0f), new Vector2((i + 1) % 2 * 5f, 0f));
+            Assert.AreEqual(4, (int)Part(g2, "hits"));
+            Round.Abandon();
+        }
+
+        /// <summary>A combo pays once its time is up, finger down or not, and one still running is paid when the clock ends.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashCombosExpireAndArePaid()
+        {
+            MiniGameBase game = null;
+            yield return OpenJuice(1, g => game = g);
+            void Slice(int count)
+            {
+                for (var i = 0; i < count; i++) SpawnJuice(game, "Apple", new Vector2(-200f + i * 200f, 0f), Vector2.zero);
+                Call(game, "Cut", new Vector2(-400f, 0f), new Vector2(400f, 0f));
+            }
+
+            Slice(3);
+            Assert.AreEqual(3, ScoreOf(game), "a point each");
+            Call(game, "OnTick", 0.1f);
+            Assert.AreEqual(3, Read<int>(game, "swipeCount"), "still running");
+            Call(game, "OnTick", 0.25f);
+            Assert.AreEqual(6, ScoreOf(game), "then the combo pays");
+            Assert.AreEqual(0, Read<int>(game, "swipeCount"));
+
+            Slice(2);
+            Call(game, "OnTick", 0.35f);
+            Slice(2);
+            Call(game, "OnTick", 0.35f);
+            Assert.AreEqual(10, ScoreOf(game), "two slow pairs are not a combo of four");
+
+            Slice(3);
+            Call(game, "OnTimeUp");
+            Assert.AreEqual(16, ScoreOf(game), "a combo is not lost to the clock");
+            if (Round.Active) Round.Abandon();
+        }
+
         static IEnumerator Run(string gameId, string scene, int variant)
         {
             GameResult? result = null;

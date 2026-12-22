@@ -12,9 +12,9 @@ namespace Tapzy.Games.JuiceSlash
     /// Classic: three missed fruit end the round, and slicing a bomb ends it at once.
     /// Timed (60 s): no misses; a bomb costs 10 seconds.
     ///
-    /// Slicing 3 or more fruit in one swipe is a combo worth +1 per fruit. Special fruit: golden
-    /// (slice it again and again for a bonus), frost (slows everything for 3 s), frenzy banana
-    /// (a fruit storm for 4 s).
+    /// Slicing 3 or more fruit in one swipe, each within a moment of the last, is a combo worth +1 per
+    /// fruit. Special fruit: golden (slice it again and again for a bonus), frost (slows everything for
+    /// 3 s), frenzy banana (a fruit storm for 4 s: no bombs, and none of its fruit can be missed).
     ///
     /// The fruit are the Blender models (Tools/Blender/fruit.py) on a fixed 2D play plane, seen by an
     /// orthographic camera lined up with the Field (1 unit = 100 px). A slice swaps the whole fruit for
@@ -37,6 +37,7 @@ namespace Tapzy.Games.JuiceSlash
         const float SplatLife = 2f;
         const int GoldenHits = 8;
         const float FrostSeconds = 3f, FrenzySeconds = 4f, BombPenalty = 10f;
+        const float ComboGap = 0.3f;    // seconds between two fruit of the same combo
 
         enum Kind { Watermelon, Orange, Apple, Banana, Golden, Frost, Bomb }
 
@@ -64,6 +65,11 @@ namespace Tapzy.Games.JuiceSlash
             public Vector2 pos, vel;
             public float spin, angle, radius, sparkTimer;
             public int hits;
+            public bool free;          // thrown up during a frenzy: falling away is never a miss
+            // golden fruit: whether the blade is still in it, and where and which way it last cut
+            public bool cutting;
+            public float cutAt;
+            public Vector2 cutDir;
             public bool bomb => kind == Kind.Bomb;
         }
 
@@ -94,6 +100,8 @@ namespace Tapzy.Games.JuiceSlash
         Image tint;
         int misses, swipeCount;
         float untilWave, frost, frenzy, frenzyTick;
+        float comboLeft;     // time left to add another fruit to the combo
+        float bladeTravel;   // how far the blade has moved, so golden hits depend on the swipe and not the frame rate
         bool hasLast;
         // feedback: the next swipe whoosh, the fuse hiss while a bomb is up, the frenzy drum
         float whooshLeft, hissLeft;
@@ -144,6 +152,7 @@ namespace Tapzy.Games.JuiceSlash
             if (frenzy > 0f)
             {
                 frenzy -= dt;
+                DefuseBombs();
                 frenzyTick -= dt;
                 if (frenzyTick <= 0f)
                 {
@@ -171,6 +180,9 @@ namespace Tapzy.Games.JuiceSlash
             }
 
             HandleSlicing();
+            if (!Playing) return;
+            comboLeft -= dt;
+            if (comboLeft <= 0f) EndCombo(); // the finger may stay down, the combo does not
             MoveThings(fdt);
             TickHalves(dt);
             TickFades(trails, dt);
@@ -183,7 +195,7 @@ namespace Tapzy.Games.JuiceSlash
         {
             var maxCount = Mathf.Clamp(1 + (int)(Elapsed / 15f), 1, 4);
             var count = Rand(1, maxCount + 1);
-            var bombChance = Elapsed < 8f ? 0f : Mathf.Lerp(0.1f, 0.2f, Mathf.Clamp01((Elapsed - 8f) / 60f));
+            var bombChance = Elapsed < 8f || frenzy > 0f ? 0f : Mathf.Lerp(0.1f, 0.2f, Mathf.Clamp01((Elapsed - 8f) / 60f));
             var slot = 2f * (MaxX - 90f) / count; // one slot per object so a wave never overlaps itself
             for (var i = 0; i < count; i++)
             {
@@ -216,13 +228,26 @@ namespace Tapzy.Games.JuiceSlash
             var side = Rng.NextDouble() < 0.5 ? -1f : 1f;
             var pos = new Vector2(side * 620f, Rand(-500f, 0f));
             var vel = new Vector2(-side * Rand(700f, 1100f), Rand(900f, 1500f));
-            Spawn(pos, vel, (Kind)Rand(0, 3));
+            Spawn(pos, vel, (Kind)Rand(0, 3), true);
         }
 
-        void Spawn(Vector2 pos, Vector2 vel, Kind kind)
+        /// <summary>Bombs already in the air when a frenzy starts fizzle out.</summary>
+        void DefuseBombs()
+        {
+            for (var i = things.Count - 1; i >= 0; i--)
+            {
+                var t = things[i];
+                if (!t.bomb) continue;
+                things.RemoveAt(i);
+                Burst(t.pos, Theme.TextDim, 10, 300f, 26f, 0.5f);
+                Destroy(t.body.gameObject);
+            }
+        }
+
+        void Spawn(Vector2 pos, Vector2 vel, Kind kind, bool free = false)
         {
             var look = LookOf(kind);
-            var t = new Thing { kind = kind, pos = pos, vel = vel, spin = Rand(-120f, 120f), radius = look.radius };
+            var t = new Thing { kind = kind, pos = pos, vel = vel, spin = Rand(-120f, 120f), radius = look.radius, free = free || frenzy > 0f };
             // a 3D tumble about a random axis, cosmetic, so Unity's random leaves the round's seed alone
             t.axis = Random.onUnitSphere;
             t.spin = Mathf.Sign(t.spin) * (120f + Mathf.Abs(t.spin) * 1.5f);
@@ -238,7 +263,7 @@ namespace Tapzy.Games.JuiceSlash
         {
             if (!PointerHeld)
             {
-                if (hasLast) EndSwipe();
+                if (hasLast) EndCombo();
                 hasLast = false;
                 return;
             }
@@ -247,6 +272,8 @@ namespace Tapzy.Games.JuiceSlash
                 hasLast = true;
                 lastPointer = PointerPos;
                 swipeCount = 0;
+                foreach (var t in things) t.cutting = false; // a new swipe may cut a golden fruit again at once
+                bladeTravel += 1000f;
                 return;
             }
             var from = lastPointer;
@@ -262,16 +289,33 @@ namespace Tapzy.Games.JuiceSlash
                 Sfx.Play(Cue.Whoosh, 0.35f + 0.4f * k, 1.1f + 0.5f * k);
                 whooshLeft = 0.18f;
             }
+            Cut(from, to);
+        }
 
+        /// <summary>Slices everything the blade touches on its way between two points.</summary>
+        void Cut(Vector2 from, Vector2 to)
+        {
+            bladeTravel += (to - from).magnitude;
             for (var i = things.Count - 1; i >= 0; i--)
             {
                 var t = things[i];
-                if (SegmentDistance(t.pos, from, to) > t.radius + (t.bomb ? 0f : SliceExtra)) continue;
+                if (SegmentDistance(t.pos, from, to) > t.radius + (t.bomb ? 0f : SliceExtra))
+                {
+                    t.cutting = false;
+                    continue;
+                }
                 if (t.kind == Kind.Golden)
                 {
+                    // one hit per pass: the blade has to leave the fruit, or turn back across it
+                    var again = !t.cutting || Vector2.Dot(to - from, t.cutDir) < 0f;
+                    t.cutting = true;
+                    if (!again || (t.hits > 0 && bladeTravel - t.cutAt < t.radius)) continue;
+                    t.cutAt = bladeTravel;
+                    t.cutDir = to - from;
                     HitGolden(t, to - from, i);
                     continue;
                 }
+                if (t.bomb && frenzy > 0f) continue; // about to fizzle
                 things.RemoveAt(i);
                 if (t.bomb)
                 {
@@ -282,10 +326,14 @@ namespace Tapzy.Games.JuiceSlash
             }
         }
 
-        /// <summary>A swipe ended: 3 or more fruit in it is a combo.</summary>
-        void EndSwipe()
+        /// <summary>The swipe or its combo time ended: 3 or more fruit in it is a combo.</summary>
+        void EndCombo()
         {
-            if (swipeCount < 3) return;
+            if (swipeCount < 3)
+            {
+                swipeCount = 0;
+                return;
+            }
             Score += swipeCount;
             Pop(swipeCount + " Fruit Combo +" + swipeCount, new Vector2(Mathf.Clamp(lastPointer.x, -250f, 250f), Mathf.Clamp(lastPointer.y + 120f, -500f, 600f)), Theme.Coin, 64);
             ShowCombo(swipeCount, "Combo x");
@@ -298,6 +346,7 @@ namespace Tapzy.Games.JuiceSlash
         void SliceFruit(Thing t, Vector2 dir)
         {
             swipeCount++;
+            comboLeft = ComboGap;
             Score += 1;
             Sfx.Play(Cue.Slice, 0.8f);
             Sfx.Play(Cue.Splat, 0.55f, 1.1f); // wet
@@ -337,6 +386,7 @@ namespace Tapzy.Games.JuiceSlash
         {
             t.hits++;
             swipeCount++;
+            comboLeft = ComboGap;
             var last = t.hits >= GoldenHits;
             var points = last ? 10 : 2;
             Score += points;
@@ -573,7 +623,7 @@ namespace Tapzy.Games.JuiceSlash
                 things.RemoveAt(i);
                 Destroy(t.body.gameObject);
                 // bombs, specials and storm fruit falling away are never misses, and Timed mode has none
-                if (t.bomb || Timed || t.kind == Kind.Golden || t.kind == Kind.Frost || t.kind == Kind.Banana || frenzy > 0f) continue;
+                if (t.bomb || t.free || Timed || t.kind == Kind.Golden || t.kind == Kind.Frost || t.kind == Kind.Banana || frenzy > 0f) continue;
                 Pop("Miss", new Vector2(Mathf.Clamp(t.pos.x, -400f, 400f), -700f), Theme.Bad);
                 Miss();
                 if (misses >= MaxLives) return;
@@ -621,7 +671,15 @@ namespace Tapzy.Games.JuiceSlash
             }
             Flash(Theme.Bad, 0.15f);
             RefreshHearts();
-            if (misses >= MaxLives) EndRound();
+            if (misses < MaxLives) return;
+            EndCombo(); // a combo still running is paid before the round closes
+            EndRound();
+        }
+
+        protected override void OnTimeUp()
+        {
+            EndCombo();
+            base.OnTimeUp();
         }
 
         void RefreshHearts()
