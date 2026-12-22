@@ -22,7 +22,7 @@ Eight games in one free app, made for quick breaks.
 **Board games: play a bot or a friend on the same phone**
 - Tapzy Carrom: real 3D board, slide the striker, pull back, pocket the queen.
 - Tapzy Pool: 8-ball on a 3D table with spin and a guideline.
-- Tapzy Ludo: four tokens each, in Quick (one starts on the board) or Classic (all start at home).
+- Tapzy Ludo: four tokens each, in Quick (about four minutes: one token starts on the board, first home wins, or first two with 2 players) or Classic (bring all four home).
 - Snakes & Ladders: new boards every match.
 
 **Quick solo games**

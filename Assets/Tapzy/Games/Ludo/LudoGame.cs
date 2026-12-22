@@ -11,7 +11,8 @@ namespace Tapzy.Games.Ludo
     /// <summary>
     /// Ludo for 2 to 4 players: vs 1 to 3 bots, or pass-and-play on one phone. Everyone has four tokens.
     /// Quick mode (default) starts one of them on the track, so nobody waits for a six to get going;
-    /// Classic starts all four in the base. First to bring every token home wins.
+    /// it is won by the first token home, or the first two with 2 players, which makes a match about four
+    /// minutes. Classic starts all four in the base and is won by bringing every token home.
     ///
     /// Rules: a six brings a token out of the base. A six, a capture or a token reaching home
     /// gives another roll; a third six in a row passes the turn ("Too lucky!"). Coloured start
@@ -104,7 +105,14 @@ namespace Tapzy.Games.Ludo
         Image diceBack, diceBox, ring, ringBack;
         Text status, rollHint;
 
-        protected override string Hint => Mode.variant == 1 ? "Classic: all four start at home" : "Roll. Race all four tokens home.";
+        /// <summary>
+        /// Tokens to bring home to win. Quick asks for fewer the more players there are, so a match stays
+        /// around four minutes (simulated medians: 2 players 4.5, 3 players 3.5, 4 players 4.6).
+        /// </summary>
+        int Goal => Mode.variant == 1 ? 4 : Mode.Seats(2, 4) == 2 ? 2 : 1;
+        string GoalText => Goal == 4 ? "First to bring all four tokens home wins" : Goal == 1 ? "First token home wins" : "First to bring two tokens home wins";
+
+        protected override string Hint => GoalText + ".";
 
         bool LocalTurn => match != null && match.CurrentPlayer is LocalPlayer<Move> lp && lp.MyTurn;
         LocalPlayer<Move> Local => match.CurrentPlayer as LocalPlayer<Move>;
@@ -284,8 +292,8 @@ namespace Tapzy.Games.Ludo
             ShowFace(dice);
 
             rollHint = Label("TAP OR SWIPE TO ROLL", new Vector2(0f, -872f), 44, Theme.Coin);
-            Ui.Label(Field, "A six, a capture or a token home rolls again", 28, Theme.TextDim,
-                new Vector2(0f, -925f), new Vector2(1000f, 40f));
+            Ui.Label(Field, GoalText + "  \u00b7  a six or a capture rolls again", 28, Theme.TextDim,
+                new Vector2(0f, -925f), new Vector2(1040f, 40f));
         }
 
         void ShowFace(int value)
@@ -546,6 +554,8 @@ namespace Tapzy.Games.Ludo
                 Burst(at, colours[turn], 18, 760f, 26f, 0.8f);
                 Burst(at, Color.white, 8, 420f, 16f, 0.5f);
                 Pop(turn == MySeat ? "HOME!" : "Home!", at + new Vector2(0f, 40f), colours[turn], 72);
+                var left = Goal - HomeCount(turn);
+                if (left > 0) Toast(names[turn] + ": " + left + " more to win", -470f, 1.6f);
                 if (turn == MySeat)
                 {
                     Score += 100;
@@ -596,11 +606,7 @@ namespace Tapzy.Games.Ludo
                 }
             }
 
-            var allHome = true;
-            foreach (var o in tokens)
-                if (o.seat == turn)
-                    allHome &= o.progress == Home;
-            if (allHome)
+            if (HomeCount(turn) >= Goal)
             {
                 var message = turn == MySeat && Mode.play != GameMode.PassAndPlay ? "YOU WIN!" : names[turn] + " wins";
                 GameOver(turn == MySeat, message);
@@ -608,6 +614,13 @@ namespace Tapzy.Games.Ludo
             }
 
             Wait(0.35f, () => PassOrRepeat(bonusRoll));
+        }
+
+        int HomeCount(int seat)
+        {
+            var n = 0;
+            foreach (var t in tokens) if (t.seat == seat && t.progress == Home) n++;
+            return n;
         }
 
         void PassOrRepeat(bool again)
@@ -688,13 +701,14 @@ namespace Tapzy.Games.Ludo
 
         /// <summary>
         /// The GDD's bot priority, highest first: capture, reach home, leave the base on a six,
-        /// escape danger, then move the furthest token. Each step outranks everything below it.
+        /// escape danger, then move the furthest token; a move that wins comes before all. Each step outranks everything below it.
         /// </summary>
         float Rate(Token t)
         {
             if (t.progress == InBase) return 3000f;
 
             var dest = t.progress + dice;
+            if (dest == Home && HomeCount(t.seat) + 1 >= Goal) return 9000f; // it wins the match
             if (dest <= LastTrackStep)
             {
                 var at = TrackOf(t, dest);
