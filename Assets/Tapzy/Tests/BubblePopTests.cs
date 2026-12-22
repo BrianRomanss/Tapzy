@@ -94,6 +94,49 @@ namespace Tapzy.Tests
             Round.Abandon();
         }
 
+        /// <summary>All 60 levels: no two alike, nothing hanging loose, room above the danger line, and the same board every time.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator EveryLevelIsItsOwnBoard()
+        {
+            yield return Load();
+            var boards = new HashSet<string>();
+            var shapes = new HashSet<string>();
+            var previous = "";
+            for (var n = 1; n <= 60; n++)
+            {
+                var board = Level(n, out var shape);
+                Assert.IsTrue(boards.Add(board), "level " + n + " repeats an earlier one");
+                Assert.AreNotEqual(previous, shape, "level " + n + " has the shape of the one before");
+                Assert.AreEqual(0, ((ICollection)Call("Loose")).Count, "level " + n + " has loose bubbles");
+                Assert.LessOrEqual(((IList)Get("rows")).Count, 10, "level " + n + " starts well above the danger line");
+                Assert.GreaterOrEqual((int)Call("BubbleCount"), 20, "level " + n + " is not empty");
+                shapes.Add(shape);
+                previous = shape;
+                if (n % 10 == 0) yield return null;
+            }
+            Assert.GreaterOrEqual(shapes.Count, 15);
+            Assert.IsTrue(boards.Contains(Level(37, out _)), "a level is the same board every time");
+            Round.Abandon();
+        }
+
+        string Level(int n, out string shape)
+        {
+            Board();
+            Call("BuildLevel", n);
+            string board = "", cells = "";
+            foreach (var row in (IList)Get("rows"))
+            {
+                foreach (var b in (Array)row)
+                {
+                    board += b == null ? "." : b.GetType().GetField("color").GetValue(b) + ",";
+                    cells += b == null ? "." : "o";
+                }
+                cells += "/";
+            }
+            shape = cells;
+            return board;
+        }
+
         [UnityTest, Timeout(60000)]
         public IEnumerator RunningOutOfShotsEndsTheLevel()
         {

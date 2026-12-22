@@ -38,6 +38,7 @@ namespace Tapzy.Games.BubbleBurst
         static Color[] Hexes(params string[] hex) => System.Array.ConvertAll(hex, Theme.Hex);
 
         public const int LevelCount = 60;
+        const int LayoutCount = 15, ColourPatterns = 4; // 15 x 4 = 60: no two levels share both
         const string LevelKey = "tapzy_bubble_level";
 
         const int Cols = 10;               // even rows; odd (shifted) rows hold Cols - 1
@@ -355,31 +356,26 @@ namespace Tapzy.Games.BubbleBurst
 
         /// <summary>
         /// Level layouts come from the level number alone (not the round seed), so level 12 is the same
-        /// board every time and for everyone. Harder levels have more rows, more colours, stone edges and
-        /// tighter pars.
+        /// board every time and for everyone. Each of the 60 has its own mix of a shape (15) and a colour
+        /// pattern (4). Harder levels have more rows, more colours, stone edges, tighter pars and colours
+        /// that keep to their pattern less.
         /// </summary>
         void BuildLevel(int n)
         {
             var rng = new System.Random(n * 7919 + 13);
             PickColours(Mathf.Min(6, 3 + n / 12), rng);
-            var rowCount = Mathf.Min(10, 4 + n / 6);
-            var pattern = n % 5;
+            var layout = (n - 1) % LayoutCount;
+            var pattern = (n - 1) % ColourPatterns;
+            var rowCount = Mathf.Max(LayoutRows[layout], Mathf.Min(layout == 4 ? 8 : 10, 4 + n / 6));
+            var tidy = 0.94 - n * 0.0065;
             var stoneOdds = n < 3 ? 0.0 : Mathf.Min(0.7f, 0.35f + n * 0.01f);
             for (var r = 0; r < rowCount; r++)
             {
                 var row = new Bubble[Cols];
                 for (var c = 0; c < ColsIn(r); c++)
                 {
-                    bool keep;
-                    switch (pattern)
-                    {
-                        case 1: keep = (r + c) % 4 != 3 || r == 0; break;                                // speckled gaps
-                        case 2: keep = Mathf.Abs(c - (ColsIn(r) - 1) * 0.5f) <= rowCount - r + 1.5f; break; // hanging triangle
-                        case 3: keep = r % 3 != 2 || c % 2 == 0 || r == 0; break;                         // shelves
-                        case 4: keep = Mathf.Abs(c - 4.5f) > 1.2f || r < 2; break;                        // split curtains
-                        default: keep = true; break;
-                    }
-                    if (!keep) continue;
+                    var u = CellPos(r, c).x / D; // sideways from the middle, in bubbles
+                    if (!InLayout(layout, r, c, u, rowCount)) continue;
                     // stones line the side edges below the top row (the top row never holds one, so a level can always be cleared)
                     var edge = c == 0 || c == ColsIn(r) - 1;
                     if (edge && r > 0 && rng.NextDouble() < stoneOdds)
@@ -387,8 +383,9 @@ namespace Tapzy.Games.BubbleBurst
                         row[c] = MakeBubble(Stone, Vector2.zero);
                         continue;
                     }
-                    // short runs of one colour, so a level reads as designed rather than noise
-                    var colour = c > 0 && row[c - 1] != null && row[c - 1].color >= 0 && rng.NextDouble() < 0.45 ? row[c - 1].color : colours[rng.Next(colours.Count)];
+                    // bands of colour or short runs, so a level reads as designed rather than noise
+                    var colour = pattern > 0 && rng.NextDouble() < tidy ? colours[Band(pattern, r, u) % colours.Count]
+                        : c > 0 && row[c - 1] != null && row[c - 1].color >= 0 && rng.NextDouble() < 0.45 ? row[c - 1].color : colours[rng.Next(colours.Count)];
                     row[c] = MakeBubble(colour, Vector2.zero);
                 }
                 rows.Add(row);
@@ -401,7 +398,9 @@ namespace Tapzy.Games.BubbleBurst
             }
             TrimRows();
             var count = BubbleCount();
-            par = Mathf.Max(8, Mathf.RoundToInt(count / (2.6f + n * 0.01f)));
+            // thin layouts (pillars, chevrons) leave less to match against, so they take more shots per bubble
+            var thin = layout == 4 || layout == 12 ? 1.3f : 1f;
+            par = Mathf.Max(8, Mathf.RoundToInt(count / (2.6f + n * 0.01f) * thin));
             shotLimit = Mathf.CeilToInt(par * 1.5f) + 6;
             // the star bar's marks: a plain clear, then a clear with shots to spare
             var plain = count * 10 + ClearBonus;
@@ -409,6 +408,44 @@ namespace Tapzy.Games.BubbleBurst
             marks[1] = plain + ShotBonus * (shotLimit - Mathf.CeilToInt(par * 1.5f));
             marks[2] = plain + ShotBonus * (shotLimit - par);
             Refresh();
+        }
+
+        /// <summary>The fewest rows each layout needs to be recognisable.</summary>
+        static readonly int[] LayoutRows = { 4, 4, 5, 4, 4, 6, 5, 5, 6, 4, 5, 7, 6, 5, 8 };
+
+        /// <summary>Whether a layout has a bubble here: row r of rows, column c, u bubbles right of the middle.</summary>
+        static bool InLayout(int layout, int r, int c, float u, int rows)
+        {
+            var a = Mathf.Abs(u);
+            var mid = (rows - 1) * 0.5f;
+            switch (layout)
+            {
+                case 1: return a <= (rows < 6 ? rows - r + 0.5f : (rows - r) * 4.8f / rows + 0.4f);  // hanging triangle
+                case 2: return r % 3 != 2 || c % 2 == 0;                                             // shelves
+                case 3: return a > 1.2f || r < 2;                                                    // split curtains
+                case 4: return r == 0 || (int)(u + 5f) % 3 != 2;                                     // pillars
+                case 5: return a >= 1.7f || r < 2 || r >= rows - 1;                                  // window
+                case 6: return r < rows - Mathf.Abs((u + 4.5f) % 4.5f - 2.25f) * rows * 0.28f;       // two teeth
+                case 7: return Mathf.Min(Mathf.Abs(u - 2.5f), Mathf.Abs(u + 2.5f)) <= (rows - r) * 2.2f / rows + 0.3f; // two bunches
+                case 8: return a <= 1.2f + Mathf.Abs(r - mid) * 3.4f / mid;                          // hourglass
+                case 9: return r == 0 || (r + c) % 4 != 3;                                           // speckled gaps
+                case 10: return u + 4.5f <= 9f - r * 7f / rows;                                      // stairs
+                case 11: return a / 4.9f + Mathf.Abs(r - mid) / (mid + 1.6f) <= 1.02f;               // diamond
+                case 12: return r == 0 || (r + a * 0.9f) % 4f < 2.9f;                                // chevrons
+                case 13: return r < rows * (0.62f + 0.38f * Mathf.Cos(u * 2.1f));                    // waves
+                case 14:                                                                             // heart
+                    if (r == 0) return a >= 1f && a <= 3.2f;
+                    var fall = r > 1.2f ? 1f - Mathf.Pow((r - 1.2f) / (rows - 0.6f), 1.25f) : 1f;
+                    return a <= 4.7f * Mathf.Sqrt(Mathf.Max(0f, fall));
+                default: return true;                                                                // a full wall
+            }
+        }
+
+        /// <summary>Which band of a colour pattern a bubble is in: 1 arches, 2 slanted stripes, 3 blocks out from the middle (0 has none).</summary>
+        static int Band(int pattern, int r, float u)
+        {
+            var a = Mathf.Abs(u);
+            return pattern == 1 ? (r + (int)a) / 2 : pattern == 2 ? (int)(u + 5f + r * 0.5f) / 2 : (int)(a + 0.5f) / 2 + r / 3;
         }
 
         Bubble[] NewRow(int r)
@@ -1289,8 +1326,13 @@ namespace Tapzy.Games.BubbleBurst
             stars = Mathf.Clamp(stars, 1, 3);
             Tier = stars >= 3 ? 2 : stars == 2 ? 1 : 0;
 
-            Box(Vector2.zero, new Vector2(Ui.W, Ui.H), Color.black.Alpha(0.45f), false);
-            var card = Box(new Vector2(0f, 160f), new Vector2(820f, 640f), Theme.Hex("FFF4DE"));
+            // on its own layer over the Field: the Field is 1920 high and would leave bright bands on taller phones
+            var layer = Ui.Fill(Field.parent, "LevelCard");
+            layer.SetSiblingIndex(Field.GetSiblingIndex() + 1);
+            var dim = layer.gameObject.AddComponent<Image>();
+            dim.color = Color.black.Alpha(0.45f);
+            dim.raycastTarget = false;
+            var card = Ui.Box(Ui.Node(layer, "Card", Vector2.zero, new Vector2(Ui.W, Ui.H)), Theme.Hex("FFF4DE"), new Vector2(0f, 160f), new Vector2(820f, 640f));
             Ui.Box(card.transform, Theme.Hex("2F5FD0"), new Vector2(0f, 250f), new Vector2(820f, 140f));
             Ui.Label(card.transform, "Level " + level, 84, Theme.Text, new Vector2(0f, 250f), new Vector2(800f, 120f), bold: true);
             for (var i = 0; i < 3; i++)
