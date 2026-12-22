@@ -10,8 +10,9 @@ Writes Assets/Tapzy/Models/Carrom/:
 - Textures/          carrom_surface_<skin>.png and carrom_frame_<skin>.png for the 5 board skins,
                      carrom_coin_<kind>.png for the pieces
 
-Sizes follow a tournament board at 10x (1 unit = 10 cm): 74 cm playing surface, 4.8 cm pockets,
-3.18 cm coins, 4.13 cm striker. The playing surface is the plane at height 0.
+Sizes follow a tournament board at 10x (1 unit = 10 cm): 74 cm playing surface. The pieces and pockets
+are bigger than life and the frame is slim, like the reference game, so the board reads well on a phone.
+Keep the sizes in step with Games/Carrom/CarromTable.cs. The playing surface is the plane at height 0.
 """
 
 import math
@@ -24,18 +25,18 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 
 SURFACE = 7.4            # playing surface, square
-FRAME = 0.76             # frame width on each side
+FRAME = 0.22             # frame width on each side
 FRAME_TOP = 0.22         # frame rises above the surface
 DEPTH = 0.35             # frame goes this far below the surface
-POCKET_R = 0.24
-POCKET_AT = SURFACE / 2 - POCKET_R  # pocket centres sit in the corners, touching both edges
-COIN_R, COIN_H = 0.159, 0.07
-STRIKER_R, STRIKER_H = 0.2065, 0.075
+POCKET_R = 0.33
+POCKET_AT = SURFACE / 2 - 0.36  # pocket centres sit in the corners, just clear of both edges
+COIN_R, COIN_H = 0.2, 0.07
+STRIKER_R, STRIKER_H = 0.26, 0.075
 
-# baseline: 47 cm long, two lines 3.18 cm apart, the outer one 10.15 cm from the edge
-BASE_HALF = 2.35
-BASE_OUT = SURFACE / 2 - 1.015
-BASE_GAP = 0.318
+# baseline: two lines as far apart as the striker is wide, their middle 11.74 cm from the edge
+BASE_HALF = 2.05
+BASE_GAP = 0.5
+BASE_IN = 1.174 - BASE_GAP / 2  # the outer line, from the edge
 
 SKINS = {
     # name: surface background, line colour, accent (circles), frame light/dark
@@ -121,7 +122,7 @@ def markings(cv, line, accent, glow=False):
 
     for q in range(4):
         # baselines: two lines with a red circle at each end
-        y_out = -SURFACE / 2 + 1.015
+        y_out = -SURFACE / 2 + BASE_IN
         y_in = y_out + BASE_GAP
         for y in (y_out, y_in):
             ln(*rotate(-BASE_HALF, y, q), *rotate(BASE_HALF, y, q))
@@ -144,16 +145,16 @@ def markings(cv, line, accent, glow=False):
         ring(end[0] - d[0] * 0.3, end[1] - d[1] * 0.3, 0.3175)
 
         # a ring round each pocket
-        ring(px, py, POCKET_R + 0.05, W(0.03))
+        ring(px, py, POCKET_R + 0.02, W(0.03))
 
     # centre: the queen's circle inside a rosette
-    ring(0, 0, 0.85, W(0.028))
-    ring(0, 0, 0.62)
+    ring(0, 0, 1.2, W(0.028))
+    ring(0, 0, 0.8)
     for i in range(8):
         a = i * math.pi / 4
-        ring(math.cos(a) * 0.62, math.sin(a) * 0.62, 0.21)
-    dot(0, 0, 0.159, accent)
-    ring(0, 0, 0.159)
+        ring(math.cos(a) * 0.8, math.sin(a) * 0.8, 0.27)
+    dot(0, 0, COIN_R, accent)
+    ring(0, 0, COIN_R)
 
 
 def paint_frame(skin, size=1024):
@@ -240,7 +241,7 @@ def build_board(surface_img, frame_img):
     cups = []
     for sx in (-1, 1):
         for sy in (-1, 1):
-            cup = c.lathe("cup", [(0.0, -0.32), (0.17, -0.32), (POCKET_R, -0.26), (POCKET_R, 0.0)], 40, caps=(False, False), inside=True)
+            cup = c.lathe("cup", [(0.0, -0.32), (POCKET_R * 0.7, -0.32), (POCKET_R, -0.26), (POCKET_R, 0.0)], 40, caps=(False, False), inside=True)
             c.place(cup, sx * POCKET_AT, sy * POCKET_AT, 0)
             c.freeze(cup)
             cups.append(cup)
@@ -308,7 +309,7 @@ for (x, y, kind) in layout:
 striker = pieces[3].copy()
 striker.data = pieces[3].data
 c.link(striker)
-striker.location = (0, -SURFACE / 2 + 1.015 + BASE_GAP / 2, STRIKER_H / 2)
+striker.location = (0, -SURFACE / 2 + BASE_IN + BASE_GAP / 2, STRIKER_H / 2)
 shown.append(striker)
 for o in pieces:
     o.hide_render = True

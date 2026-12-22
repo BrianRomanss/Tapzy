@@ -49,19 +49,22 @@ namespace Tapzy.Games.Carrom
         public const int QueenPoints = 3;
 
         public const float Half = 3.7f;                    // playing surface, centre to edge
-        public const float CoinR = 0.159f, StrikerR = 0.2065f;
+        public const float CoinR = 0.2f, StrikerR = 0.26f; // bigger than life, like the reference game: easy to see and aim
         public const float CoinH = 0.07f, StrikerH = 0.075f;
-        public const float PocketR = 0.24f;
-        public const float PocketAt = Half - PocketR;      // pocket centres sit in the corners
-        public const float Catch = 0.22f;                  // a piece whose centre comes this close drops in
+        public const float PocketR = 0.33f;
+        public const float Frame = 0.22f;                  // the wooden frame round the surface
+        public const float PocketAt = Half - 0.36f;        // pocket centres sit in the corners
+        public const float Catch = 0.3f;                   // a piece whose centre comes this close drops in
         public const float BaseY = 2.526f;                 // striker centre on the baseline, from the centre
-        public const float BaseHalf = 2.35f;               // how far it may slide along the line
+        public const float BaseHalf = 2.05f;               // how far it may slide along the line
 
-        public const float Friction = 3.0f;                // steady slowing, units/s²
-        public const float Drag = 0.5f;                    // extra slowing in proportion to speed
+        // movement measured frame by frame from the reference video (Dec 2026)
+        public const float Friction = 4.0f;                // steady slowing, units/s²
+        public const float Drag = 0.032f;                  // extra slowing in proportion to speed squared
         public const float StopSpeed = 0.09f;
-        public const float CoinBounce = 0.9f, WallBounce = 0.75f;
-        public const float MinShot = 3.9f, MaxShot = 20f;
+        public const float CoinBounce = 0.9f, WallBounce = 0.64f;
+        public const float WallGrip = 0.75f;               // how much speed along the frame a piece keeps when it hits it
+        public const float MinShot = 3.9f, MaxShot = 18f;
         public const float StepSeconds = 1f / 240f;
         const float MaxShotSeconds = 12f;
 
@@ -245,7 +248,7 @@ namespace Tapzy.Games.Carrom
                 if (!p.active) continue;
                 var speed = p.vel.magnitude;
                 if (speed <= 0f) continue;
-                var slowed = speed - (Friction + Drag * speed) * h;
+                var slowed = speed - (Friction + Drag * speed * speed) * h;
                 p.vel = slowed < StopSpeed ? Vector2.zero : p.vel * (slowed / speed);
                 p.pos += p.vel * h;
             }
@@ -295,16 +298,18 @@ namespace Tapzy.Games.Carrom
                 if (!p.active) continue;
 
                 var limit = Half - p.r;
-                if (p.pos.x < -limit) { p.pos.x = -limit; Bounce(ref p.vel.x, 1f, p.pos); }
-                else if (p.pos.x > limit) { p.pos.x = limit; Bounce(ref p.vel.x, -1f, p.pos); }
-                if (p.pos.y < -limit) { p.pos.y = -limit; Bounce(ref p.vel.y, 1f, p.pos); }
-                else if (p.pos.y > limit) { p.pos.y = limit; Bounce(ref p.vel.y, -1f, p.pos); }
+                if (p.pos.x < -limit) { p.pos.x = -limit; Bounce(ref p.vel.x, ref p.vel.y, 1f, p.pos); }
+                else if (p.pos.x > limit) { p.pos.x = limit; Bounce(ref p.vel.x, ref p.vel.y, -1f, p.pos); }
+                if (p.pos.y < -limit) { p.pos.y = -limit; Bounce(ref p.vel.y, ref p.vel.x, 1f, p.pos); }
+                else if (p.pos.y > limit) { p.pos.y = limit; Bounce(ref p.vel.y, ref p.vel.x, -1f, p.pos); }
             }
         }
 
-        void Bounce(ref float v, float sign, Vector2 at)
+        void Bounce(ref float v, ref float along, float sign, Vector2 at)
         {
+            if (v * sign >= 0f) return; // only resting on it or already leaving
             Wall?.Invoke(Mathf.Abs(v), at);
+            along *= WallGrip;
             v = sign * Mathf.Abs(v) * WallBounce;
         }
 
@@ -504,13 +509,60 @@ namespace Tapzy.Games.Carrom
                     pos += dir * wallAt;
                     t.points.Add(pos);
                     left -= wallAt;
-                    dir = Vector2.Reflect(dir, wallNormal);
+                    // the frame takes more of the speed into it than of the speed along it, so it comes off a little flatter
+                    var into = Vector2.Dot(dir, wallNormal) * wallNormal;
+                    dir = ((dir - into) * WallGrip - into * WallBounce).normalized;
                     continue;
                 }
                 t.points.Add(pos + dir * left);
                 return t;
             }
             return t;
+        }
+
+        /// <summary>
+        /// The Hard bot with nothing lined up: it plays a few shots at its coins out on a copy of the board and
+        /// takes the one that pockets the most (a break-out shot, a combination), if any does.
+        /// </summary>
+        void TryAhead(int seat, System.Random rng, ref Shot best)
+        {
+            var mine = ColourOf(seat);
+            var targets = new List<Piece>();
+            foreach (var p in Pieces)
+                if (p.active && (p.kind == mine || p.kind == Queen)) targets.Add(p);
+            if (targets.Count == 0) return;
+            int Ahead(CarromTable t)
+            {
+                var n = 0;
+                foreach (var p in t.Pieces)
+                    if (p.active && p.kind == mine && (p.pos.y - BaseOf(seat)) * ForwardOf(seat) > 0.3f) n++;
+                return n;
+            }
+            var before = Ahead(this);
+            var bestGain = 0;
+            for (var i = 0; i < 5; i++)
+            {
+                var x = FreeSpot(seat, ((float)rng.NextDouble() * 2f - 1f) * BaseHalf);
+                var target = targets[rng.Next(targets.Count)];
+                var off = ((float)rng.NextDouble() * 2f - 1f) * CoinR; // not always full in the face
+                var dir = (target.pos + new Vector2(off, 0f) - new Vector2(x, BaseOf(seat))).normalized;
+                if (dir.y * ForwardOf(seat) < 0.12f)
+                {
+                    // it lies behind the line: off the far side and back
+                    var a = ((float)rng.NextDouble() * 2f - 1f) * 1.1f;
+                    dir = new Vector2(Mathf.Sin(a), Mathf.Cos(a) * ForwardOf(seat));
+                }
+                var shot = new Shot { x = x, vel = dir * Mathf.Lerp(10f, MaxShot, (float)rng.NextDouble()) };
+                var ahead = Clone();
+                ahead.Shoot(seat, shot);
+                ahead.Settle();
+                var gain = Mathf.Max(0, Ahead(ahead) - before); // failing a pocket, bring a coin out from behind the line
+                foreach (var p in ahead.Potted)
+                    gain += p.kind == Striker ? -100 : p.kind == mine || p.kind == Queen ? 20 : -10;
+                if (gain <= bestGain) continue;
+                bestGain = gain;
+                best = shot;
+            }
         }
 
         static void Consider(float d, Vector2 normal, ref float best, ref Vector2 bestNormal)
@@ -546,7 +598,7 @@ namespace Tapzy.Games.Carrom
             var mine = ColourOf(seat);
             var baseY = BaseOf(seat);
             var forward = ForwardOf(seat);
-            var slow = Friction + Drag * 4f; // rough slowing over a typical shot
+            var slow = Friction + Drag * 50f; // rough slowing over a typical shot
             var best = new Shot();
             var bestRating = float.MinValue;
 
@@ -574,15 +626,15 @@ namespace Tapzy.Games.Carrom
                         Rate(from, contact, contact, 0f);
                         if (!banks) continue;
                         // off a side wall: aim at the contact point's mirror image beyond the wall, stretched
-                        // because the wall keeps only WallBounce of the sideways speed (the angle comes out steeper)
+                        // because the wall keeps less of the sideways speed than of the rest (the angle comes out steeper)
                         foreach (var side in new[] { -1f, 1f })
                         {
                             var wall = side * (Half - StrikerR);
-                            var mirror = new Vector2(wall + (wall - contact.x) / WallBounce, contact.y);
+                            var mirror = new Vector2(wall + (wall - contact.x) * WallGrip / WallBounce, contact.y);
                             var k = (wall - from.x) / (mirror.x - from.x);
                             if (k <= 0f || k >= 1f) continue;
                             var bounce = from + (mirror - from) * k;
-                            if (Mathf.Abs(bounce.y) > Half - 0.6f) continue; // too near a pocket corner
+                            if (Mathf.Abs(bounce.y) > Half - 0.8f) continue; // too near a pocket corner
                             Rate(from, bounce, contact, 25f);
                         }
 
@@ -634,6 +686,14 @@ namespace Tapzy.Games.Carrom
                 var dir = (aimAt - from).normalized;
                 if (dir.y * forward < 0.12f) dir = new Vector2(0f, forward);
                 best = new Shot { x = x, vel = dir * 12f };
+                if (nearest == float.MaxValue)
+                {
+                    // every coin left lies behind the line: a hard shot off the far side, a new angle each time
+                    var a = ((float)rng.NextDouble() * 2f - 1f) * 1.1f;
+                    best.x = FreeSpot(seat, ((float)rng.NextDouble() * 2f - 1f) * BaseHalf);
+                    best.vel = new Vector2(Mathf.Sin(a), Mathf.Cos(a) * forward) * MaxShot;
+                }
+                if (banks) TryAhead(seat, rng, ref best);
             }
 
             var wobble = ((float)rng.NextDouble() * 2f - 1f) * noiseDegrees * Mathf.Deg2Rad;

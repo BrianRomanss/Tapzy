@@ -12,7 +12,7 @@ namespace Tapzy.Games.Carrom
 {
     /// <summary>
     /// Tapzy Carrom in 3D (GDD v2). The board and pieces are the Blender models, seen by a fixed camera
-    /// tilted a little from straight down; the physics stays flat (<see cref="CarromTable"/>), so shots
+    /// looking straight down; the physics stays flat (<see cref="CarromTable"/>), so shots
     /// are predictable and replay the same everywhere.
     ///
     /// Controls: drag along your baseline to place the striker; press anywhere else (or on the striker),
@@ -39,7 +39,7 @@ namespace Tapzy.Games.Carrom
         const int IdleLimit = 3;            // turns the player may sleep through against a bot before forfeiting
         const float MatchSeconds = 300f;    // Quick mode: the most points when the clock runs out
         const float BoardFieldY = 30f;      // where the board's centre sits on the 1080 x 1920 field
-        const float BoardFieldWidth = 1010f;
+        const float BoardFieldWidth = 1056f;
         const float CameraElevation = 89.5f; // degrees above the board: straight down, so the board reads flat
         const float PlayersY = 705f;        // the two player panels above the board
         const float SliderY = -640f;        // the striker slider under the board
@@ -269,7 +269,7 @@ namespace Tapzy.Games.Carrom
                 crown.sprite = Tapzy.UI.Shapes.Crown;
                 queenBadge[seat].Show(false);
             }
-            status = Label("", new Vector2(0f, -545f), 50, Theme.Text, 1040f);
+            status = Label("", new Vector2(0f, -552f), 50, Theme.Text, 1040f);
 
             // the striker slider: drag it to move the striker along your line
             sliderBar = Box(new Vector2(0f, SliderY), new Vector2(SliderHalf * 2f + 60f, 54f), Theme.Hex("8A5A2B"));
@@ -357,7 +357,7 @@ namespace Tapzy.Games.Carrom
 
         Shot Plan(int seat, Bot bot)
         {
-            var noise = bot.Preset.AimNoiseDegrees * (bot.Blunders(Rng) ? 3f : 1f);
+            var noise = bot.Preset.AimNoiseDegrees * 1.9f * (bot.Blunders(Rng) ? 3f : 1f);
             return table.PlanShot(seat, noise, bot.Preset.BanksShots, Rng);
         }
 
@@ -675,7 +675,7 @@ namespace Tapzy.Games.Carrom
 
         void AddRim(Vector3 at)
         {
-            var img = Ring(Vector2.zero, 70f, Theme.Coin);
+            var img = Ring(Vector2.zero, 105f, Theme.Coin);
             fx.Add(new Fx { image = img, world = at, life = 0.45f, grow = 1.2f });
         }
 
@@ -910,7 +910,7 @@ namespace Tapzy.Games.Carrom
             var right = FieldToScreen(new Vector2(BoardFieldWidth * 0.5f, BoardFieldY));
             var wantY = FieldToScreen(new Vector2(0f, BoardFieldY)).y / Mathf.Max(1f, Screen.height);
             var frac = Mathf.Clamp((right.x - left.x) / Mathf.Max(1f, Screen.width), 0.2f, 1f);
-            const float span = CarromTable.Half * 2f + 1.52f; // surface plus both frame sides
+            const float span = (CarromTable.Half + CarromTable.Frame) * 2f; // surface plus both frame sides
             var halfTan = span * 0.5f / (CameraDistance * frac);
             cam.fieldOfView = 2f * Mathf.Atan(halfTan / Mathf.Max(0.1f, cam.aspect)) * Mathf.Rad2Deg;
 

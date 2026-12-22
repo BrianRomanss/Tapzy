@@ -141,6 +141,61 @@ namespace Tapzy.Tests
             }
         }
 
+        [Test]
+        public void ARollingBallCoastsEvenlyAfterItsSlide()
+        {
+            var t = Lone(new Vector2(-12f, 0f));
+            t.Shoot(new Shot { cue = t.CueBall.pos, vel = Vector2.right * 10f, pocket = -1 });
+            t.Advance(0.3f);
+            var rolling = t.CueBall.vel.x;
+            Assert.AreEqual(10f * 5f / 7f, rolling, 0.4f, "sliding costs 2/7 of the speed");
+            t.Advance(1f);
+            Assert.AreEqual(PoolTable.Friction, rolling - t.CueBall.vel.x, 0.02f, "then it slows evenly");
+        }
+
+        [Test]
+        public void AFullHitFollowsStopsOrDrawsWithTheSpin()
+        {
+            float After(float y)
+            {
+                var t = Lone(new Vector2(-4f, 0f));
+                var one = Ball(t, 1);
+                one.active = true;
+                one.pos = new Vector2(-3f, 0f);
+                t.Shoot(new Shot { cue = t.CueBall.pos, vel = Vector2.right * 12f, spin = new Vector2(0f, y), pocket = -1 });
+                t.Advance(0.8f);
+                return t.CueBall.pos.x - (-3f - 2f * PoolTable.R); // from where they met
+            }
+            Assert.Greater(After(1f), 1f, "top spin follows");
+            Assert.Less(Mathf.Abs(After(0f)), 0.6f, "a centre hit close up nearly stops dead");
+            Assert.Less(After(-1f), -1f, "back spin draws");
+        }
+
+        [Test]
+        public void ACushionGivesBackUnderHalfOnceTheBallRollsAgain()
+        {
+            // the reference video: about 0.43 of the speed into the cushion is left a quarter of a second later
+            var t = Lone(new Vector2(3f, 1f));
+            t.Shoot(new Shot { cue = t.CueBall.pos, vel = Vector2.right * 17f, pocket = -1 });
+            var into = 0f;
+            while (t.CueBall.vel.x > 0f)
+            {
+                into = t.CueBall.vel.x;
+                t.Advance(PoolTable.StepSeconds);
+            }
+            t.Advance(0.25f);
+            Assert.AreEqual(0.43f, -t.CueBall.vel.x / into, 0.06f);
+        }
+
+        /// <summary>Only the cue ball on the table, after the break.</summary>
+        static PoolTable Lone(Vector2 at)
+        {
+            var t = PastBreak();
+            foreach (var b in t.Balls) b.active = b == t.CueBall;
+            t.CueBall.pos = at;
+            return t;
+        }
+
         static PoolTable PastBreak()
         {
             var t = new PoolTable(new System.Random(1));

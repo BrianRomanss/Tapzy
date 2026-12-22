@@ -143,6 +143,21 @@ namespace Tapzy.Tests
             }
         }
 
+        [Test]
+        public void TheAimLineShowsTheRealBounceOffTheFrame()
+        {
+            var t = Lone(W, new Vector2(-3f, 3f));
+            t.PlaceStriker(0, 0f);
+            var dir = new Vector2(1f, 0.7f).normalized;
+            var trace = t.TraceShot(t.StrikerPiece.pos, dir);
+            t.Shoot(0, new Shot { x = 0f, vel = dir * 15f });
+            while (t.StrikerPiece.vel.x > 0f) t.Advance(CarromTable.StepSeconds);
+            t.Advance(0.1f);
+            var real = t.StrikerPiece.vel.normalized;
+            var shown = (trace.points[2] - trace.points[1]).normalized;
+            Assert.Less(Vector2.Angle(real, shown), 1f);
+        }
+
         /// <summary>A board with only one coin of a kind left on it, at pos.</summary>
         static CarromTable Lone(int kind, Vector2 pos)
         {

@@ -13,11 +13,13 @@ namespace Tapzy.Hub
     /// Developer tool, inactive in normal play. Launching the app with
     ///   -tapzyShots "C:\some\folder"
     /// saves a screenshot of every hub tab and of every game's first screen, then quits.
+    /// Add  -tapzyOnly pool  to capture just that game.
     /// Used to review the look of the whole app without clicking through it.
     /// </summary>
     public static class DevCapture
     {
         static bool started;
+        static string only; // a game id: skip everything else
 
         public static void TryStart(HubController hub)
         {
@@ -26,6 +28,8 @@ namespace Tapzy.Hub
             var index = Array.IndexOf(args, "-tapzyShots");
             if (index < 0 || index + 1 >= args.Length) return;
             started = true;
+            var o = Array.IndexOf(args, "-tapzyOnly");
+            if (o >= 0 && o + 1 < args.Length) only = args[o + 1];
             Application.runInBackground = true; // keep capturing when the window loses focus
             Directory.CreateDirectory(args[index + 1]);
             Services.Runner.StartCoroutine(Run(args[index + 1]));
@@ -80,6 +84,7 @@ namespace Tapzy.Hub
 
             foreach (var game in Services.Games)
             {
+                if (only != null && game.id != only) continue;
                 Services.SceneLoader.StartGame(game);
                 while (SceneManager.GetActiveScene().name != game.sceneName) yield return null;
                 yield return Shot(folder, "game_" + game.id);
@@ -223,6 +228,7 @@ namespace Tapzy.Hub
 
         static IEnumerator Shot(string folder, string name)
         {
+            if (only != null && !name.StartsWith("game_" + only)) yield break;
             yield return new WaitForSecondsRealtime(0.8f);
             yield return new WaitForEndOfFrame();
             ScreenCapture.CaptureScreenshot(Path.Combine(folder, name + ".png"));

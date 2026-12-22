@@ -41,6 +41,11 @@ namespace Tapzy.Games.Pool
     /// Units follow the Blender model (1 unit = 10 cm): playing area 25.4 x 12.7 between the cushion
     /// noses, long side along x, centre 0. The break is from the head end (x &lt; 0), the rack at the foot.
     ///
+    /// Ball motion (Dec 2026, measured frame by frame from the reference video): a struck ball first slides on
+    /// the cloth, then rolls. Each ball carries its speed and its roll (how fast its surface turns over the
+    /// cloth); while the two differ the cloth grips hard and pulls them together, which gives the quick
+    /// first slow-down, and follow, draw and stun shots, by itself. Once rolling, a ball coasts and slows evenly.
+    ///
     /// Rules: after the break the table is open; the first ball potted without a foul decides solids
     /// (1-7) or stripes (9-15). Pot one of yours and shoot again. Fouls: the cue ball in a pocket, hitting
     /// nothing, or first hitting a ball that is not yours (the 8 counts as yours only once your group is
@@ -53,25 +58,32 @@ namespace Tapzy.Games.Pool
         public const int Solids = 0, Stripes = 1;
         public const float L = 25.4f, W = 12.7f;
         public const float HalfL = L / 2f, HalfW = W / 2f;
-        public const float R = 0.28575f;
+        public const float R = 0.39f;                       // bigger than life (0.286), like the reference game: easy to see and aim
         public const float BallH = R;                       // ball centres sit one radius above the bed
         public const float CushionW = 0.5f;
         public const float HeadX = -L / 4f, FootX = L / 4f;  // head string and foot spot
 
-        public const float Friction = 3.0f;                  // rolling slow-down, units/s² (a little brisker than a real cloth)
-        public const float Drag = 0.35f;
+        public const float Friction = 1.15f;                 // rolling slow-down, units/s², the same at every speed
+        public const float Grip = 19f;                       // sliding slow-down, until the ball rolls
         public const float StopSpeed = 0.06f;
-        public const float BallBounce = 0.95f, CushionBounce = 0.78f;
-        public const float MinShot = 2.5f, MaxShot = 42f;
+        public const float BallBounce = 0.95f, CushionBounce = 0.77f;
+        const float CushionRoll = 0.3f;                      // how much of its roll into the cushion a ball keeps: it eats into the rebound
+        const float CushionRub = 0.05f;                      // speed along the cushion lost on it
+        public const float MinShot = 2.5f, MaxShot = 60f;
         public const float StepSeconds = 1f / 480f;
         const float MaxShotSeconds = 20f;
+
+        // the pocket holes (matching Tools/Blender/pool.py): how far outside the cushion line, and how wide
+        const float CornerOff = 0.38f, SideOff = 0.69f;
+        public const float CornerR = 0.82f, SideR = 0.64f;
+        public static float PocketR(int k) => k < 4 ? CornerR : SideR;
 
         /// <summary>Pocket centres: four corners, then the two side pockets.</summary>
         public static readonly Vector2[] Pockets =
         {
-            new Vector2(-HalfL - 0.2f, -HalfW - 0.2f), new Vector2(HalfL + 0.2f, -HalfW - 0.2f),
-            new Vector2(-HalfL - 0.2f, HalfW + 0.2f), new Vector2(HalfL + 0.2f, HalfW + 0.2f),
-            new Vector2(0f, -HalfW - 0.35f), new Vector2(0f, HalfW + 0.35f)
+            new Vector2(-HalfL - CornerOff, -HalfW - CornerOff), new Vector2(HalfL + CornerOff, -HalfW - CornerOff),
+            new Vector2(-HalfL - CornerOff, HalfW + CornerOff), new Vector2(HalfL + CornerOff, HalfW + CornerOff),
+            new Vector2(0f, -HalfW - SideOff), new Vector2(0f, HalfW + SideOff)
         };
 
         /// <summary>Where a ball should be sent to drop into each pocket (just inside the mouth).</summary>
@@ -86,7 +98,10 @@ namespace Tapzy.Games.Pool
         {
             public int number;               // 0 is the cue ball
             public Vector2 pos, vel;
+            public Vector2 roll;             // the speed its surface turns at; equal to vel when it rolls cleanly
+            public Vector2 dropFrom;         // where it was when it fell into a pocket (for drawing)
             public bool active = true;
+            public bool Still => vel.x == 0f && vel.y == 0f && roll.x == 0f && roll.y == 0f;
             public bool struck;              // touched this shot
             public int cushions;             // cushions hit since it was struck this shot
             public bool Solid => number >= 1 && number <= 7;
@@ -115,9 +130,7 @@ namespace Tapzy.Games.Pool
         public Ball FirstHit { get; set; }
         public bool Moving { get; private set; }
         public float ShotTime { get; private set; }
-        Vector2 shotDir, spin;
-        bool spinUsed;
-        int cueCushions;
+        float sideSpin;
         float carry;
 
         public event Action<float, Vector2> Click;        // ball on ball: speed, where
@@ -160,7 +173,7 @@ namespace Tapzy.Games.Pool
 
         PoolTable(PoolTable src)
         {
-            foreach (var b in src.Balls) Balls.Add(new Ball { number = b.number, pos = b.pos, vel = b.vel, active = b.active });
+            foreach (var b in src.Balls) Balls.Add(new Ball { number = b.number, pos = b.pos, vel = b.vel, roll = b.roll, active = b.active });
             CueBall = Balls[0];
             Eight = Balls.Find(b => b.number == 8);
             GroupOf[0] = src.GroupOf[0];
@@ -198,7 +211,7 @@ namespace Tapzy.Games.Pool
                 if (b.active && !active && !Potted.Exists(x => x.ball == b)) Potted.Add((b, NearestPocket(at)));
                 if (!b.active && active) Potted.RemoveAll(x => x.ball == b);
                 b.pos = at;
-                b.vel = Vector2.zero;
+                b.vel = b.roll = Vector2.zero;
                 b.active = active;
             }
         }
@@ -213,7 +226,7 @@ namespace Tapzy.Games.Pool
         void BuildCushions()
         {
             // the noses of the six cushions and their angled jaws (matching Tools/Blender/pool.py)
-            const float cornerNose = 0.85f, cornerBack = 0.45f, sideNose = 0.65f, sideBack = 0.6f;
+            const float cornerNose = 1.08f, cornerBack = 0.56f, sideNose = 0.8f, sideBack = 0.66f;
             foreach (var sy in new[] { -1f, 1f })
             foreach (var sx in new[] { -1f, 1f })
             {
@@ -278,11 +291,12 @@ namespace Tapzy.Games.Pool
             if (BallInHand && CanPlace(s.cue)) CueBall.pos = s.cue;
             CueBall.active = true;
             var speed = Mathf.Clamp(s.vel.magnitude, 0f, MaxShot);
-            shotDir = s.vel.sqrMagnitude > 0f ? s.vel.normalized : Vector2.right;
+            var shotDir = s.vel.sqrMagnitude > 0f ? s.vel.normalized : Vector2.right;
+            var spin = Vector2.ClampMagnitude(s.spin, 1f);
+            foreach (var b in Balls) b.roll = Vector2.zero;
             CueBall.vel = shotDir * speed;
-            spin = Vector2.ClampMagnitude(s.spin, 1f);
-            spinUsed = false;
-            cueCushions = 0;
+            CueBall.roll = CueBall.vel * spin.y; // struck high it already rolls, low it turns backwards, in the middle it slides
+            sideSpin = spin.x;
             Potted.Clear();
             FirstHit = null;
             foreach (var b in Balls)
@@ -317,13 +331,13 @@ namespace Tapzy.Games.Pool
         void Stop()
         {
             Moving = false;
-            foreach (var b in Balls) b.vel = Vector2.zero;
+            foreach (var b in Balls) b.vel = b.roll = Vector2.zero;
         }
 
         bool AllStill()
         {
             foreach (var b in Balls)
-                if (b.active && b.vel.sqrMagnitude > 0f)
+                if (b.active && !b.Still)
                     return false;
             return true;
         }
@@ -332,11 +346,23 @@ namespace Tapzy.Games.Pool
         {
             foreach (var b in Balls)
             {
-                if (!b.active) continue;
-                var speed = b.vel.magnitude;
-                if (speed <= 0f) continue;
-                var slowed = speed - (Friction + Drag * speed) * h;
-                b.vel = slowed < StopSpeed ? Vector2.zero : b.vel * (slowed / speed);
+                if (!b.active || b.Still) continue;
+                var slip = b.vel - b.roll;
+                var slipping = slip.magnitude;
+                if (slipping > 3.5f * Grip * h)
+                {
+                    // sliding: the cloth slows the ball and turns it faster (a solid ball: 5/2 as much) until they match
+                    var pull = slip * (Grip * h / slipping);
+                    b.vel -= pull;
+                    b.roll += pull * 2.5f;
+                }
+                else
+                {
+                    var v = (b.vel * 5f + b.roll * 2f) / 7f;
+                    var speed = v.magnitude;
+                    var slowed = speed - Friction * h;
+                    b.vel = b.roll = slowed < StopSpeed ? Vector2.zero : v * (slowed / speed);
+                }
                 b.pos += b.vel * h;
             }
 
@@ -372,6 +398,7 @@ namespace Tapzy.Games.Pool
             foreach (var b in Balls)
             {
                 if (!b.active) continue;
+                if (Mathf.Abs(b.pos.x) < HalfL - R && Mathf.Abs(b.pos.y) < HalfW - R) continue; // no cushion in reach
                 foreach (var s in cushions)
                 {
                     var ab = s.b - s.a;
@@ -385,23 +412,27 @@ namespace Tapzy.Games.Pool
                     b.pos += n * (R - dist);
                     var vn = Vector2.Dot(b.vel, n);
                     if (vn >= 0f) continue;
-                    b.vel -= (1f + CushionBounce) * vn * n;
+                    var along = new Vector2(-n.y, n.x);
+                    b.vel -= (1f + CushionBounce) * vn * n + along * (CushionRub * Vector2.Dot(b.vel, along));
+                    // it still rolls into the cushion as it comes off, so the cloth takes a good part of the rebound
+                    b.roll -= (1f - CushionRoll) * Vector2.Dot(b.roll, n) * n;
                     if (b.struck && b != CueBall && s.nose) b.cushions++;
-                    if (b == CueBall && cueCushions++ < 2 && Mathf.Abs(spin.x) > 0.05f)
+                    if (b == CueBall && Mathf.Abs(sideSpin) > 0.05f)
                     {
-                        // side spin: the cue ball comes off the cushion at a different angle
-                        var tangent = new Vector2(-n.y, n.x);
-                        b.vel += tangent * (spin.x * 0.35f * -vn);
+                        // side spin: the cue ball comes off the cushion at a different angle, less each time
+                        b.vel += along * (sideSpin * 0.35f * -vn);
+                        sideSpin *= 0.5f;
                     }
                     Thud?.Invoke(-vn, p);
                 }
 
-                // past a cushion nose line means it is in a pocket mouth: it drops
-                if (Mathf.Abs(b.pos.x) > HalfL + 0.12f || Mathf.Abs(b.pos.y) > HalfW + 0.12f)
+                // well over a hole, or past a cushion nose line (so in a pocket mouth): it drops
+                var k = NearestPocket(b.pos);
+                if ((Pockets[k] - b.pos).magnitude < PocketR(k) - 0.1f || Mathf.Abs(b.pos.x) > HalfL + 0.12f || Mathf.Abs(b.pos.y) > HalfW + 0.12f)
                 {
-                    var k = NearestPocket(b.pos);
                     b.active = false;
-                    b.vel = Vector2.zero;
+                    b.vel = b.roll = Vector2.zero;
+                    b.dropFrom = b.pos;
                     b.pos = Pockets[k];
                     Potted.Add((b, k));
                     Dropped?.Invoke(b, k);
@@ -414,10 +445,6 @@ namespace Tapzy.Games.Pool
             if (a != CueBall) return;
             if (FirstHit == null) FirstHit = other;
             other.struck = true;
-            if (spinUsed) return;
-            spinUsed = true;
-            // follow or draw: after the first contact the cue ball runs on or comes back along the shot line
-            if (Mathf.Abs(spin.y) > 0.05f) a.vel += shotDir * (spin.y * 0.5f * Mathf.Max(a.vel.magnitude, other.vel.magnitude));
         }
 
         public static int NearestPocket(Vector2 p)
@@ -528,7 +555,7 @@ namespace Tapzy.Games.Pool
             for (var i = 0; i < 200 && (Overlapping(spot, b) || !InBounds(spot)); i++)
                 spot = (at ?? new Vector2(FootX, 0f)) + new Vector2((i / 2 + 1) * 2.05f * R * (i % 2 == 0 ? 1f : -1f), 0f);
             b.pos = spot;
-            b.vel = Vector2.zero;
+            b.vel = b.roll = Vector2.zero;
             b.active = true;
         }
 
@@ -618,7 +645,6 @@ namespace Tapzy.Games.Pool
                 return Wobble(shot, noiseDegrees, rng);
             }
 
-            var slow = Friction + Drag * 6f;
             var bestRating = float.MinValue;
             foreach (var target in Balls)
             {
@@ -654,9 +680,10 @@ namespace Tapzy.Games.Pool
                     var rating = cut * 100f - cueRun * 1.2f - run * 1.6f + (target == Eight ? 5f : 0f);
                     if (rating <= bestRating) continue;
                     bestRating = rating;
-                    var ballSpeed = Mathf.Sqrt(2f * slow * run) * 1.25f + 1.5f;
+                    // back from the pocket: arrive at a firm roll, having lost 2/7 of the speed to sliding; the same for the cue ball
+                    var ballSpeed = Mathf.Sqrt(2f * Friction * run + 16f) * 1.4f;
                     var hit = ballSpeed / Mathf.Max(0.3f, cut);
-                    var speed = Mathf.Sqrt(hit * hit + 2f * slow * cueRun) * 1.08f;
+                    var speed = Mathf.Min(Mathf.Sqrt(hit * hit + 2f * Friction * cueRun) * 1.4f, Mathf.Sqrt(hit * hit + 2f * Grip * cueRun));
                     shot = new Shot { cue = from, vel = dir * Mathf.Clamp(speed, 4f, MaxShot), pocket = k };
                 }
             }
@@ -677,7 +704,25 @@ namespace Tapzy.Games.Pool
                 var to = nearest != null ? nearest.pos : Vector2.zero;
                 shot = new Shot { cue = from, vel = (to - from).normalized * 12f, pocket = nearest == Eight ? NearestPocket(to) : -1 };
             }
+            else shot.spin = SafeSpin(shot);
             return Wobble(shot, noiseDegrees, rng);
+        }
+
+        /// <summary>
+        /// The cue ball follows a straight pot into the pocket, so the bot does what a player does: it plays the shot
+        /// out in its head and, if the cue ball would go down, strikes lower (or higher) until it does not.
+        /// </summary>
+        Vector2 SafeSpin(Shot shot)
+        {
+            foreach (var y in new[] { 0f, -0.5f, -1f, 0.6f })
+            {
+                shot.spin = new Vector2(0f, y);
+                var ahead = Clone();
+                ahead.Shoot(shot);
+                ahead.Settle();
+                if (ahead.CueBall.active) return shot.spin;
+            }
+            return Vector2.zero;
         }
 
         static Shot Wobble(Shot s, float degrees, System.Random rng)

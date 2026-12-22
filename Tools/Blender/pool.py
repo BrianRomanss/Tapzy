@@ -13,8 +13,9 @@ Writes Assets/Tapzy/Models/Pool/:
 - Textures/       pool_felt_<skin>.png and pool_rail_<skin>.png for the 3 table skins,
                   pool_ball_<0..15>.png (0 is the cue ball), pool_cue_<skin>.png for the 4 cue skins
 
-Sizes follow a 9-foot table at 10x (1 unit = 10 cm): 254 x 127 cm playing area, 57.15 mm balls,
-147 cm cue. Pockets are a little generous (about 2 balls wide at the mouth) for touch play.
+Sizes follow a 9-foot table at 10x (1 unit = 10 cm): 254 x 127 cm playing area, 147 cm cue. The balls
+(78 mm) and pockets are bigger than life, like the reference game, to be easy to see and aim on a phone;
+the pocket mouths are about 2 balls wide. Keep the sizes in step with Games/Pool/PoolTable.cs.
 """
 
 import math
@@ -31,14 +32,14 @@ import common as c  # noqa: E402
 L, W = 25.4, 12.7          # playing area, cushion nose to cushion nose
 CW = 0.5                   # cushion width, nose to rail
 RW = 1.1                   # rail width
-RAIL_TOP, RAIL_BOTTOM = 0.45, -0.35
-CUSH_BACK, CUSH_NOSE = 0.42, 0.36   # cushion top heights; the nose sits at about 63% of a ball's height
-BALL_R = 0.28575
+RAIL_TOP, RAIL_BOTTOM = 0.6, -0.35
+CUSH_BACK, CUSH_NOSE = 0.57, 0.49   # cushion top heights; the nose sits at about 63% of a ball's height
+BALL_R = 0.39
 
-CORNER_OFF, CORNER_R = 0.2, 0.6     # corner pocket centre sits this far outside the corner, diagonally
-SIDE_OFF, SIDE_R = 0.35, 0.55       # side pocket centre sits this far outside the long cushion line
-CORNER_GAP = (0.85, 0.45)           # cushion ends from the corner: (nose, back)
-SIDE_GAP = (0.65, 0.6)              # cushion ends from the side pocket centre: (nose, back)
+CORNER_OFF, CORNER_R = 0.38, 0.82     # corner pocket centre sits this far outside the corner, diagonally
+SIDE_OFF, SIDE_R = 0.69, 0.64       # side pocket centre sits this far outside the long cushion line
+CORNER_GAP = (1.08, 0.56)           # cushion ends from the corner: (nose, back)
+SIDE_GAP = (0.8, 0.66)              # cushion ends from the side pocket centre: (nose, back)
 
 BED_L, BED_W = L + 2 * CW + 0.4, W + 2 * CW + 0.4
 OUT_L, OUT_W = L + 2 * (CW + RW), W + 2 * (CW + RW)
@@ -48,7 +49,7 @@ POCKETS = [(sx * (L / 2 + CORNER_OFF), sy * (W / 2 + CORNER_OFF), CORNER_R) for 
 
 TABLE_SKINS = {
     # felt light/dark, felt line colour, rail light/dark, sight colour
-    "classic_green": dict(felt=("1E9E6A", "16805A"), line="E8FFF4", rail=("8A5428", "5A3216"), sight="F4EBD6"),
+    "classic_green": dict(felt=("1E9E6A", "16805A"), line="E8FFF4", rail=("8A1F1B", "560E0D"), sight="F4EBD6"),
     "royal_blue": dict(felt=("2F5BD3", "2448AE"), line="E6EEFF", rail=("3A2A22", "1E1410"), sight="DCE6FF"),
     "crimson_felt": dict(felt=("B0283E", "8E1E31"), line="FFE6EA", rail=("1E1A1C", "0C0A0B"), sight="FFC233"),
 }
@@ -411,9 +412,9 @@ for o in table + [cue]:
     o.hide_render = True
 ball.hide_render = True
 
-row = [ball_copy(n, (n % 8) * 0.7, -(n // 8) * 0.7) for n in range(16)]
+row = [ball_copy(n, (n % 8) * 0.95, -(n // 8) * 0.95) for n in range(16)]
 c.preview(row, "pool/balls", elevation=30, azimuth=-10)
-row2 = [ball_copy(n, (n % 8) * 0.7, -(n // 8) * 0.7) for n in range(16)]
+row2 = [ball_copy(n, (n % 8) * 0.95, -(n // 8) * 0.95) for n in range(16)]
 for o in row2:
     o.rotation_euler = (0, 0, math.radians(90))
 for o in row:

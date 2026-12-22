@@ -436,6 +436,8 @@ def _bounds(objs):
 
 def preview(objs, name, size=768, elevation=35.0, azimuth=-35.0, background="2A1F5C", margin=1.15):
     """Renders the objects from a three-quarter view to Tools/Blender/previews/<name>.png."""
+    if os.environ.get("TAPZY_NO_PREVIEW"):  # models and textures only, much faster
+        return
     scene = bpy.context.scene
     os.makedirs(os.path.dirname(os.path.join(PREVIEWS, name)) or PREVIEWS, exist_ok=True)
     lo, hi = _bounds(objs)
