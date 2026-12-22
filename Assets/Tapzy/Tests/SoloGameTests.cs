@@ -101,6 +101,69 @@ namespace Tapzy.Tests
             Round.Abandon();
         }
 
+        /// <summary>Block Burst never deals an impossible hand, however crowded the board: checked with a plain solver of the test's own.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator BlockBurstDealsCanAlwaysBePlaced()
+        {
+            Round.Begin("block_fit", 99, RoundMode.Solo, r => { }, () => { });
+            SceneManager.LoadScene("Game_BlockFit");
+            yield return null;
+            yield return null;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("Build", Hidden).Invoke(game, new object[] { 0 });
+            var filled = Read<bool[,]>(game, "filled");
+            var tray = Read<Array>(game, "tray");
+            var rnd = new System.Random(5);
+            for (var round = 0; round < 60; round++)
+            {
+                // from half full to nearly packed; every row and column keeps at least one hole
+                var density = 0.5 + 0.5 * round / 59;
+                for (var x = 0; x < 8; x++)
+                for (var y = 0; y < 8; y++)
+                    filled[x, y] = (x + round) % 8 != y && rnd.NextDouble() < density;
+                Call(game, "Deal");
+                var hand = new System.Collections.Generic.List<Vector2Int[]>();
+                foreach (var p in tray)
+                {
+                    hand.Add((Vector2Int[])Part(p, "cells"));
+                    UnityEngine.Object.Destroy(((Component)Part(p, "node")).gameObject);
+                }
+                Assert.AreEqual(3, hand.Count);
+                Assert.IsTrue(Placeable((bool[,])filled.Clone(), hand), "board " + round + " got a hand that can't be placed");
+                if (round % 10 == 0) yield return null;
+            }
+            Round.Abandon();
+        }
+
+        static bool Placeable(bool[,] board, System.Collections.Generic.List<Vector2Int[]> hand)
+        {
+            if (hand.Count == 0) return true;
+            foreach (var piece in hand)
+            {
+                var rest = new System.Collections.Generic.List<Vector2Int[]>(hand);
+                rest.Remove(piece);
+                for (var ox = 0; ox < 8; ox++)
+                for (var oy = 0; oy < 8; oy++)
+                {
+                    if (Array.Exists(piece, c => ox + c.x > 7 || oy + c.y > 7 || board[ox + c.x, oy + c.y])) continue;
+                    var next = (bool[,])board.Clone();
+                    foreach (var c in piece) next[ox + c.x, oy + c.y] = true;
+                    var clear = new bool[8, 8];
+                    for (var i = 0; i < 8; i++)
+                    {
+                        bool row = true, col = true;
+                        for (var j = 0; j < 8; j++) { row &= next[j, i]; col &= next[i, j]; }
+                        for (var j = 0; j < 8; j++) { clear[j, i] |= row; clear[i, j] |= col; }
+                    }
+                    for (var x = 0; x < 8; x++)
+                    for (var y = 0; y < 8; y++)
+                        next[x, y] &= !clear[x, y];
+                    if (Placeable(next, rest)) return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>A slice swaps the 3D fruit for its two pre-cut halves, fully dressed, which fly apart.</summary>
         [UnityTest, Timeout(60000)]
         public IEnumerator JuiceSlashSlicesFruitIntoTwoHalves()

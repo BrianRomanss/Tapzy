@@ -8,7 +8,8 @@ namespace Tapzy.Games.BlockFit
 {
     /// <summary>
     /// Block Burst: drag the three offered pieces onto an 8x8 grid; a full row or column clears.
-    /// The round ends when none of the offered pieces fits.
+    /// The round ends when none of the offered pieces fits. A deal can always be placed in full, in some
+    /// order, so a lost round is never the dealer's fault.
     ///
     /// Score: 1 per block placed; a clear pays 10 x lines² times the combo (clears on consecutive
     /// placements); a Perfect Clear (empty board) adds 300. Diamonds at 1,500 and 4,000 points.
@@ -67,11 +68,13 @@ namespace Tapzy.Games.BlockFit
         };
 
         static readonly Vector2Int[][] Shapes = BuildShapes();
+        /// <summary>Every place each shape can go on an empty board, as a bitboard (bit y * 8 + x).</summary>
+        static readonly ulong[][] Spots = BuildSpots();
 
         class Piece
         {
             public Vector2Int[] cells;
-            public int w, h;
+            public int shape, w, h;
             public Color color;
             public RectTransform node;
             public readonly List<Image> images = new List<Image>();
@@ -581,9 +584,10 @@ namespace Tapzy.Games.BlockFit
             for (var x = 0; x < N; x++)
             for (var y = 0; y < N; y++)
                 Paint(x, y, filled[x, y] ? cellColours[x, y] : EmptyCell); // undo the grey-out
-            var fits = false;
-            foreach (var t in tray) fits |= t != null && FitsAnywhere(t.cells);
-            if (!fits)
+            // the pieces left are kept only if they can all still be placed: a revive must be worth its ad
+            var held = new List<int>();
+            foreach (var t in tray) if (t != null) held.Add(t.shape);
+            if (held.Count == 0 || !CanPlaceAll(Board(), held))
             {
                 for (var i = 0; i < tray.Length; i++)
                     if (tray[i] != null)
@@ -641,18 +645,103 @@ namespace Tapzy.Games.BlockFit
 
         void Deal()
         {
+            var board = Board();
             var pick = new int[3];
-            for (var attempt = 0; attempt < 12; attempt++)
+            var ok = false;
+            for (var attempt = 0; attempt < 12 && !ok; attempt++)
             {
-                var ok = false;
-                for (var i = 0; i < 3; i++)
-                {
-                    pick[i] = PickShape();
-                    ok |= FitsAnywhere(Shapes[pick[i]]);
-                }
-                if (ok) break;
+                for (var i = 0; i < 3; i++) pick[i] = PickShape();
+                ok = CanPlaceAll(board, pick);
             }
-            for (var i = 0; i < 3; i++) tray[i] = MakePiece(Shapes[pick[i]], new Vector2(SlotX[i], TrayY));
+            if (!ok) BuildDeal(board, pick);
+            for (var i = 0; i < 3; i++) tray[i] = MakePiece(pick[i], new Vector2(SlotX[i], TrayY));
+        }
+
+        /// <summary>
+        /// A crowded board where chance found nothing: play three pieces out on it and deal those. There is
+        /// always one that fits, since a board with no empty cell would have cleared.
+        /// </summary>
+        void BuildDeal(ulong board, int[] pick)
+        {
+            var fits = new List<int>();
+            var spots = new List<ulong>();
+            for (var i = 0; i < 3; i++)
+            {
+                fits.Clear();
+                for (var s = 0; s < Shapes.Length; s++)
+                    if (System.Array.Exists(Spots[s], m => (m & board) == 0)) fits.Add(s);
+                pick[i] = fits[Rand(0, fits.Count)];
+                spots.Clear();
+                foreach (var m in Spots[pick[i]]) if ((m & board) == 0) spots.Add(m);
+                board = ClearFull(board | spots[Rand(0, spots.Count)]);
+            }
+            for (var i = 2; i > 0; i--) // the order they were found in would give the answer away
+            {
+                var k = Rand(0, i + 1);
+                (pick[i], pick[k]) = (pick[k], pick[i]);
+            }
+        }
+
+        // ----- can a hand be placed? -----
+
+        static ulong[][] BuildSpots()
+        {
+            var result = new ulong[Shapes.Length][];
+            for (var s = 0; s < Shapes.Length; s++)
+            {
+                var list = new List<ulong>();
+                for (var oy = 0; oy < N; oy++)
+                for (var ox = 0; ox < N; ox++)
+                {
+                    var mask = 0ul;
+                    var inside = true;
+                    foreach (var c in Shapes[s])
+                    {
+                        int x = ox + c.x, y = oy + c.y;
+                        inside &= x < N && y < N;
+                        if (inside) mask |= 1ul << (y * N + x);
+                    }
+                    if (inside) list.Add(mask);
+                }
+                result[s] = list.ToArray();
+            }
+            return result;
+        }
+
+        ulong Board()
+        {
+            var b = 0ul;
+            for (var x = 0; x < N; x++)
+            for (var y = 0; y < N; y++)
+                if (filled[x, y]) b |= 1ul << (y * N + x);
+            return b;
+        }
+
+        /// <summary>Clears the full rows and columns, as a placement does.</summary>
+        static ulong ClearFull(ulong board)
+        {
+            var clear = 0ul;
+            for (var i = 0; i < N; i++)
+            {
+                var row = 0xFFul << (i * N);
+                var col = 0x0101010101010101ul << i;
+                if ((board & row) == row) clear |= row;
+                if ((board & col) == col) clear |= col;
+            }
+            return board & ~clear;
+        }
+
+        /// <summary>True if every one of these shapes can be placed, in some order, with lines clearing along the way.</summary>
+        static bool CanPlaceAll(ulong board, IList<int> shapes, int used = 0)
+        {
+            if (used == (1 << shapes.Count) - 1) return true;
+            for (var i = 0; i < shapes.Count; i++)
+            {
+                if ((used & (1 << i)) != 0) continue;
+                foreach (var spot in Spots[shapes[i]])
+                    if ((spot & board) == 0 && CanPlaceAll(ClearFull(board | spot), shapes, used | (1 << i))) return true;
+            }
+            return false;
         }
 
         // Big shapes (5 cells or more) come up half as often, so the board does not jam in the first minute.
@@ -663,9 +752,10 @@ namespace Tapzy.Games.BlockFit
             return index;
         }
 
-        Piece MakePiece(Vector2Int[] cells, Vector2 pos)
+        Piece MakePiece(int shape, Vector2 pos)
         {
-            var p = new Piece { cells = cells, color = palette[Rand(0, palette.Length)] };
+            var cells = Shapes[shape];
+            var p = new Piece { shape = shape, cells = cells, color = palette[Rand(0, palette.Length)] };
             foreach (var c in cells)
             {
                 p.w = Mathf.Max(p.w, c.x + 1);
