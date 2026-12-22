@@ -278,6 +278,44 @@ namespace Tapzy.Tests
             if (Round.Active) Round.Abandon();
         }
 
+        /// <summary>Blade Spin: every picture is there, stage 5 is a boss, and a beaten log breaks into its eight wedges before the next stage.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator BladeSpinBossBreaksApartAndPlayGoesOn()
+        {
+            foreach (var art in new[] { "blade_log_oak", "blade_log_birch", "blade_log_stone", "blade_log_boss", "blade_metal", "blade_grip",
+                "blade_apple", "blade_apple_half", "blade_glow", "bg_blade_spin", "tile_blade_spin" })
+                Assert.IsTrue(Tapzy.UI.Art.Has(art), art);
+
+            Round.Begin("blade_spin", 777, RoundMode.Solo, r => { }, () => { });
+            SceneManager.LoadScene("Game_BladeSpin");
+            yield return null;
+            yield return null;
+            var game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
+            typeof(MiniGameBase).GetMethod("Build", Hidden).Invoke(game, new object[] { 0 });
+            typeof(MiniGameBase).GetMethod("CloseOverlay", Hidden).Invoke(game, null);
+            var state = typeof(MiniGameBase).GetField("state", Hidden);
+            state.SetValue(game, Enum.ToObject(state.FieldType, 1));
+
+            Call(game, "DevStage", 5, 3);
+            Assert.IsTrue(Read<bool>(game, "boss"));
+            var face = Read<UnityEngine.UI.Image>(game, "face");
+            Assert.AreEqual("blade_log_boss", face.sprite.name);
+
+            var before = ScoreOf(game);
+            Call(game, "ClearStage");
+            Assert.AreEqual(before + 20, ScoreOf(game), "a boss pays 20");
+            var pieces = 0;
+            foreach (var img in UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Image>(FindObjectsSortMode.None)) if (img.name == "LogPiece") pieces++;
+            Assert.AreEqual(8, pieces);
+            Assert.IsFalse(face.gameObject.activeSelf, "the whole log is gone");
+
+            for (var t = 0f; t < 3f && Read<int>(game, "stage") == 5; t += Time.unscaledDeltaTime) yield return null;
+            Assert.AreEqual(6, Read<int>(game, "stage"));
+            Assert.IsTrue(face.gameObject.activeSelf);
+            Assert.AreEqual("blade_log_oak", face.sprite.name, "back to the ordinary log");
+            Round.Abandon();
+        }
+
         static IEnumerator Run(string gameId, string scene, int variant)
         {
             GameResult? result = null;

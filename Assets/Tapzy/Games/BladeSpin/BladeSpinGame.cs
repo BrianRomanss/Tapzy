@@ -13,8 +13,11 @@ namespace Tapzy.Games.BladeSpin
     /// Apples on the log split for bonus points.
     ///
     /// Score: 1 per blade, 3 per apple, 5 per stage, 20 per boss log.
+    ///
+    /// Look (Dec 2026): cartoon art drawn by ArtPrompts/draw_blade.py, a night forest, a bar under the
+    /// score that counts the stages down to the boss, and a log that shatters into its own pieces.
     /// </summary>
-    [MiniGame("blade_spin", "Blade Spin", Kind = "Arcade", Colour = "8B5A2B", Order = 3, DiamondLimit = 4,
+    [MiniGame("blade_spin", "Blade Spin", Kind = "Arcade", Colour = "2E8B8B", Order = 3, DiamondLimit = 4,
         MaxScorePerSecond = 10f, ScoreBase = 60f, MinDuration = 2f, MissionScore = 30)]
     public class BladeSpinGame : MiniGameBase
     {
@@ -32,11 +35,21 @@ namespace Tapzy.Games.BladeSpin
         const int BossEvery = 5;
         static readonly Vector2 TargetPos = new Vector2(0f, 330f);
         static readonly string[] BossNames = { "The Grinder", "Old Knotty", "Sawtooth", "The Stump", "Iron Bark", "Splinter King" };
-        // the log's wood, changed by the Log skin (birch, stone); boss logs keep their own red
-        Color wood = Theme.Hex("B9783F"), woodDark = Theme.Hex("7A4A22"), woodLight = Theme.Hex("D9A066");
+        // the log, changed by the Log skin (birch, stone); boss logs have their own. Chips fly in the light colour
+        string logArt = "blade_log_oak";
+        Color chips = Theme.Hex("EDB673");
         /// <summary>The player's blades, changed by the Blade skin.</summary>
         Color bladeColour = Theme.Text;
-        static readonly Color BossWood = Theme.Hex("B23A3A"), BossDark = Theme.Hex("6E1E24"), BossLight = Theme.Hex("E0605A");
+        static readonly Color BossChips = Theme.Hex("E0605A");
+        /// <summary>A shade for each boss, in the order of their names.</summary>
+        static readonly Color[] BossTints = { Color.white, Theme.Hex("FFD29A"), Theme.Hex("C9B8FF"), Theme.Hex("FFB0D8"), Theme.Hex("A8E6FF"), Theme.Hex("C8FFB0") };
+        static readonly Color Moonlight = Theme.Hex("FFE9B0"), Danger = Theme.Hex("FF5A4D");
+        // the art files' own proportions
+        const float LogArt = Radius * 2f / 0.97f;       // the picture is a little wider than the rim it shows
+        static readonly Vector2 BladeArt = new Vector2(BladeLength * 0.25f, BladeLength);
+        const float AppleSize = 92f;
+        const int Pieces = 8;
+        const float BarY = -250f, BarStep = 96f;
 
         enum Phase { Rearm, Idle, Flying, Bounce, Between }
 
@@ -49,15 +62,18 @@ namespace Tapzy.Games.BladeSpin
         readonly List<Apple> apples = new List<Apple>();
         readonly List<Debris> debris = new List<Debris>();
         RectTransform target;
-        Image rim, ring, core;
-        Image blade;
-        Text bossBanner;
+        Image face, glow, shadow;
+        Image blade, streak;
+        readonly Image[] stageDots = new Image[BossEvery];
+        Text stageLabel;
+        string bossName;
         Vector2 bounceVel;
         Phase phase = Phase.Rearm;
         int stage, quota, thrown, mode, bossesBeaten;
-        float rot, spin, baseSpeed, dir, freq, shift, flipTimer, kick, timer, dropIn, tilt, bannerLeft;
+        float rot, spin, baseSpeed, dir, freq, shift, flipTimer, kick, timer, dropIn, tilt;
         bool buffered, boss;
 
+        protected override Color Background => Theme.Hex("173A56");
         protected override string Hint => "Tap to throw blades";
         protected override bool AllowContinue => true;
 
@@ -69,26 +85,67 @@ namespace Tapzy.Games.BladeSpin
             switch (SkinOf("Log"))
             {
                 case "birch_log":
-                    wood = Theme.Hex("E8DCC2");
-                    woodDark = Theme.Hex("B9A27A");
-                    woodLight = Theme.Hex("F6EFE0");
+                    logArt = "blade_log_birch";
+                    chips = Theme.Hex("F7E3BC");
                     break;
                 case "stone_log":
-                    wood = Theme.Hex("8A8F99");
-                    woodDark = Theme.Hex("5E636C");
-                    woodLight = Theme.Hex("B4B9C2");
+                    logArt = "blade_log_stone";
+                    chips = Theme.Hex("B4B9C2");
                     break;
             }
+            glow = Picture(Field, "blade_glow", TargetPos, new Vector2(1040f, 1040f), Moonlight.Alpha(0.5f));
+            shadow = Kit.Dot(Field, Color.black.Alpha(0.35f), TargetPos, Radius * 2.06f);
             target = Ui.Node(Field, "Log", TargetPos, new Vector2(Radius * 2f, Radius * 2f));
-            rim = Ui.Disc(target, wood, Vector2.zero, Radius * 2f);
-            ring = Ui.Disc(target, woodLight, Vector2.zero, 340f);
-            core = Ui.Disc(target, woodDark, Vector2.zero, 250f);
-            Ui.Disc(target, woodDark.Shade(0.8f), new Vector2(0f, 110f), 46f);   // knots make the spin readable
-            Ui.Disc(target, woodDark.Shade(0.8f), new Vector2(-95f, -60f), 30f);
-            bossBanner = Ui.Label(Field, "", 76, Theme.Bad, new Vector2(0f, 640f), new Vector2(1000f, 110f), bold: true);
-            bossBanner.Show(false);
+            face = Picture(target, logArt, Vector2.zero, new Vector2(LogArt, LogArt), Color.white);
+            streak = Box(Vector2.zero, new Vector2(18f, 260f), Color.white.Alpha(0.35f));
+            streak.Show(false);
+            BuildStageBar();
             rot = Rand(0f, 360f);
             StartStage(1);
+        }
+
+        /// <summary>One of the game's pictures; a plain rounded shape while the file is missing.</summary>
+        static Image Picture(Transform parent, string art, Vector2 pos, Vector2 size, Color tint)
+        {
+            var img = Ui.Box(parent, tint, pos, size);
+            var sprite = Art.Get(art);
+            if (sprite == null) return img;
+            img.sprite = sprite;
+            img.type = Image.Type.Simple;
+            return img;
+        }
+
+        /// <summary>Under the score: a dot for each stage and the boss at the end of the row.</summary>
+        void BuildStageBar()
+        {
+            stageLabel = Ui.Label(HudRoot, "", 40, Theme.Text, new Vector2(-330f, -110f), new Vector2(260f, 60f), TextAnchor.MiddleLeft, Ui.Top, true);
+            var left = -BarStep * (BossEvery - 1) * 0.5f;
+            Ui.Box(HudRoot, Theme.Hex("0B1B33").Alpha(0.75f), new Vector2(0f, BarY), new Vector2(BarStep * (BossEvery - 1) + 40f, 14f), Ui.Top);
+            for (var i = 0; i < BossEvery; i++)
+            {
+                var at = new Vector2(left + BarStep * i, BarY);
+                if (i < BossEvery - 1)
+                {
+                    stageDots[i] = Ui.Disc(HudRoot, Color.white, at, 40f, Ui.Top);
+                    continue;
+                }
+                stageDots[i] = Picture(HudRoot, "blade_log_boss", Vector2.zero, new Vector2(84f, 84f), Color.white);
+                stageDots[i].rectTransform.anchorMin = stageDots[i].rectTransform.anchorMax = Ui.Top;
+                stageDots[i].SetPos(at);
+            }
+        }
+
+        void ShowStage()
+        {
+            stageLabel.text = "Stage " + stage;
+            var step = (stage - 1) % BossEvery;
+            for (var i = 0; i < BossEvery; i++)
+            {
+                var isBoss = i == BossEvery - 1;
+                stageDots[i].color = i < step ? Theme.Good : i == step ? (isBoss ? Color.white : Theme.Coin)
+                    : isBoss ? Theme.Hex("8C8CA0") : Theme.Hex("3B5A78");
+                stageDots[i].SetScale(i == step ? 1.5f : 1f); // the new stage lands with a punch, see Spin
+            }
         }
 
         void StartStage(int n)
@@ -106,16 +163,17 @@ namespace Tapzy.Games.BladeSpin
             flipTimer = Rand(1.2f, 2.2f);
             spin = dir * baseSpeed;
 
-            // a boss log is red and announces itself
-            rim.color = boss ? BossWood : wood;
-            ring.color = boss ? BossLight : woodLight;
-            core.color = boss ? BossDark : woodDark;
+            // a boss log is red, scowls, and announces itself
+            var which = (n / BossEvery - 1) % BossNames.Length;
+            var art = Art.Get(boss ? "blade_log_boss" : logArt);
+            if (art != null) face.sprite = art;
+            face.color = boss ? BossTints[which] : Color.white;
+            face.Show(true);
+            ShowStage();
             if (boss)
             {
-                bossBanner.text = BossNames[(n / BossEvery - 1) % BossNames.Length];
-                bossBanner.Show(true);
-                bossBanner.SetScale(1.6f);
-                bannerLeft = 2.2f;
+                bossName = BossNames[which];
+                Banner(bossName, BannerKind.Combo, "Boss stage", -170f, 0.8f, false);
                 // the boss arrives with a drum hit and the ground shaking
                 Sfx.Play(Cue.Boom, 0.55f, 0.8f);
                 Sfx.Play(Cue.Rumble, 0.7f);
@@ -145,8 +203,9 @@ namespace Tapzy.Games.BladeSpin
                     var a = Rand(-180f, 180f);
                     if (Clashes(a, MinGap * 1.5f) || apples.Exists(x => Mathf.Abs(Mathf.DeltaAngle(x.angle, a)) < 25f)) continue;
                     var rad = a * Mathf.Deg2Rad;
-                    var img = Ui.Disc(target, Theme.Bad, new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)) * (Radius + 30f), 64f);
-                    Ui.Box(img.transform, Theme.Good, new Vector2(8f, 34f), new Vector2(12f, 22f), null, false).SetRot(-20f);
+                    var img = Picture(target, "blade_apple", new Vector2(Mathf.Cos(rad), Mathf.Sin(rad)) * (Radius + 30f), new Vector2(AppleSize, AppleSize), Color.white);
+                    img.SetRot(a - 90f); // the stalk points away from the log
+                    img.transform.SetAsFirstSibling();
                     apples.Add(new Apple { angle = a, image = img });
                     break;
                 }
@@ -154,7 +213,13 @@ namespace Tapzy.Games.BladeSpin
             foreach (var m in markers) Destroy(m.gameObject);
             markers.Clear();
             for (var i = 0; i < quota; i++)
-                markers.Add(Box(new Vector2(-460f, -700f + i * 52f), new Vector2(18f, 38f), Theme.Text));
+            {
+                var m = MakeBlade(Field, bladeColour);
+                m.SetPos(-470f, -700f + i * 52f);
+                m.SetRot(-90f);
+                m.SetScale(0.46f);
+                markers.Add(m);
+            }
             phase = Phase.Rearm;
             timer = 0.1f;
             buffered = false; // a tap made before the new obstacles were visible must not throw
@@ -167,11 +232,17 @@ namespace Tapzy.Games.BladeSpin
             return false;
         }
 
-        Image MakeBlade(Transform parent, Color body)
+        /// <summary>A knife, tip up: the metal takes the colour, the grip lies over it.</summary>
+        static Image MakeBlade(Transform parent, Color metal)
         {
-            var img = Ui.Box(parent, body, Vector2.zero, new Vector2(26f, BladeLength));
-            Ui.Box(img.transform, Theme.Dark.Shade(1.6f), new Vector2(0f, -60f), new Vector2(30f, 70f));
+            var img = Picture(parent, "blade_metal", Vector2.zero, BladeArt, metal);
+            Picture(img.transform, "blade_grip", Vector2.zero, BladeArt, Color.white);
             return img;
+        }
+
+        static void Fade(Image knife, float alpha)
+        {
+            foreach (var part in knife.GetComponentsInChildren<Image>(true)) part.color = part.color.Alpha(alpha);
         }
 
         // Puts a blade into the log at a local angle (degrees, counter-clockwise from +x), pointing at the centre.
@@ -191,9 +262,10 @@ namespace Tapzy.Games.BladeSpin
             var left = quota - thrown - (inFlight ? 1 : 0);
             for (var i = 0; i < markers.Count; i++)
             {
+                // thrown blades stay as faint shapes, so the size of the stage is always clear
                 var show = i < left;
-                if (!show && markers[i].gameObject.activeSelf) Burst(markers[i].GetPos(), Theme.Text, 4, 200f, 10f, 0.3f);
-                markers[i].Show(show);
+                if (!show && markers[i].color.a > 0.9f) Burst(markers[i].GetPos(), Theme.Text, 4, 200f, 10f, 0.3f);
+                Fade(markers[i], show ? 1f : 0.22f);
             }
         }
 
@@ -202,7 +274,6 @@ namespace Tapzy.Games.BladeSpin
             if (PointerDown) buffered = true;
             Spin(dt);
             TickDebris(dt);
-            TickBanner(dt);
 
             switch (phase)
             {
@@ -235,6 +306,8 @@ namespace Tapzy.Games.BladeSpin
                 case Phase.Flying:
                     var y = blade.GetPos().y + FlySpeed * dt;
                     blade.SetPos(0f, y);
+                    streak.Show(true);
+                    streak.SetPos(0f, y - 190f);
                     if (y >= ImpactY) Impact();
                     break;
                 case Phase.Bounce:
@@ -280,6 +353,10 @@ namespace Tapzy.Games.BladeSpin
 
             kick = Mathf.MoveTowards(kick, 0f, 5f * dt);
             target.SetScale(1f + 0.06f * kick);
+            glow.SetRot(Elapsed * 8f);
+            glow.color = (boss ? Danger : Moonlight).Alpha(boss ? 0.5f + 0.15f * Mathf.Sin(Elapsed * 5f) : 0.5f);
+            var now = stageDots[(stage - 1) % BossEvery];
+            now.SetScale(Mathf.MoveTowards(now.transform.localScale.x, 1.15f, dt * 1.5f));
             // drop-in after a stage clear
             if (dropIn > 0f)
             {
@@ -287,10 +364,13 @@ namespace Tapzy.Games.BladeSpin
                 target.SetPos(TargetPos + new Vector2(0f, 900f * dropIn * dropIn));
             }
             else target.SetPos(TargetPos + new Vector2(0f, 10f * kick)); // a tiny wobble when a blade lands
+            shadow.Show(face.gameObject.activeSelf);
+            shadow.SetPos(target.GetPos() + new Vector2(0f, -18f));
         }
 
         void Impact()
         {
+            streak.Show(false);
             // The blade always arrives from straight below (world angle -90); undo the log's rotation.
             var local = Mathf.DeltaAngle(0f, -90f - rot);
             if (Clashes(local, MinGap))
@@ -317,7 +397,7 @@ namespace Tapzy.Games.BladeSpin
             thrown++;
             Score += 1;
             kick = 1f;
-            Burst(hitAt, woodLight, 7, 380f, 14f, 0.35f, 1500f); // wood chips
+            Burst(hitAt, boss ? BossChips : chips, 9, 420f, 14f, 0.35f, 1500f); // wood chips
             Sfx.Play(Cue.Thunk, 0.85f, 0.9f + 0.25f * thrown / Mathf.Max(1, quota)); // thunk, a touch higher as the stage fills
             Haptics.Light();
             ShowMarkers(false);
@@ -348,7 +428,8 @@ namespace Tapzy.Games.BladeSpin
             Haptics.Medium();
             for (var s = -1; s <= 1; s += 2)
             {
-                var half = Box(at, new Vector2(30f, 60f), Theme.Bad);
+                var half = Picture(Field, "blade_apple_half", at + new Vector2(s * 12f, 0f), new Vector2(AppleSize, AppleSize), Color.white);
+                half.transform.localScale = new Vector3(-s, 1f, 1f); // the picture is the left half
                 debris.Add(new Debris { image = half, vel = new Vector2(s * 320f, 520f), spin = s * 400f });
             }
             Destroy(a.image.gameObject);
@@ -361,12 +442,12 @@ namespace Tapzy.Games.BladeSpin
             {
                 bossesBeaten++;
                 Tier = Mathf.Min(2, bossesBeaten);
-                Pop(bossBanner.text + " beaten!", TargetPos + new Vector2(0f, 320f), Theme.Coin, 72);
+                Banner(bossName + " beaten!", BannerKind.Gold, "+20", -170f, 0.9f, false);
+                Confetti();
                 Flash(Theme.Coin, 0.35f);
                 Haptics.Strong();
-                bossBanner.Show(false);
             }
-            else Pop("Stage " + stage, TargetPos + new Vector2(0f, 300f), Theme.Coin, 72);
+            else Pop("Stage " + stage + " clear!", TargetPos, Theme.Coin, 84);
             // the log shatters: a crunch, a thump and a stinger
             Sfx.Play(Cue.Thunk, 1f, 0.7f);
             Sfx.Play(Cue.Boom, 0.35f, 1.4f);
@@ -376,16 +457,31 @@ namespace Tapzy.Games.BladeSpin
             Haptics.Medium();
             HitStop(0.05f);
 
-            // the log bursts into pieces that fly off with the stuck blades
-            var colour = rim.color;
-            for (var i = 0; i < 8; i++)
+            // the log breaks into eight wedges of its own picture, which fly off with the stuck blades
+            var centre = target.GetPos();
+            for (var i = 0; i < Pieces; i++)
             {
-                var a = i * Mathf.PI / 4f + Rand(-0.2f, 0.2f);
-                var outward = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
-                var chunk = Box(TargetPos + outward * 90f, new Vector2(120f, 90f), i % 2 == 0 ? colour : core.color);
-                chunk.SetRot(a * Mathf.Rad2Deg);
-                debris.Add(new Debris { image = chunk, vel = outward * Rand(700f, 1100f) + Vector2.up * 300f, spin = Rand(-500f, 500f) });
+                // two wedges on each side of the bottom, right, top and left spokes, so every piece of the picture is used once
+                var clockwise = i % 2 == 1;
+                var local = (i / 2 * 90f - 90f + (clockwise ? -22.5f : 22.5f)) * Mathf.Deg2Rad;
+                var middle = new Vector2(Mathf.Cos(local), Mathf.Sin(local)) * 0.3f;
+                var world = (local * Mathf.Rad2Deg + rot) * Mathf.Deg2Rad;
+                var outward = new Vector2(Mathf.Cos(world), Mathf.Sin(world));
+                var chunk = Box(Vector2.zero, new Vector2(LogArt, LogArt), face.color, false);
+                chunk.name = "LogPiece";
+                chunk.sprite = face.sprite;
+                chunk.type = Image.Type.Filled;
+                chunk.fillMethod = Image.FillMethod.Radial360;
+                chunk.fillOrigin = i / 2; // Image.Origin360: bottom, right, top, left
+                chunk.fillClockwise = clockwise;
+                chunk.fillAmount = 1f / Pieces;
+                chunk.rectTransform.pivot = new Vector2(0.5f, 0.5f) + middle; // it tumbles about its own middle
+                chunk.SetPos(centre + outward * (0.3f * LogArt));
+                chunk.SetRot(rot);
+                debris.Add(new Debris { image = chunk, vel = outward * Rand(700f, 1100f) + Vector2.up * 300f, spin = Rand(-300f, 300f) });
             }
+            face.Show(false);
+            Burst(centre, boss ? BossChips : chips, 26, 1000f, 24f, 0.7f, 1500f);
             foreach (var s in stuck)
             {
                 var world = (Vector2)Field.InverseTransformPoint(s.transform.position);
@@ -420,14 +516,6 @@ namespace Tapzy.Games.BladeSpin
             }
         }
 
-        void TickBanner(float dt)
-        {
-            if (bannerLeft <= 0f) return;
-            bannerLeft -= dt;
-            bossBanner.SetScale(Mathf.MoveTowards(bossBanner.transform.localScale.x, 1f, dt * 3f));
-            if (bannerLeft <= 0f && !boss) bossBanner.Show(false);
-        }
-
         protected override void OnContinue()
         {
             Time.timeScale = 1f;
@@ -435,9 +523,50 @@ namespace Tapzy.Games.BladeSpin
             Field.localEulerAngles = Vector3.zero;
             if (blade != null) Destroy(blade.gameObject);
             blade = null;
+            streak.Show(false);
             buffered = false;
             phase = Phase.Rearm;
             timer = 0.3f;
+        }
+
+        /// <summary>Screenshot tool only (DevCapture): jumps to a stage with a few blades already thrown.</summary>
+        void DevStage(int n, int throws)
+        {
+            foreach (var s in stuck) Destroy(s.gameObject);
+            foreach (var a in apples) Destroy(a.image.gameObject);
+            stuck.Clear();
+            angles.Clear();
+            apples.Clear();
+            if (blade != null) Destroy(blade.gameObject);
+            blade = null;
+            StartStage(n);
+            for (var i = 0; i < 40 && thrown < throws; i++)
+            {
+                var a = i * 47f;
+                if (Clashes(a, MinGap * 1.5f)) continue;
+                Stick(a, bladeColour);
+                thrown++;
+            }
+        }
+
+        void DevShowcase() => DevStage(4, 4);
+
+        /// <summary>Screenshot tool only: the boss arrives, then a moment later its log shatters.</summary>
+        void DevFinish()
+        {
+            DevStage(5, 5);
+            StartCoroutine(Break());
+            System.Collections.IEnumerator Break()
+            {
+                yield return new WaitForSecondsRealtime(3.2f);
+                if (blade != null) Destroy(blade.gameObject);
+                blade = null;
+                ClearStage();
+                yield return new WaitForSecondsRealtime(0.3f);
+                Time.timeScale = 0.02f; // hold the pieces in the air for the picture
+                yield return new WaitForSecondsRealtime(3f);
+                Time.timeScale = 1f;
+            }
         }
 
         void OnDestroy() => Time.timeScale = 1f;
