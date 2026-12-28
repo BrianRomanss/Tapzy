@@ -1,6 +1,8 @@
+using System;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace Tapzy.Editor
@@ -12,6 +14,15 @@ namespace Tapzy.Editor
         const string AndroidPath = "Builds/Android/Tapzy.apk";
         const string AndroidId = "com.hyperspacestudio.tapzy";
 
+        /// <summary>The setup every build starts with. It loads all the models, so they are let go again before the build needs the memory.</summary>
+        static void Prepare()
+        {
+            TapzySetup.Run();
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+            EditorUtility.UnloadUnusedAssetsImmediate(true);
+            GC.Collect();
+        }
+
         /// <summary>
         /// An APK to sideload on a phone for testing. Signed with Unity's debug key (no keystore
         /// needed), so it is not for the Play Store: store builds need a real keystore and an AAB.
@@ -19,7 +30,7 @@ namespace Tapzy.Editor
         [MenuItem("Tapzy/Build Android APK (test)")]
         public static void BuildAndroid()
         {
-            TapzySetup.Run();
+            Prepare();
 
             if (PlayerSettings.GetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android).StartsWith("com.UnityTechnologies"))
                 PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, AndroidId);
@@ -57,7 +68,7 @@ namespace Tapzy.Editor
         [MenuItem("Tapzy/Build Android APK (IL2CPP ARM64 test)")]
         public static void BuildAndroidArm64()
         {
-            TapzySetup.Run();
+            Prepare();
 
             var android = UnityEditor.Build.NamedBuildTarget.Android;
             if (PlayerSettings.GetApplicationIdentifier(android).StartsWith("com.UnityTechnologies"))
@@ -104,7 +115,7 @@ namespace Tapzy.Editor
         [MenuItem("Tapzy/Build Android APK (quick Mono test)")]
         public static void BuildAndroidMonoTest()
         {
-            TapzySetup.Run();
+            Prepare();
 
             var android = UnityEditor.Build.NamedBuildTarget.Android;
             if (PlayerSettings.GetApplicationIdentifier(android).StartsWith("com.UnityTechnologies"))
@@ -168,7 +179,7 @@ namespace Tapzy.Editor
         [MenuItem("Tapzy/Build Windows (test)")]
         public static void BuildWindows()
         {
-            TapzySetup.Run();
+            Prepare();
 
             // a phone-shaped, resizable window so the portrait layout can be tested on a PC
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;

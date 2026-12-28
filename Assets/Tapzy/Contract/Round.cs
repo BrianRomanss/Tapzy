@@ -111,6 +111,9 @@ namespace Tapzy.Contract
         /// <summary>How many diamonds this game can still pay today (the game's own limit and the daily cap), so a target is only cheered as a diamond when one is really coming.</summary>
         public static int DiamondsLeft { get; private set; }
 
+        /// <summary>Set by the hub: the player's own name, for the VS intro and their face. Empty when a game runs on its own.</summary>
+        public static string PlayerName { get; set; }
+
         /// <summary>Set by the hub. Shows a rewarded ad and calls back with whether it was watched.</summary>
         public static Action<Action<bool>> ContinueProvider;
 

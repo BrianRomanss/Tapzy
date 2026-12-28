@@ -33,7 +33,7 @@ namespace Tapzy.Games.Pool
     /// cue ball", ball in hand), COMBO, Clean break, You Win (with an award toast). The default cloth stays
     /// green: blue is the Royal Blue skin sold in the shop.
     /// </summary>
-    [MiniGame("pool", "Tapzy Pool", Kind = "Board", Colour = "1E9E6A", Order = 6, DiamondLimit = 5, PassAndPlay = true, Online = true,
+    [MiniGame("pool", "Tapzy Pool", Kind = "Board", Colour = "1E94D6", Order = 6, DiamondLimit = 5, PassAndPlay = true, Online = true,
         MaxScorePerSecond = 3f, ScoreBase = 1000f, MinDuration = 15f, MissionScore = 200)]
     public class PoolGame : MiniGameBase
     {
@@ -92,7 +92,8 @@ namespace Tapzy.Games.Pool
         // screen
         readonly List<Image> lines = new List<Image>(), wheelRidges = new List<Image>();
         Image ghost, pocketGlow, sliderFill, sliderKnob, spinDot, placeHint;
-        readonly Image[] avatarRing = new Image[2], avatar = new Image[2], avatarGlow = new Image[2];
+        readonly PlayerBadge[] badges = new PlayerBadge[2];
+        bool aimed; // the player has turned the cue once, so the teaching hand moves on to the power slider
         readonly Text[] nameText = new Text[2], tallyText = new Text[2];
         Text status;
         // the look pass: seven ball slots per player, the potted-ball rail, the controls that dim
@@ -146,9 +147,16 @@ namespace Tapzy.Games.Pool
                     seat => new BotPlayer<Shot>(new Bot(names[seat] + "'s stand-in", BotPreset.Medium), BotShot), PlayAhead);
             match.Timer.WarningTick += s =>
             {
-                if (LocalTurn) Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
+                if (!LocalTurn) return;
+                badges[turn].Beat();
+                Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
             };
-            for (var i = 0; i < 2; i++) nameText[i].text = names[i];
+            SetSeats(names, SideColours);
+            for (var i = 0; i < 2; i++)
+            {
+                nameText[i].text = names[i];
+                SeatFace(badges[i].Face, i, Vector2.zero, 96f);
+            }
             ShowTally();
             match.Start(0);
             Draw(0f);
@@ -186,7 +194,9 @@ namespace Tapzy.Games.Pool
                 return;
             }
             models.Spotlight(world, Theme.Hex("1A3270"), Theme.Hex("060C22"), 44f, -1.2f); // a dark navy room, lit over the table
-            var felt = models.Material(models.Texture("pool_felt_" + tableSkin), 0.05f);
+            // the month's felt is pale and takes the month's gem colour, darker so the balls stand out
+            var feltTint = tableSkin == Looks.Month ? SkinColour("Table")?.Shade(0.72f) : null;
+            var felt = models.Material(models.Texture("pool_felt_" + tableSkin), 0.05f, 0f, feltTint);
             models.Spawn("Table_Bed", felt, world);
             models.Spawn("Table_Cushions", felt, world);
             models.Spawn("Table_Rails", models.Material(models.Texture("pool_rail_" + tableSkin), 0.45f), world);
@@ -264,14 +274,7 @@ namespace Tapzy.Games.Pool
                 var side = seat == 0 ? -1f : 1f;
                 var shift = clear ? 0f : seat == 0 ? -15f : -155f;
                 var at = new Vector2(side * 455f + shift, PlayersY);
-                avatarGlow[seat] = Disc(at, 150f, Theme.Good.Alpha(0f));
-                Ring(at, 116f, Color.white.Alpha(0.15f));
-                avatarRing[seat] = Ring(at, 116f, Theme.Good);
-                avatarRing[seat].type = Image.Type.Filled;
-                avatarRing[seat].fillMethod = Image.FillMethod.Radial360;
-                avatarRing[seat].fillOrigin = (int)Image.Origin360.Top;
-                avatarRing[seat].fillClockwise = false;
-                avatar[seat] = Disc(at, 84f, seat == 0 ? Theme.Hex("F7C21B") : Theme.Hex("1F4FD1"));
+                badges[seat] = new PlayerBadge(Field, at, 96f);
                 var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
                 nameText[seat] = Ui.Label(Field, "", 30, Theme.Text, new Vector2(side * 250f + shift, PlayersY + 40f), new Vector2(260f, 42f), align, null, true);
                 Ui.Fit(nameText[seat], 20);
@@ -287,6 +290,18 @@ namespace Tapzy.Games.Pool
             // the rail under the table: potted balls roll in from the right and line up
             Box(new Vector2(0f, RailY), new Vector2(RailHalf * 2f + 40f, RailBall + 20f), Theme.Hex("3A1E14"));
             Box(new Vector2(0f, RailY), new Vector2(RailHalf * 2f + 16f, RailBall + 4f), Theme.Hex("140A06"));
+        }
+
+        /// <summary>First aim, then the power slider.</summary>
+        protected override bool Teach(out Lesson lesson)
+        {
+            lesson = default;
+            if (phase != Phase.Aim || !LocalTurn) return false;
+            var line = new Vector2(0f, TableFieldY + 40f);
+            lesson = !aimed
+                ? new Lesson { move = HandMove.Drag, from = new Vector2(230f, TableFieldY + 200f), to = new Vector2(-150f, TableFieldY + 260f), line = "Drag to aim", at = line }
+                : new Lesson { move = HandMove.Drag, from = SliderTop, to = SliderTop + new Vector2(0f, -480f), line = "Pull down, then let go", at = line };
+            return true;
         }
 
         /// <summary>Screenshot tool only (DevCapture): groups dealt, a few balls potted onto the rail, the group banner.</summary>
@@ -391,7 +406,7 @@ namespace Tapzy.Games.Pool
             if (player.Kind == SeatKind.Local)
             {
                 text = Mode.play == GameMode.PassAndPlay ? names[turn] + " to shoot" : t.Again ? "Shoot again!" : "Your shot";
-                if (match.NeedsHandOff) Pop("Pass to " + names[turn], new Vector2(0f, TableFieldY), Theme.Coin, 84);
+                if (match.NeedsHandOff) PassTo(names[turn], TableFieldY);
                 else if (!t.Again && turnsTaken > 1)
                 {
                     Toast(Mode.play == GameMode.PassAndPlay ? names[turn] + "'s turn" : "It's your turn", -590f, 1.4f);
@@ -586,6 +601,7 @@ namespace Tapzy.Games.Pool
                 else
                 {
                     drag = Drag.Aim;
+                    aimed = true;
                     lastBoard = board;
                 }
             }
@@ -636,6 +652,7 @@ namespace Tapzy.Games.Pool
                     else
                     {
                         var speed = Mathf.Lerp(PoolTable.MinShot, PoolTable.MaxShot, Mathf.Pow(power, 1.4f));
+                        Learned();
                         ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot
                         {
                             cue = cueBall.pos, vel = aim * speed, spin = new Vector2(spin.x, spin.y), pocket = calledPocket
@@ -695,7 +712,7 @@ namespace Tapzy.Games.Pool
                 Banner("Clean break!", BannerKind.Gold, null, centre.y + 110f, 1.0f);
                 points += 50;
             }
-            if (o.respotEight) Pop("The 8 is spotted again", centre - new Vector2(0f, 120f), Theme.TextDim, 54);
+            if (o.respotEight) Say("The 8 is spotted again", centre - new Vector2(0f, 120f), Theme.TextDim, 54);
             if (o.combo >= 2 && !o.cleanBreak)
             {
                 Banner("COMBO x" + o.combo + "!", BannerKind.Combo, null, centre.y, 0.9f);
@@ -703,7 +720,7 @@ namespace Tapzy.Games.Pool
             }
             if (o.bank && !o.foul)
             {
-                Pop("Bank shot!", centre - new Vector2(0f, 90f), Theme.Diamond, 80);
+                Say("Bank shot!", centre - new Vector2(0f, 90f), Theme.Diamond, 80);
                 points += 30;
             }
             if (o.groupsAssigned)
@@ -964,10 +981,7 @@ namespace Tapzy.Games.Pool
             {
                 var active = seat == turn && phase != Phase.Over;
                 var waiting = active && match.WaitingForMove;
-                avatarRing[seat].fillAmount = waiting ? match.Timer.Fraction : active ? 1f : 0f;
-                avatarRing[seat].color = waiting && match.Timer.Warning ? Theme.Bad : Theme.Good;
-                avatar[seat].SetScale(active ? 1f : 0.85f);
-                avatarGlow[seat].color = Theme.Good.Alpha(active ? 0.22f + 0.1f * Mathf.Sin(Elapsed * 5f) : 0f);
+                badges[seat].Tick(active, waiting ? match.Timer.Fraction : 1f, waiting && match.Timer.Warning, dt, Elapsed);
                 nameText[seat].color = active ? Theme.Text : Theme.TextDim;
             }
 

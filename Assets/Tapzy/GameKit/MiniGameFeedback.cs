@@ -44,6 +44,8 @@ namespace Tapzy.GameKit
 
         RectTransform toast;
         float toastAge, toastLife;
+        string toastNext;
+        float toastNextY, toastNextSeconds, toastWaited;
 
         /// <summary>
         /// A strip that slides in from the left, holds, and slides out to the right. Banners queue, so two
@@ -56,6 +58,104 @@ namespace Tapzy.GameKit
             if (banner == null) NextBanner();
         }
 
+        // ----- words: one at a time -----
+
+        struct Word { public string text; public Vector2 pos; public Color color; public int size; public float life, waited; public bool must; }
+
+        const float WordStays = 0.5f, WordWaits = 2.5f;
+        readonly List<Word> words = new List<Word>(); // waiting for their turn
+        Word wordNow;
+        Text wordText;
+        float wordAge;
+
+        /// <summary>
+        /// Words in the middle of the action that everyone should read: "Frenzy!", "Cover the queen!". Only one message is on
+        /// screen at a time: while a banner or another word shows, this one waits its turn, and if it has to wait so long that
+        /// its moment has passed it is dropped. <paramref name="must"/> words are never dropped.
+        /// </summary>
+        protected void Say(string text, Vector2 pos, Color color, int size = 72, float life = 0.9f, bool must = false)
+        {
+            if (wordText != null && wordNow.text == text && wordAge < 0.3f) return; // the same news twice
+            if (words.Exists(w => w.text == text)) return;
+            if (words.Count >= 2)
+            {
+                var old = words.FindIndex(w => !w.must);
+                if (old >= 0) words.RemoveAt(old);
+            }
+            words.Add(new Word { text = text, pos = pos, color = color, size = size, life = Mathf.Max(0.3f, life), must = must });
+            if (wordText == null && !BannerShowing) NextWord();
+        }
+
+        /// <summary>Takes a message away. It is hidden at once: Destroy only happens at the end of the frame, when the next one already shows.</summary>
+        static void Remove(Component message)
+        {
+            if (message == null) return;
+            message.Show(false);
+            Destroy(message.gameObject);
+        }
+
+        /// <summary>True while a banner or a word is on screen.</summary>
+        bool Talking => BannerShowing || wordText != null;
+
+        bool CoveredByWords(float y) => wordText != null && Mathf.Abs(wordText.GetPos().y - y) < 170f || banner != null && Mathf.Abs(bannerNow.y - y) < 190f;
+
+        void NextWord()
+        {
+            if (words.Count == 0) return;
+            wordNow = words[0];
+            words.RemoveAt(0);
+            wordAge = 0f;
+            wordText = Ui.Label(popLayer, wordNow.text, wordNow.size, wordNow.color, wordNow.pos, new Vector2(1060f, wordNow.size * 1.5f), bold: true);
+            wordText.name = "Word";
+            wordText.raycastTarget = false;
+            Ui.FitLine(wordText, 36);
+            // beside the edge of the screen it moves in until all of it can be read
+            var room = Mathf.Max(0f, 520f - Ui.WidthOf(wordText) * 0.6f);
+            wordNow.pos.x = Mathf.Clamp(wordNow.pos.x, -room, room);
+            wordText.SetScale(0.6f);
+        }
+
+        /// <summary>A banner is coming: the word on screen leaves, and comes back afterwards if it had only just appeared.</summary>
+        void ClearWord()
+        {
+            if (wordText == null) return;
+            if (wordAge < WordStays * 0.7f) words.Insert(0, wordNow);
+            Remove(wordText);
+            wordText = null;
+        }
+
+        void TickWords(float dt)
+        {
+            for (var i = words.Count - 1; i >= 0; i--)
+            {
+                var w = words[i];
+                w.waited += dt;
+                if (w.waited > WordWaits && !w.must) words.RemoveAt(i);
+                else words[i] = w;
+            }
+            if (wordText == null)
+            {
+                if (!BannerShowing) NextWord();
+                return;
+            }
+            wordAge += dt;
+            if (words.Count > 0 && wordAge > WordStays) wordNow.life = Mathf.Min(wordNow.life, wordAge + 0.12f); // someone is waiting
+            if (wordAge >= wordNow.life)
+            {
+                Remove(wordText);
+                wordText = null;
+                if (!BannerShowing) NextWord();
+                return;
+            }
+            // pops in past full size, settles, drifts up a little and fades over its last moment
+            wordText.SetPos(wordNow.pos + new Vector2(0f, 70f * wordAge));
+            wordText.SetScale(wordAge < 0.1f ? Mathf.Lerp(0.6f, 1.25f, wordAge / 0.1f) : Mathf.Lerp(1.25f, 1f, (wordAge - 0.1f) / 0.12f));
+            wordText.color = wordNow.color.Alpha(Mathf.Clamp01((wordNow.life - wordAge) / 0.3f));
+        }
+
+        /// <summary>Pass and play: whose turn it is now, for the person holding the phone.</summary>
+        protected void PassTo(string who, float y) => Banner("Pass to " + who, BannerKind.Info, null, y, 1.2f);
+
         /// <summary>True while a banner is on screen or waiting.</summary>
         protected bool BannerShowing => banner != null || bannerQueue.Count > 0;
 
@@ -66,7 +166,7 @@ namespace Tapzy.GameKit
         protected void Praise(int level, Vector2 pos)
         {
             var i = Mathf.Clamp(level, 0, PraiseWords.Length - 1);
-            Pop(PraiseWords[i], pos, PraiseColours[i], 96 + 8 * i, 1.0f);
+            Say(PraiseWords[i], pos, PraiseColours[i], 96 + 8 * i, 1.0f);
             Burst(pos, PraiseColours[i], 10 + 2 * i, 600f, 20f, 0.6f);
             Sfx.Rise(4 + 3 * i, 523f);
             Haptics.Ramp(i + 1);
@@ -92,7 +192,17 @@ namespace Tapzy.GameKit
         /// <summary>A small dark pill that fades in, rests and fades out: "It's your turn", "Award earned: 8-ball win".</summary>
         protected void Toast(string text, float y = -760f, float seconds = 1.8f)
         {
-            if (toast != null) Destroy(toast.gameObject);
+            if (Talking)
+            {
+                // after the message on screen, and only the latest
+                toastNext = text;
+                toastNextY = y;
+                toastNextSeconds = seconds;
+                toastWaited = 0f;
+                return;
+            }
+            toastNext = null;
+            Remove(toast);
             var width = Mathf.Clamp(text.Length * 24f + 120f, 360f, 980f);
             var pill = Ui.Box(popLayer, new Color(0.05f, 0.04f, 0.12f, 0.88f), new Vector2(0f, y), new Vector2(width, 96f));
             Ui.Label(pill.transform, text, 40, Theme.Text, Vector2.zero, new Vector2(width - 40f, 90f), bold: true);
@@ -108,9 +218,10 @@ namespace Tapzy.GameKit
 
         void NextBanner()
         {
-            if (banner != null) Destroy(banner.gameObject);
+            Remove(banner);
             banner = null;
             if (bannerQueue.Count == 0) return;
+            ClearWord();
             bannerNow = bannerQueue[0];
             bannerQueue.RemoveAt(0);
             bannerAge = 0f;
@@ -207,6 +318,12 @@ namespace Tapzy.GameKit
 
         void TickToast(float dt)
         {
+            if (toastNext != null)
+            {
+                toastWaited += dt;
+                if (toastWaited > 4f) toastNext = null;
+                else if (!Talking) Toast(toastNext, toastNextY, toastNextSeconds);
+            }
             if (toast == null) return;
             toastAge += dt;
             var group = toast.GetComponent<CanvasGroup>();

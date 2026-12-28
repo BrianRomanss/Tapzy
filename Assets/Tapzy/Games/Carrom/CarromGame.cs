@@ -31,7 +31,7 @@ namespace Tapzy.Games.Carrom
     /// queen badge), a striker slider at the bottom lights up on your turn, the power arrow turns
     /// yellow to orange to red, and the big moments are banners: COMBO SHOT!, Foul, Queen covered!, YOU WIN.
     /// </summary>
-    [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "C8873A", Order = 5, DiamondLimit = 5, PassAndPlay = true, Online = true,
+    [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "FF8F2B", Order = 5, DiamondLimit = 5, PassAndPlay = true, Online = true,
         MaxScorePerSecond = 3f, ScoreBase = 700f, MinDuration = 20f, MissionScore = 200)]
     public class CarromGame : MiniGameBase
     {
@@ -62,7 +62,7 @@ namespace Tapzy.Games.Carrom
         int decided = -1; // a shot already won the match; the banner waits out the short pause
         float timer, slowLeft, camShake, yaw, yawTarget, powderTimer, lastTickX, lastClick = -1f;
         int potsThisShot, powerStep;
-        bool won, sliding, aiming;
+        bool won, sliding, aiming, placed;
         Vector2 pressBoard;
         Shot? botPlan;
         BotHand botHand;
@@ -82,10 +82,10 @@ namespace Tapzy.Games.Carrom
         // screen
         readonly List<Image> aimDots = new List<Image>();
         Image ghost, powerBack, powerRing, powerArrow, powerTip;
-        readonly Image[] avatarRing = new Image[2], avatar = new Image[2], queenBadge = new Image[2], avatarGlow = new Image[2];
+        readonly Image[] queenBadge = new Image[2];
+        readonly PlayerBadge[] badges = new PlayerBadge[2];
         readonly Text[] nameText = new Text[2], tallyText = new Text[2];
         Text status;
-        float ringPulse;
         // the striker slider
         Image sliderBar, sliderThumb;
         bool sliderDrag;
@@ -142,10 +142,20 @@ namespace Tapzy.Games.Carrom
             match.Timer.WarningTick += s =>
             {
                 if (!LocalTurn) return;
-                ringPulse = 1f;
+                badges[turn].Beat();
                 Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
             };
-            for (var i = 0; i < 2; i++) nameText[i].text = names[i];
+            SetSeats(names, SideColours);
+            for (var i = 0; i < 2; i++)
+            {
+                nameText[i].text = names[i];
+                SeatFace(badges[i].Face, i, Vector2.zero, 124f);
+                // a coin at its corner shows which colour the player pockets
+                var coin = new Vector2(i == 0 ? 46f : -46f, -46f);
+                Kit.Dot(badges[i].Face, Theme.Outline, coin, 60f);
+                Kit.Dot(badges[i].Face, SeatColour(i), coin, 50f);
+                Kit.Dot(badges[i].Face, SeatColour(i) * 0.82f, coin, 26f);
+            }
             ShowTally();
             match.Start(0);
             Draw(0f);
@@ -181,7 +191,9 @@ namespace Tapzy.Games.Carrom
             }
             models.Spotlight(world, Theme.Hex("1C3A86"), Theme.Hex("060E28"), 26f, -0.45f); // deep blue, a pool of light under the board
             models.Spawn("Board_Surface", models.Material(models.Texture("carrom_surface_" + boardSkin), 0.45f), world);
-            models.Spawn("Board_Frame", models.Material(models.Texture("carrom_frame_" + boardSkin), 0.7f), world);
+            // the month's frame is pale and takes the month's gem colour
+            var frameTint = boardSkin == Looks.Month ? SkinColour("Board") : null;
+            models.Spawn("Board_Frame", models.Material(models.Texture("carrom_frame_" + boardSkin), 0.7f, 0f, frameTint), world);
             models.Spawn("Board_Pockets", models.Material(null, 0.1f, 0f, Theme.Hex("141018")), world);
 
             var looks = new Dictionary<int, (string mesh, string tex)>
@@ -208,6 +220,7 @@ namespace Tapzy.Games.Carrom
                             mat.SetFloat("_Metallic", 0.8f);
                             mat.SetFloat("_Smoothness", 0.85f);
                         }
+                        else if (SkinOf("Striker") == Looks.Month) mat.SetTexture("_BaseMap", models.Texture("carrom_coin_striker_" + Looks.Month));
                     }
                     mats[p.kind] = mat;
                 }
@@ -247,16 +260,7 @@ namespace Tapzy.Games.Carrom
             {
                 var side = seat == 0 ? -1f : 1f;
                 var at = new Vector2(side * 420f, PlayersY);
-                avatarGlow[seat] = Disc(at, 190f, Theme.Good.Alpha(0f));
-                Ring(at, 148f, Color.white.Alpha(0.15f));
-                avatarRing[seat] = Ring(at, 148f, Theme.Good);
-                avatarRing[seat].type = Image.Type.Filled;
-                avatarRing[seat].fillMethod = Image.FillMethod.Radial360;
-                avatarRing[seat].fillOrigin = (int)Image.Origin360.Top;
-                avatarRing[seat].fillClockwise = false;
-                avatar[seat] = Disc(at, 112f, Theme.Hex("2C4FA8"));
-                Ui.Disc(avatar[seat].transform, SeatColour(seat), Vector2.zero, 76f);
-                Ui.Disc(avatar[seat].transform, SeatColour(seat) * 0.82f, Vector2.zero, 40f);
+                badges[seat] = new PlayerBadge(Field, at, 124f);
 
                 var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
                 var textX = side * 195f;
@@ -278,7 +282,19 @@ namespace Tapzy.Games.Carrom
             sliderThumb = Disc(new Vector2(0f, SliderY), 84f, Theme.Hex("F4E6C4"));
             Ui.Disc(sliderThumb.transform, Theme.Hex("E0873A"), Vector2.zero, 56f);
             Ui.Disc(sliderThumb.transform, Theme.Hex("F4E6C4"), Vector2.zero, 30f);
-            Ui.Label(Field, "Slide to place the striker, then pull back to shoot", 30, Theme.TextDim, new Vector2(0f, -735f), new Vector2(1040f, 44f));
+        }
+
+        /// <summary>First the slider, then the shot.</summary>
+        protected override bool Teach(out Lesson lesson)
+        {
+            lesson = default;
+            if (phase != Phase.Aim || !LocalTurn) return false;
+            var thumb = sliderThumb.GetPos();
+            var striker = WorldToField(cam, World(table.StrikerPiece.pos));
+            lesson = !placed
+                ? new Lesson { move = HandMove.Drag, from = thumb, to = thumb + new Vector2(thumb.x > 0f ? -230f : 230f, 0f), line = "Slide to place the striker", at = new Vector2(0f, -885f) }
+                : new Lesson { move = HandMove.Drag, from = striker, to = striker + new Vector2(-50f, -230f), line = "Pull back, then let go", at = new Vector2(0f, -780f) };
+            return true;
         }
 
         Image Ring(Vector2 pos, float size, Color colour)
@@ -319,7 +335,7 @@ namespace Tapzy.Games.Carrom
             if (player.Kind == SeatKind.Local)
             {
                 status.text = Mode.play == GameMode.PassAndPlay ? names[turn] + ": your shot" : t.Again ? "Shoot again!" : "Your turn!";
-                if (match.NeedsHandOff) Pop("Pass to " + names[turn], new Vector2(0f, BoardFieldY), Theme.Coin, 84);
+                if (match.NeedsHandOff) PassTo(names[turn], BoardFieldY);
                 else if (!t.Again)
                 {
                     // a turn of your own begins: a soft chime and a light tap
@@ -479,7 +495,7 @@ namespace Tapzy.Games.Carrom
             // the slider under the board moves the striker too
             if (PointerDown && Mathf.Abs(PointerPos.y - SliderY) < 80f && Mathf.Abs(PointerPos.x) < SliderHalf + 70f)
             {
-                sliderDrag = true;
+                sliderDrag = placed = true;
                 sliding = aiming = false;
             }
             if (sliderDrag)
@@ -503,6 +519,7 @@ namespace Tapzy.Games.Carrom
                 var onLine = Mathf.Abs(board.y - CarromTable.BaseOf(turn)) < SlideBand && Mathf.Abs(board.x) < CarromTable.BaseHalf + 0.6f;
                 var onStriker = (board - s.pos).magnitude < CarromTable.StrikerR * 1.6f;
                 sliding = onLine && !onStriker;
+                placed |= sliding;
                 aiming = !sliding;
                 pressBoard = board;
                 powerStep = 0;
@@ -548,7 +565,11 @@ namespace Tapzy.Games.Carrom
                 Pop("Move the striker", WorldToField(cam, World(s.pos)) + new Vector2(0f, 90f), Theme.Bad, 52);
                 Sfx.Play(Cue.Error, 0.6f);
             }
-            else ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot { x = s.pos.x, vel = dir * Mathf.Lerp(CarromTable.MinShot, CarromTable.MaxShot, power) });
+            else
+            {
+                Learned();
+                ((LocalPlayer<Shot>)match.CurrentPlayer).Submit(new Shot { x = s.pos.x, vel = dir * Mathf.Lerp(CarromTable.MinShot, CarromTable.MaxShot, power) });
+            }
         }
 
         /// <summary>1 while the board's +x runs to the right of the screen, -1 while the view is turned round.</summary>
@@ -588,7 +609,7 @@ namespace Tapzy.Games.Carrom
             {
                 slowLeft = 0.5f;
                 AddCrown(at);
-                Pop("Cover the queen!", new Vector2(0f, BoardFieldY - 60f), Theme.Hex("FF6B6B"), 84);
+                Say("Cover the queen!", new Vector2(0f, BoardFieldY - 60f), Theme.Hex("FF6B6B"), 84);
             }
         }
 
@@ -612,8 +633,8 @@ namespace Tapzy.Games.Carrom
                 Sfx.Play(Cue.Glass, 0.7f);
                 points += 80;
             }
-            else if (o.queenReturned && !o.foul) Pop("The queen goes back", centre, Theme.TextDim, 64);
-            if (o.lastCoinEarly) Pop("Pocket the queen first!", centre - new Vector2(0f, 90f), Theme.Bad, 64);
+            else if (o.queenReturned && !o.foul) Say("The queen goes back", centre, Theme.TextDim, 64);
+            if (o.lastCoinEarly) Say("Pocket the queen first!", centre - new Vector2(0f, 90f), Theme.Bad, 64);
             points += o.own * 30;
             if (mine && points > 0) Score += points;
             ShowTally();
@@ -840,19 +861,13 @@ namespace Tapzy.Games.Carrom
             if (strikerMat != null)
                 strikerMat.SetColor("_BaseColor", phase == Phase.Aim && LocalTurn && table.StrikerBlocked ? Theme.Bad : strikerTint);
 
-            // whose turn: a green glow and a timer ring that drains, pulsing red in the last five seconds
-            ringPulse = Mathf.Max(0f, ringPulse - dt * 3f);
+            // whose turn: a green glow and a ring that drains, thumping red in the last five seconds
             queenPunch = Mathf.Max(0f, queenPunch - dt * 2.5f);
             for (var seat = 0; seat < 2; seat++)
             {
                 var active = seat == turn && phase != Phase.Over;
                 var waiting = active && match.WaitingForMove;
-                avatarRing[seat].fillAmount = waiting ? match.Timer.Fraction : active ? 1f : 0f;
-                avatarRing[seat].color = waiting && match.Timer.Warning ? Theme.Bad : Theme.Good;
-                var punch = waiting && match.Timer.Warning ? ringPulse * 0.12f : 0f;
-                avatarRing[seat].SetScale(1f + punch);
-                avatar[seat].SetScale(active ? 1f + punch : 0.86f);
-                avatarGlow[seat].color = Theme.Good.Alpha(active ? 0.22f + 0.1f * Mathf.Sin(Elapsed * 5f) : 0f);
+                badges[seat].Tick(active, waiting ? match.Timer.Fraction : 1f, waiting && match.Timer.Warning, dt, Elapsed);
                 nameText[seat].color = active ? Theme.Text : Theme.TextDim;
                 queenBadge[seat].SetScale(1f + 0.5f * queenPunch);
             }

@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Bubble Pop
   kind: Arcade
   sceneName: Game_BubbleBurst
-  tileColour: {r: 0.6901961, g: 0.2901961, b: 0.8784314, a: 1}
+  tileColour: {r: 0.9490196, g: 0.29803923, b: 0.72156864, a: 1}
   icon: {fileID: 0}
   order: 2
   diamondLimit: 5

@@ -25,17 +25,13 @@ namespace Tapzy.Games.BubbleBurst
     ///
     /// Score: 10 per popped bubble, 20 per dropped one; a level clear adds 500 plus 100 per unused shot.
     /// </summary>
-    [MiniGame("bubble_burst", "Bubble Pop", Kind = "Arcade", Colour = "B04AE0", Order = 2, DiamondLimit = 5, Target1 = 600, Target2 = 1500,
+    [MiniGame("bubble_burst", "Bubble Pop", Kind = "Arcade", Colour = "F24CB8", Order = 2, DiamondLimit = 5, Target1 = 600, Target2 = 1500,
         Variants = "Levels,Endless", MaxScorePerSecond = 200f, ScoreBase = 2500f, MinDuration = 5f, MissionScore = 600)]
     public class BubbleBurstGame : MiniGameBase
     {
-        /// <summary>The default bubbles: six glossy, saturated colours that read well on sand.</summary>
-        static readonly Color[] Glossy = Hexes("E8364A", "2E6CE6", "3DBA4A", "F4B41A", "9B4DDB", "33C8F0");
-
         /// <summary>Bubble colours from the Bubbles skin: same six hues, restyled.</summary>
-        Color[] palette = Glossy;
-
-        static Color[] Hexes(params string[] hex) => System.Array.ConvertAll(hex, Theme.Hex);
+        Color[] palette;
+        string bubbleLook;
 
         public const int LevelCount = 60;
         const int LayoutCount = 15, ColourPatterns = 4; // 15 x 4 = 60: no two levels share both
@@ -217,15 +213,8 @@ namespace Tapzy.Games.BubbleBurst
         protected override void OnStart()
         {
             // bubble skins restyle the six colours but keep each hue in its place, so colour matching never changes
-            palette = SkinOf("Bubbles") switch
-            {
-                "fruit_bubbles" => Hexes("E8304F", "3B5BDB", "8BD13A", "FFE03A", "7B3FA0", "FF8C1A"),
-                "glass_bubbles" => Hexes("FF8FB5", "8FEAFF", "B5FF9A", "FFE98A", "CFAEFF", "FFC28A"),
-                "planet_bubbles" => Hexes("D9467A", "2F80ED", "3FAE5A", "E8B93A", "7A4FD0", "E06A2C"),
-                "candy_bubbles" => Hexes("FF6FB5", "6FD8FF", "8CF27A", "FFE66F", "C48CFF", "FFB36F"),
-                "rainbow_bubbles" => Hexes("FF1F6B", "1FD1FF", "4DFF1F", "FFE600", "A64DFF", "FF7A00"),
-                _ => Glossy
-            };
+            bubbleLook = SkinOf("Bubbles");
+            palette = Looks.Bubbles(bubbleLook);
             levels = Variant == 0;
             OwnWin = levels;
 
@@ -511,6 +500,7 @@ namespace Tapzy.Games.BubbleBurst
                     break;
                 default:
                     img.color = palette[colour];
+                    Looks.BubbleRim(bubbleLook, img.transform, (D - 4f) * size);
                     break;
             }
             if (colour >= 0 || colour == Stone)
@@ -626,9 +616,23 @@ namespace Tapzy.Games.BubbleBurst
             else HideAim();
             if (PointerUp)
             {
-                if (!swapPress && PointerPos.y > AimMinY) Fire(AimDir(PointerPos));
+                if (!swapPress && PointerPos.y > AimMinY)
+                {
+                    Learned();
+                    Fire(AimDir(PointerPos));
+                }
                 swapPress = false;
             }
+        }
+
+        protected override bool Teach(out Lesson lesson)
+        {
+            lesson = new Lesson
+            {
+                move = HandMove.Drag, from = ShooterPos + new Vector2(150f, 230f), to = ShooterPos + new Vector2(-190f, 560f),
+                line = "Drag to aim, let go to shoot", at = ShooterPos + new Vector2(0f, 670f)
+            };
+            return ending == Ending.None && !flying && reload >= 1f && loadedBooster < 0;
         }
 
         static Vector2 AimDir(Vector2 pointer)
@@ -890,7 +894,7 @@ namespace Tapzy.Games.BubbleBurst
                 for (var cc = 0; cc < ColsIn(rr); cc++)
                     if (rows[rr][cc] != null && (CellPos(rr, cc) - at).sqrMagnitude <= radius * radius)
                         popped.Add(new Vector2Int(rr, cc));
-                Pop("BOOM!", at + new Vector2(0f, 60f), Theme.Flame, bombUpgraded ? 110 : 84);
+                Say("BOOM!", at + new Vector2(0f, 60f), Theme.Flame, bombUpgraded ? 110 : 84);
                 Sfx.Play(Cue.Boom, 0.8f);
                 Flash(Theme.Flame, 0.3f);
                 Shake(bombUpgraded ? 26f : 18f, 0.3f);
@@ -955,7 +959,7 @@ namespace Tapzy.Games.BubbleBurst
             if (loose.Count > 0) Score += loose.Count * 20;
             if (loose.Count >= 10)
             {
-                Pop("Avalanche!", new Vector2(0f, 260f), Theme.Flame, 110, 1f);
+                Say("Avalanche!", new Vector2(0f, 260f), Theme.Flame, 110, 1f);
                 Sfx.Play(Cue.Rumble, 0.8f, 1.2f);
                 HitStop(0.07f);
                 Shake(20f, 0.35f);
@@ -1010,7 +1014,7 @@ namespace Tapzy.Games.BubbleBurst
             if (CheckDanger()) return;
             if (levels && ShotsLeft <= 0)
             {
-                Pop("Out of shots!", new Vector2(0f, 100f), Theme.Bad, 96, 1.1f);
+                Say("Out of shots!", new Vector2(0f, 100f), Theme.Bad, 96, 1.1f, true);
                 EndRound();
                 return;
             }

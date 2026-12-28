@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Snakes & Ladders
   kind: Board
   sceneName: Game_SnakesLadders
-  tileColour: {r: 0.23921569, g: 0.8627451, b: 0.5176471, a: 1}
+  tileColour: {r: 1, g: 0.8156863, b: 0.16862746, a: 1}
   icon: {fileID: 0}
   order: 8
   diamondLimit: 3
@@ -30,7 +30,12 @@ MonoBehaviour:
   online: 1
   maxBots: 3
   minPlayers: 2
-  variants: []
+  variants:
+  - Classic
+  - Power
+  variantNotes:
+  - 'Roll and hope: the first on exactly 100 wins.'
+  - More snakes, but everyone has one shield and one re-roll.
   maxScorePerSecond: 20
   scoreBase: 600
   minDuration: 30

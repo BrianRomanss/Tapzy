@@ -16,6 +16,17 @@ Rules that make the art usable:
 - **One object per image, centred, nothing cropped**, with a little empty margin.
 - Generate everything in **one session with the same style block**, so the set matches. If one image looks different from the rest, regenerate it.
 
+## New look (December 2026): how these files are made
+
+The approved look is `ArtPrompts/refs/look_home_b.png`. These names are made by the tools in `ArtPrompts/`, not by hand:
+
+| Files | What they are | Made by |
+|---|---|---|
+| `hero_<game id>.png` | The big game pictures on Home and Games, 640 wide. While one is missing, the game's `tile_` picture shows. | `cut_look.py` (from the approved look), `hero_juice_slash` with `cut.py` |
+| `ic_*.png` | Full-colour icons (coin, chest, calendar...) | `cut.py` |
+| `ip_*.png` | White symbols that the app tints | `cut.py`, `draw_symbols.py` |
+| `face_01.png` to `face_12.png` | Player faces | `cut.py b_faces` |
+
 ## Style block (paste at the start of every prompt)
 
 > Mobile game asset, bold cartoon style, very thick uniform black outline, flat saturated colours with one simple lighter highlight and one darker shade, no gradients, no texture, no text, single object centred, front view, transparent background.

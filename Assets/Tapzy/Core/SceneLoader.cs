@@ -41,6 +41,7 @@ namespace Tapzy.Core
             Services.Backend.StartRound(game.id, seed =>
             {
                 busy = false;
+                Round.PlayerName = Services.State?.displayName;
                 Round.Begin(game.id, seed, mode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0,
                     EquippedFor(game.id), game.target1, game.target2, DiamondsLeft(game));
                 Music.Play(game.IsBoard ? Music.Track.Board : Music.Track.Arcade);
@@ -57,6 +58,7 @@ namespace Tapzy.Core
             if (busy || game == null || match == null) return;
             LastGame = game;
             LastMode = RoundMode.OnlineMatch(match.matchId, match.seat, Math.Max(2, match.names.Count), match.privateRoom);
+            Round.PlayerName = Services.State?.displayName;
             Round.Begin(game.id, match.seed, LastMode, OnResult, ReturnToHub, Services.State != null ? Services.State.BestFor(game.id) : 0,
                 EquippedFor(game.id));
             Music.Play(game.IsBoard ? Music.Track.Board : Music.Track.Arcade);
@@ -81,7 +83,7 @@ namespace Tapzy.Core
             {
                 var skin = Skins.Find(e.skinId);
                 if (skin == null || skin.gameId != gameId) continue;
-                picks[skin.slot] = new SkinChoice { id = skin.id.Substring(gameId.Length + 1), colour = skin.colour };
+                picks[skin.slot] = new SkinChoice { id = skin.Look, colour = skin.colour };
             }
             return picks;
         }

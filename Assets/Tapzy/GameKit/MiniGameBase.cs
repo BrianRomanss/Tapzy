@@ -126,7 +126,7 @@ namespace Tapzy.GameKit
                     beatBest = true;
                     bestText.text = CrownBest ? score.ToString("N0") : "New best!";
                     bestText.color = Theme.Coin;
-                    Pop("NEW BEST!", new Vector2(0f, 520f), Theme.Coin, 96);
+                    Say("NEW BEST!", new Vector2(0f, 520f), Theme.Coin, 96, must: true);
                     Flash(Theme.Coin, 0.25f);
                     Sfx.Play(Cue.Best, 0.8f);
                     Haptics.Medium();
@@ -191,7 +191,10 @@ namespace Tapzy.GameKit
         protected Text Label(string text, Vector2 pos, int size, Color color, float width = 900f) =>
             Ui.Label(Field, text, size, color, pos, new Vector2(width, size * 1.4f), bold: true);
 
-        /// <summary>Floating text that drifts up and fades ("+10", "Miss"). <paramref name="life"/> in seconds.</summary>
+        /// <summary>
+        /// A small note where something happened, drifting up and fading ("+10", "Miss"). Any number may show at once; for
+        /// words everyone should read use <see cref="Say"/>. <paramref name="life"/> in seconds.
+        /// </summary>
         protected void Pop(string text, Vector2 pos, Color color, int size = 56, float life = 0.7f)
         {
             var t = Ui.Label(popLayer, text, size, color, pos, new Vector2(Mathf.Max(600f, size * 10f), size * 1.4f), bold: true);
@@ -294,7 +297,7 @@ namespace Tapzy.GameKit
             }
             else
             {
-                Pop("TIME!", new Vector2(0f, 200f), Theme.Coin, 130);
+                Say("TIME!", new Vector2(0f, 200f), Theme.Coin, 130, must: true);
                 Sfx.Play(Cue.Jingle, 0.85f);
                 Haptics.Medium();
             }
@@ -312,7 +315,7 @@ namespace Tapzy.GameKit
             Sfx.Play(Cue.PowerUp, 0.45f, 1.1f);
             Haptics.Light();
             var info = GetType().GetCustomAttribute<MiniGameAttribute>();
-            if (info == null || info.Kind != "Board") Pop("GO!", new Vector2(0f, 200f), Theme.Good, 130);
+            if (info == null || info.Kind != "Board") Say("GO!", new Vector2(0f, 200f), Theme.Good, 130);
         }
 
         /// <summary>
@@ -373,7 +376,7 @@ namespace Tapzy.GameKit
             var paying = !continueUsed && Round.DiamondsLeft >= n;
             if (paying)
             {
-                Pop("+1 DIAMOND!", new Vector2(0f, 600f), Theme.Diamond, 90);
+                Say("+1 DIAMOND!", new Vector2(0f, 600f), Theme.Diamond, 90, must: true);
                 Burst(new Vector2(0f, 700f), Theme.Diamond, 18, 760f, 26f, 0.8f);
                 Flash(Theme.Diamond, 0.25f);
                 Sfx.Play(Cue.PowerUp, 0.85f);
@@ -383,7 +386,7 @@ namespace Tapzy.GameKit
             else
             {
                 // the target still counts, but today's diamonds for this game are used up (or the run was continued)
-                Pop(continueUsed ? "Target reached" : "Target reached · no diamonds left today", new Vector2(0f, 600f), Theme.TextDim, 48);
+                Say(continueUsed ? "Target reached" : "Target reached · no diamonds left today", new Vector2(0f, 600f), Theme.TextDim, 48);
                 Sfx.Play(Cue.Glass, 0.5f);
             }
         }
@@ -403,6 +406,7 @@ namespace Tapzy.GameKit
         Canvas canvas;
         RectTransform popLayer, pauseRect;
         Text scoreText, timeText;
+        Image timePlate;
         GameObject overlay;
         readonly List<PopText> pops = new List<PopText>();
         readonly List<Spark> sparks = new List<Spark>();
@@ -437,7 +441,11 @@ namespace Tapzy.GameKit
             Seed = Round.Active ? Round.Seed : System.DateTime.UtcNow.Ticks;
             Rng = new System.Random(unchecked((int)(Seed ^ (Seed >> 32))));
             BuildCanvas();
+            OnCanvas();
         }
+
+        /// <summary>The screen exists but no round yet: a 3D game puts its own backdrop up here, so the start screen has it behind it too.</summary>
+        protected virtual void OnCanvas() { }
 
         void Start()
         {
@@ -509,8 +517,11 @@ namespace Tapzy.GameKit
             best = Round.Active ? Round.Best : 0; // the score to chase, shown right under the live score
             bestText = Ui.Label(hud, best > 0 ? "Best " + best.ToString("N0") : "", 30, Theme.TextDim, new Vector2(0f, -182f), new Vector2(500f, 40f), anchor: Ui.Top);
             scoreText = Ui.Label(hud, "0", 96, Theme.Text, new Vector2(0f, -110f), new Vector2(500f, 130f), anchor: Ui.Top, bold: true);
-            timeText = Ui.Label(hud, "", 64, Theme.Coin, new Vector2(-390f, -110f), new Vector2(260f, 100f), TextAnchor.MiddleLeft, Ui.Top, true);
-            var pause = Ui.Btn(hud, "II", Theme.PanelLight, new Vector2(440f, -110f), new Vector2(120f, 120f), TogglePause, Ui.Top, 48);
+            timePlate = Kit.Plate(hud, Theme.Inset, new Vector2(-420f, -110f), new Vector2(200f, 88f), 999f, Ui.Top, 0f, false);
+            timeText = Ui.Label(hud, "", 60, Theme.Coin, new Vector2(-420f, -108f), new Vector2(190f, 90f), anchor: Ui.Top, bold: true);
+            timePlate.Show(false);
+            timeText.Show(false);
+            var pause = Kit.IconBtn(hud, Icon.Pause, Theme.Panel, new Vector2(440f, -110f), 116f, TogglePause, Ui.Top);
             pauseRect = (RectTransform)pause.transform;
 
             if (CrownBest)
@@ -546,20 +557,27 @@ namespace Tapzy.GameKit
             TickSparks(dt);
             TickFeedback(dt);
             TickBanners(dt);
+            TickWords(dt);
             TickToast(dt);
+            TickEmotes(dt);
 
             if (state == State.Playing && !built) Build(0); // started without the start screen (tests, screenshots)
+            TickCoach(dt);
             if (state == State.Ready)
             {
-                if (PointerDown && overlay != null && built)
+                if (introAge >= 0f)
                 {
-                    CloseOverlay();
-                    state = State.Playing;
-                    ClearPointer();
-                    pressValid = false; // the starting tap is not gameplay input
-                    OnPlayStarted();
+                    if (PointerDown) LeaveIntro();
+                    TickIntro(dt);
                 }
+                else if (PointerDown && overlay != null && built) BeginPlay();
                 return;
+            }
+            if (introAge >= 0f && state == State.Playing)
+            {
+                // started without waiting for the intro (tests, screenshots)
+                introAge = -1f;
+                if (!paused) CloseOverlay();
             }
             if (state != State.Playing || paused) return;
             if (hitStopLeft > 0f)
@@ -586,11 +604,19 @@ namespace Tapzy.GameKit
             OnTick(dt);
         }
 
+        /// <summary>Rounds longer than a minute read as minutes and seconds ("4:57"), short ones as plain seconds.</summary>
+        string ClockText(int seconds) => TimeLimit > 60f ? seconds / 60 + ":" + (seconds % 60).ToString("00") : seconds.ToString();
+
         void UpdateClock()
         {
             if (TimeLimit <= 0f) return;
             var second = Mathf.CeilToInt(TimeLeft);
-            timeText.text = second.ToString();
+            timeText.text = ClockText(second);
+            if (!timeText.gameObject.activeSelf)
+            {
+                timeText.Show(true);
+                timePlate.Show(true);
+            }
             timeText.color = TimeLeft <= 10f ? Theme.Bad : Theme.Coin;
             // the last ten seconds tick and the clock thumps; the last three tick twice a second, higher
             var half = Mathf.CeilToInt(TimeLeft * 2f);
@@ -619,7 +645,7 @@ namespace Tapzy.GameKit
             {
                 comboPunch = Mathf.Max(0f, comboPunch - dt * 4f);
                 comboHold -= dt;
-                var alpha = Mathf.Clamp01(comboHold < 0f ? 1f + comboHold / 0.4f : 1f);
+                var alpha = CoveredByWords(560f) ? 0f : Mathf.Clamp01(comboHold < 0f ? 1f + comboHold / 0.4f : 1f); // makes way for a message in its place
                 comboText.color = comboText.color.Alpha(alpha);
                 comboText.SetScale((1f + 0.08f * comboStep) * (1f + 0.35f * comboPunch));
                 var jitter = comboPunch * (4f + 2.5f * comboStep); // shakes harder with every step
@@ -781,195 +807,5 @@ namespace Tapzy.GameKit
                 sparks[i] = p;
             }
         }
-
-        // ----- overlays -----
-
-        RectTransform OpenOverlay(float dim)
-        {
-            CloseOverlay();
-            var root = Ui.Fill(canvas.transform, "Overlay");
-            overlay = root.gameObject;
-            Ui.Dim(root, dim);
-            return root;
-        }
-
-        void CloseOverlay()
-        {
-            if (overlay != null) Destroy(overlay);
-            overlay = null;
-        }
-
-        void ShowStart()
-        {
-            var root = OpenOverlay(0.6f);
-            var info = GetType().GetCustomAttribute<MiniGameAttribute>();
-            Ui.Label(root, info != null ? info.Title : name, 110, Theme.Text, new Vector2(0f, 220f), new Vector2(1000f, 160f), bold: true);
-            if (!string.IsNullOrEmpty(Hint))
-                Ui.Label(root, Hint, 54, Theme.TextDim, new Vector2(0f, 80f), new Vector2(960f, 80f));
-            if (!built && soloVariants != null)
-            {
-                // solo games with two modes ask which one before the round is built
-                var key = "tapzy_variant_" + (info != null ? info.Id : name);
-                var last = Mathf.Clamp(PlayerPrefs.GetInt(key, 0), 0, soloVariants.Length - 1);
-                for (var i = 0; i < soloVariants.Length; i++)
-                {
-                    var index = i;
-                    var b = Ui.Btn(root, soloVariants[i], i == last ? Theme.Primary : Theme.PanelLight,
-                        new Vector2(0f, -120f - i * 180f), new Vector2(620f, 150f), () =>
-                        {
-                            PlayerPrefs.SetInt(key, index);
-                            Build(index);
-                            CloseOverlay();
-                            ClearPointer();
-                            pressValid = false;
-                            state = State.Playing;
-                            OnPlayStarted();
-                        });
-                    if (i == last) b.gameObject.AddComponent<Pulse>();
-                }
-                return;
-            }
-            Ui.Label(root, "Tap to start", 60, Theme.Coin, new Vector2(0f, -160f), new Vector2(900f, 90f), bold: true);
-        }
-
-        void TogglePause()
-        {
-            if (state != State.Playing) return;
-            if (paused)
-            {
-                paused = false;
-                Music.Duck(false);
-                CloseOverlay();
-                return;
-            }
-            paused = true;
-            Music.Duck(true);
-            ClearPointer();
-            var root = OpenOverlay(0.85f);
-            Ui.Label(root, "Paused", 100, Theme.Text, new Vector2(0f, 260f), new Vector2(900f, 140f), bold: true);
-            Ui.Btn(root, "Resume", Theme.Primary, new Vector2(0f, 20f), new Vector2(560f, 150f), TogglePause);
-            Ui.Btn(root, Sfx.Enabled ? "Sound: On" : "Sound: Off", Theme.PanelLight, new Vector2(0f, -160f), new Vector2(560f, 130f), () =>
-            {
-                Sfx.Enabled = !Sfx.Enabled;
-                paused = false;
-                TogglePause(); // rebuild with the new label
-            });
-            Ui.Btn(root, Music.Enabled ? "Music: On" : "Music: Off", Theme.PanelLight, new Vector2(0f, -320f), new Vector2(560f, 130f), () =>
-            {
-                Music.Enabled = !Music.Enabled;
-                paused = false;
-                TogglePause();
-            });
-            Ui.Btn(root, Haptics.Enabled ? "Vibration: On" : "Vibration: Off", Theme.PanelLight, new Vector2(0f, -480f), new Vector2(560f, 130f), () =>
-            {
-                Haptics.Enabled = !Haptics.Enabled;
-                if (Haptics.Enabled) Haptics.Medium();
-                paused = false;
-                TogglePause();
-            });
-            Ui.Btn(root, "Quit", Theme.Bad, new Vector2(0f, -640f), new Vector2(560f, 130f), Quit);
-        }
-
-        void OnApplicationPause(bool pausing)
-        {
-            if (pausing && state == State.Playing && !paused) TogglePause();
-        }
-
-        void ShowContinue()
-        {
-            var root = OpenOverlay(0.85f);
-            Sfx.Play(Cue.Whoosh, 0.5f, 0.6f); // a soft whoomp as the screen drops in
-            Music.Duck(true);
-            Haptics.Strong();
-            Ui.Label(root, "Game Over", 110, Theme.Text, new Vector2(0f, 500f), new Vector2(900f, 150f), bold: true);
-            Ui.Label(root, "Score " + score.ToString("N0"), 60, Theme.TextDim, new Vector2(0f, 390f), new Vector2(900f, 80f));
-            // say exactly what the continue is worth right now
-            Ui.Label(root, ContinueTease(), 48, Theme.Coin, new Vector2(0f, 300f), new Vector2(980f, 66f), bold: true);
-
-            // the countdown: a ring that empties around the seconds left
-            Kit.Ring(root, Theme.PanelLight, new Vector2(0f, 60f), 300f);
-            continueRing = Kit.Ring(root, Theme.Good, new Vector2(0f, 60f), 300f);
-            continueRing.type = Image.Type.Filled;
-            continueRing.fillMethod = Image.FillMethod.Radial360;
-            continueRing.fillOrigin = (int)Image.Origin360.Top;
-            continueRing.fillClockwise = false;
-            continueCount = Ui.Label(root, Mathf.CeilToInt(ContinueSeconds).ToString(), 150, Theme.Text, new Vector2(0f, 60f), new Vector2(260f, 200f), bold: true);
-
-            var watch = Ui.Btn(root, "", Theme.Good, new Vector2(0f, -220f), new Vector2(620f, 170f), () =>
-            {
-                continueLeft = 0f;
-                CloseOverlay();
-                Round.RequestContinue(watched =>
-                {
-                    if (!watched)
-                    {
-                        Finish();
-                        return;
-                    }
-                    continueUsed = true;
-                    Music.Duck(false);
-                    OnContinue();
-                    ClearPointer();
-                    pressValid = false;
-                    state = State.Playing;
-                    Pop("GO!", new Vector2(0f, 200f), Theme.Good, 120);
-                    Flash(Theme.Good, 0.25f);
-                    Sfx.Great();
-                });
-            });
-            watch.gameObject.AddComponent<Pulse>();
-            // a small "video" badge, then the word, so it reads as "watch an ad to revive"
-            var badge = Ui.Box(watch.transform, Theme.Good.Shade(0.55f), new Vector2(-170f, 6f), new Vector2(100f, 80f));
-            Kit.Draw(badge.transform, Icon.Play, new Vector2(4f, 0f), 54f, Color.white);
-            Ui.Label(watch.transform, "Revive", 72, Theme.Text, new Vector2(60f, 6f), new Vector2(360f, 110f), bold: true);
-
-            var skip = Ui.Label(root, "No thanks", 48, Theme.TextDim, new Vector2(0f, -420f), new Vector2(500f, 100f), bold: true);
-            skip.raycastTarget = true;
-            Kit.Tap(skip.transform, Finish);
-            continueLeft = ContinueSeconds;
-        }
-
-        string ContinueTease()
-        {
-            if (best > 0 && score > best) return "New best run! Keep it alive";
-            if (best > 0 && score * 2 >= best) return "Only " + (best - score + 1).ToString("N0") + " to beat your best!";
-            return "One free revive this round";
-        }
-
-        void Finish()
-        {
-            continueLeft = 0f;
-            CloseOverlay();
-            state = State.Ended;
-            if (Round.Active)
-            {
-                // a continue is a gameplay item, so the round pays coins only (ground rule 7)
-                Round.Report(new GameResult
-                {
-                    score = score, duration = Elapsed, won = Won || Tier > 0, tier = Tier, usedItem = continueUsed, ownWin = OwnWin,
-                    placement = Won ? 1 : 0
-                });
-                return;
-            }
-            // running the scene on its own, without the hub
-            var root = OpenOverlay(0.85f);
-            var info = GetType().GetCustomAttribute<MiniGameAttribute>();
-            if (info != null && info.Kind == "Board")
-                Ui.Label(root, Won ? "You won!" : "Game over", 130, Won ? Theme.Coin : Theme.Text, new Vector2(0f, 180f), new Vector2(1000f, 200f), bold: true);
-            else
-            {
-                Ui.Label(root, "Score", 60, Theme.TextDim, new Vector2(0f, 260f), new Vector2(900f, 80f));
-                Ui.Label(root, score.ToString("N0"), 150, Theme.Text, new Vector2(0f, 130f), new Vector2(1000f, 200f), bold: true);
-            }
-            Ui.Btn(root, "Play again", Theme.Primary, new Vector2(0f, -120f), new Vector2(560f, 150f), Reload);
-        }
-
-        void Quit()
-        {
-            if (Round.Active) Round.Abandon();
-            else Reload();
-        }
-
-        static void Reload() => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 }

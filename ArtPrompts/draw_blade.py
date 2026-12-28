@@ -3,7 +3,7 @@ Blade Spin's art, drawn in code in the hub icons' style: flat cartoon shapes, ce
 
   python ArtPrompts/draw_blade.py        writes straight into Assets/Tapzy/Resources/Art
 
-- blade_log_oak / _birch / _stone / _boss   the log's face. The rim is at RIM of the half-width (see BladeSpinGame.LogArt)
+- blade_log_oak / _birch / _stone / _month_gold / _boss   the log's face. The rim is at RIM of the half-width (see BladeSpinGame.LogArt)
 - blade_metal, blade_grip                   the knife in two layers, tip up, filling the height: the game tints the metal
 - blade_apple, blade_apple_half             the bonus apple, and its left half once split (the game mirrors it)
 - blade_glow                                soft light with rays, white: the game tints it
@@ -321,6 +321,7 @@ if __name__ == "__main__":
     oak = log("blade_log_oak", rgb("7A4421"), rgb("542B12"), rgb("EDB673"), rgb("C98544"), rgb("C07A3A"), rgb("8A4B22"))
     log("blade_log_birch", rgb("F4EEE2"), rgb("33303A"), rgb("F7E3BC"), rgb("DDBE8A"), rgb("D2AC72"), rgb("9C7443"), 5, birch=True)
     log("blade_log_stone", rgb("6C7280"), rgb("474C59"), rgb("A9AFBC"), rgb("858B9A"), rgb("8C92A1"), rgb("6A7080"), 8, stone=True)
+    log("blade_log_month_gold", rgb("B9740F"), rgb("8A5208"), rgb("FFD452"), rgb("E09A14"), rgb("EDAE26"), rgb("A8650C"), 14)
     log("blade_log_boss", rgb("4A1220"), rgb("2A0A14"), rgb("C23A3E"), rgb("8E2230"), rgb("96252F"), rgb("5E1420"), 11, boss=True)
     k = knife()
     a = apple()

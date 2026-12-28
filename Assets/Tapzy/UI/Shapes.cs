@@ -8,7 +8,7 @@ namespace Tapzy.UI
     /// </summary>
     public static class Shapes
     {
-        static Sprite bevel, crown, star, ball;
+        static Sprite bevel, crown, star, ball, sparkle, pointer, swoosh, band;
 
         /// <summary>
         /// A square block with a bright top edge, a darker right and bottom edge and a soft gloss, sliced so
@@ -25,6 +25,58 @@ namespace Tapzy.UI
 
         /// <summary>A five-point star, 64 x 64.</summary>
         public static Sprite Star => star != null ? star : star = MakePolygon(64, 64, StarPoints(32f, 32f, 31f, 13f));
+
+        /// <summary>A thin four-point sparkle, 64 x 64, for backgrounds.</summary>
+        public static Sprite Sparkle => sparkle != null ? sparkle : sparkle = MakePolygon(64, 64, new[]
+        {
+            new Vector2(32, 63), new Vector2(38, 38), new Vector2(63, 32), new Vector2(38, 26),
+            new Vector2(32, 1), new Vector2(26, 26), new Vector2(1, 32), new Vector2(26, 38)
+        });
+
+        /// <summary>A pointer hanging from its top, 64 x 80: a wide head narrowing to a tip. For the prize wheel.</summary>
+        public static Sprite Pointer => pointer != null ? pointer : pointer = MakePolygon(64, 80, new[]
+        {
+            new Vector2(14, 79), new Vector2(50, 79), new Vector2(60, 73), new Vector2(63, 60), new Vector2(59, 46),
+            new Vector2(35, 3), new Vector2(32, 1), new Vector2(29, 3), new Vector2(5, 46), new Vector2(1, 60), new Vector2(4, 73)
+        });
+
+        /// <summary>A blade stroke, 128 x 128: a curved line, thin at both ends, from the bottom left to the top right.</summary>
+        public static Sprite Swoosh => swoosh != null ? swoosh : swoosh = MakePolygon(128, 128, SwooshPoints());
+
+        static Vector2[] SwooshPoints()
+        {
+            const int n = 18;
+            var p = new Vector2[n * 2];
+            for (var i = 0; i < n; i++)
+            {
+                var t = i / (n - 1f);
+                var mid = new Vector2(Mathf.Lerp(6f, 122f, t), 10f + 108f * t + Mathf.Sin(t * Mathf.PI) * 20f);
+                var half = Mathf.Sin(Mathf.Pow(t, 1.5f) * Mathf.PI) * 13f + 0.6f;
+                var side = new Vector2(-0.68f, 0.73f) * half;
+                p[i] = mid + side;
+                p[n * 2 - 1 - i] = mid - side;
+            }
+            return p;
+        }
+
+        /// <summary>A thin ring, 128 x 128, for a rim round a ball.</summary>
+        public static Sprite Band => band != null ? band : band = MakeBand(128, 9f);
+
+        static Sprite MakeBand(int size, float width)
+        {
+            var tex = NewTexture(size, size);
+            var px = new Color[size * size];
+            var r = size * 0.5f;
+            for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var d = new Vector2(x + 0.5f - r, y + 0.5f - r).magnitude;
+                px[y * size + x] = new Color(1f, 1f, 1f, Mathf.Min(Mathf.Clamp01(r - d), Mathf.Clamp01(d - (r - width))));
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
 
         /// <summary>A shiny ball: a shaded sphere with a bright highlight at the top left. Tint it with the ball's colour.</summary>
         public static Sprite Ball => ball != null ? ball : ball = MakeBall(128);

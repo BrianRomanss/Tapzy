@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Tapzy.Core
 {
@@ -13,8 +15,14 @@ namespace Tapzy.Core
         public string slot;
         public string name;
         public SkinTier tier;
-        /// <summary>Main colour for the shop preview, RRGGBB, until skin art exists.</summary>
+        /// <summary>Main colour, RRGGBB. For the month's set, the month's gem colour.</summary>
         public string colour;
+
+        /// <summary>The key the game and the shop preview draw it by (see Looks): "red_lacquer", or "month_gold" for any month's set.</summary>
+        public string Look => tier == SkinTier.Exclusive ? Skins.MonthLook : id.Substring(gameId.Length + 1);
+
+        /// <summary>What the player has to own to use it. One month's set is owned once and works in every game.</summary>
+        public string OwnId => tier == SkinTier.Exclusive ? id.Substring(0, id.IndexOf('/')) : id;
 
         public bool ForSale => tier == SkinTier.Common || tier == SkinTier.Rare || tier == SkinTier.Epic;
 
@@ -29,7 +37,8 @@ namespace Tapzy.Core
 
     /// <summary>
     /// The launch skins: per game one free default for each slot, then 2 common, 2 rare and 1 epic
-    /// (40 for sale in all), plus the monthly exclusive from the calendar's 28-check-in chest.
+    /// (40 for sale in all), plus the month's set from the calendar's 28-check-in chest: "December Gold" is owned once
+    /// and can then be equipped in every slot of every game.
     /// </summary>
     public static class Skins
     {
@@ -65,7 +74,7 @@ namespace Tapzy.Core
                 ("Board", "Jungle Board", SkinTier.Default, "3DDC84"),
                 ("Board", "Desert Board", SkinTier.Common, "E3B26B"),
                 ("Board", "Space Board", SkinTier.Rare, "1B1640"),
-                ("Snake", "Green Snakes", SkinTier.Default, "3DDC84"),
+                ("Snake", "Classic Snakes", SkinTier.Default, "3DDC84"),
                 ("Snake", "Coral Snakes", SkinTier.Common, "FF7F6E"),
                 ("Snake", "Neon Snakes", SkinTier.Epic, "3FE0F5"),
                 ("Dice", "White Dice", SkinTier.Default, "FFFFFF"),
@@ -111,8 +120,36 @@ namespace Tapzy.Core
                 });
         }
 
+        /// <summary>The look of every month's set. The same word as Looks.Month, which the games draw by.</summary>
+        public const string MonthLook = "month_gold";
+
+        /// <summary>Each month's gem colour, January first, so that no two months' sets look the same.</summary>
+        static readonly string[] MonthGems =
+        {
+            "E0405A", "A45BE8", "3FD9C4", "BFD9F2", "2FBF6B", "B9A7FF", "FF5A4D", "A6D93A", "3B6BF5", "FF6FB5", "FF8A3C", "4CC9F0"
+        };
+
+        static readonly Regex MonthId = new Regex(@"^exclusive\.(\d{4})_(0[1-9]|1[0-2])/([a-z_]+)/([A-Za-z]+)$");
+
+        /// <summary>A month's set as the skin of one slot: "exclusive.2026_12/carrom/Board" is December Gold on the Carrom board.</summary>
+        public static SkinDef MonthSkin(int year, int month, string gameId, string slot) => new SkinDef
+        {
+            id = MonthlyExclusiveId(year, month) + "/" + gameId + "/" + slot, gameId = gameId, slot = slot, tier = SkinTier.Exclusive,
+            name = CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month) + " Gold", colour = MonthGems[month - 1]
+        };
+
+        /// <summary>The same for a month's id as the player owns it ("exclusive.2026_12"); null for anything else.</summary>
+        public static SkinDef MonthSkin(string ownId, string gameId, string slot) => Find(ownId + "/" + gameId + "/" + slot);
+
         public static SkinDef Find(string id)
         {
+            if (string.IsNullOrEmpty(id)) return null;
+            var m = MonthId.Match(id);
+            if (m.Success)
+            {
+                string game = m.Groups[3].Value, slot = m.Groups[4].Value;
+                return SlotsFor(game).Contains(slot) ? MonthSkin(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), game, slot) : null;
+            }
             foreach (var s in All)
                 if (s.id == id)
                     return s;

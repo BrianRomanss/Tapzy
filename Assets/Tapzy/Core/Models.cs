@@ -286,6 +286,7 @@ namespace Tapzy.Core
         }
 
         public bool Owns(string skinId) => ownedSkins.Contains(skinId);
+        public bool Owns(SkinDef skin) => skin.tier == SkinTier.Default || ownedSkins.Contains(skin.OwnId);
 
         /// <summary>The equipped skin id for a game's slot, or null for the default look.</summary>
         public string EquippedSkin(string gameId, string slot)
@@ -463,6 +464,17 @@ namespace Tapzy.Core
         public List<LogEntry> moves = new List<LogEntry>();
         /// <summary>Seconds since each seat's phone was heard from.</summary>
         public List<int> away = new List<int>();
+        /// <summary>Each seat's latest emote. Empty from a server that does not know emotes yet.</summary>
+        public List<EmoteEntry> emotes = new List<EmoteEntry>();
+    }
+
+    [Serializable]
+    public class EmoteEntry
+    {
+        /// <summary>Which of the six, or -1 for none so far.</summary>
+        public int e = -1;
+        /// <summary>When it was sent, by the server's clock (ms).</summary>
+        public long at;
     }
 
     [Serializable]

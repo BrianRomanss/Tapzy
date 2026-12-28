@@ -25,6 +25,10 @@ export const MatchRules = {
   /** Quick Match: players paired per pass (the rest wait for the next pass, 1.5 s later). */
   PairBatch: 300,
   MaxMoveBytes: 4000,
+  /** Emotes are numbers, 0 up to here: six fixed pictures, never text. */
+  Emotes: 6,
+  /** One emote per player at most this often (the app waits 2 s). */
+  EmoteEveryMs: 1500,
 };
 
 export interface QueueEntry { uid: string; name: string; at: number; }
@@ -53,9 +57,13 @@ export interface MatchDoc {
   claims: Record<string, number>;
   /** Players already paid for an online win in this match, so a win is never paid twice. */
   paid: string[];
+  /** Each seat's latest emote. They stay out of the move log, so they can never get in a move's way. */
+  emotes?: Record<string, Emote>;
   /** Players already sent a "come back" push in this match (push.ts), so it is sent once. */
   nudged?: string[];
 }
+
+export interface Emote { e: number; at: number; }
 
 export function newMatch(gameId: string, seats: string[], names: string[], privateRoom: boolean, now: number): MatchDoc {
   const lastSeen: Record<string, number> = {};
@@ -136,6 +144,8 @@ export interface PollReply {
   moves: { seq: number; seat: number; data: string; dice: number }[];
   /** Seconds since each seat's phone was heard from. */
   away: number[];
+  /** Each seat's latest emote, e = -1 for none. */
+  emotes: Emote[];
 }
 
 /** What a phone sees when it checks the match (and proof it is still here). */
@@ -146,7 +156,18 @@ export function poll(m: MatchDoc, uid: string, since: number, now: number): Poll
     status: m.status,
     moves: m.moves.slice(from).map((x, i) => ({ seq: from + i, seat: x.seat, data: x.data, dice: x.dice })),
     away: m.seats.map((_, s) => Math.round(awayMs(m, s, now) / 1000)),
+    emotes: m.seats.map((_, s) => m.emotes?.[s] ?? { e: -1, at: 0 }),
   };
+}
+
+/** The emote to save for this player's seat, or null if it is not one of the six, not their match, or too soon after the last. */
+export function emote(m: MatchDoc, uid: string, e: number, now: number): { seat: number; emote: Emote } | null {
+  const seat = seatOf(m, uid);
+  if (seat < 0 || m.status !== "live") return null;
+  if (!Number.isInteger(e) || e < 0 || e >= MatchRules.Emotes) return null;
+  const last = m.emotes?.[seat];
+  if (last && now - last.at < MatchRules.EmoteEveryMs) return null;
+  return { seat, emote: { e, at: now } };
 }
 
 export type ClaimOutcome = "agreed" | "pending" | "disputed";

@@ -165,3 +165,21 @@ test("quick match at scale: everyone waiting is paired longest-waiting first, ne
   assert.equal(M.seenIsStale(m, "a", t0 + 5000), false, "no write on every poll");
   assert.equal(M.seenIsStale(m, "a", t0 + 11_000), true, "but well inside the 30 s away limit");
 });
+
+test("an emote is one of six numbers, from a player of the match, not too often, and never touches the moves", () => {
+  const m = M.newMatch("ludo", ["a", "b"], ["A", "B"], false, t0);
+  assert.deepEqual(M.poll(m, "b", 0, t0).emotes, [{ e: -1, at: 0 }, { e: -1, at: 0 }], "none so far");
+  assert.equal(M.emote(m, "stranger", 0, t0), null);
+  for (const bad of [-1, 6, 1.5, NaN]) assert.equal(M.emote(m, "a", bad, t0), null, String(bad));
+  const sent = M.emote(m, "a", 3, t0 + 100);
+  assert.deepEqual(sent, { seat: 0, emote: { e: 3, at: t0 + 100 } });
+  m.emotes = { [sent!.seat]: sent!.emote };
+  assert.deepEqual(M.poll(m, "b", 0, t0 + 200).emotes[0], { e: 3, at: t0 + 100 }, "the other phone sees it");
+  assert.equal(M.emote(m, "a", 1, t0 + 900), null, "too soon");
+  assert.ok(M.emote(m, "b", 1, t0 + 900), "the other player has a clock of their own");
+  assert.ok(M.emote(m, "a", 1, t0 + 1700));
+  assert.equal(m.moves.length, 0);
+  assert.ok(M.appendMove(m, "a", 0, 0, "{}", true, t0 + 1800).ok, "the next move is still the next move");
+  m.status = "over";
+  assert.equal(M.emote(m, "b", 1, t0 + 9000), null);
+});

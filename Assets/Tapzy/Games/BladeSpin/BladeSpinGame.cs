@@ -17,7 +17,7 @@ namespace Tapzy.Games.BladeSpin
     /// Look (Dec 2026): cartoon art drawn by ArtPrompts/draw_blade.py, a night forest, a bar under the
     /// score that counts the stages down to the boss, and a log that shatters into its own pieces.
     /// </summary>
-    [MiniGame("blade_spin", "Blade Spin", Kind = "Arcade", Colour = "2E8B8B", Order = 3, DiamondLimit = 4,
+    [MiniGame("blade_spin", "Blade Spin", Kind = "Arcade", Colour = "57BE4E", Order = 3, DiamondLimit = 4,
         MaxScorePerSecond = 10f, ScoreBase = 60f, MinDuration = 2f, MissionScore = 30)]
     public class BladeSpinGame : MiniGameBase
     {
@@ -81,18 +81,8 @@ namespace Tapzy.Games.BladeSpin
 
         protected override void OnStart()
         {
-            bladeColour = SkinColour("Blade") ?? Theme.Text;
-            switch (SkinOf("Log"))
-            {
-                case "birch_log":
-                    logArt = "blade_log_birch";
-                    chips = Theme.Hex("F7E3BC");
-                    break;
-                case "stone_log":
-                    logArt = "blade_log_stone";
-                    chips = Theme.Hex("B4B9C2");
-                    break;
-            }
+            bladeColour = Looks.Blade(SkinOf("Blade"), SkinColour("Blade"));
+            logArt = Looks.Log(SkinOf("Log"), out chips);
             glow = Picture(Field, "blade_glow", TargetPos, new Vector2(1040f, 1040f), Moonlight.Alpha(0.5f));
             shadow = Kit.Dot(Field, Color.black.Alpha(0.35f), TargetPos, Radius * 2.06f);
             target = Ui.Node(Field, "Log", TargetPos, new Vector2(Radius * 2f, Radius * 2f));
@@ -269,6 +259,12 @@ namespace Tapzy.Games.BladeSpin
             }
         }
 
+        protected override bool Teach(out Lesson lesson)
+        {
+            lesson = new Lesson { move = HandMove.Tap, from = new Vector2(190f, RestY + 70f), line = "Tap to throw. Don't hit a blade!", at = new Vector2(0f, RestY + 290f) };
+            return phase == Phase.Idle;
+        }
+
         protected override void OnTick(float dt)
         {
             if (PointerDown) buffered = true;
@@ -289,7 +285,7 @@ namespace Tapzy.Games.BladeSpin
                         if (quota - thrown == 1 && quota > 1)
                         {
                             // the last blade of the stage: a little tension
-                            Pop("LAST ONE!", new Vector2(0f, RestY + 220f), Theme.Coin, 56);
+                            Say("LAST ONE!", new Vector2(0f, RestY + 220f), Theme.Coin, 56);
                             Sfx.Play(Cue.Tick, 0.7f, 1.4f, false);
                         }
                     }
@@ -298,6 +294,7 @@ namespace Tapzy.Games.BladeSpin
                     if (buffered)
                     {
                         buffered = false;
+                        Learned();
                         phase = Phase.Flying;
                         ShowMarkers(true);
                         Sfx.Play(Cue.Whoosh, 0.55f, 1.35f);
@@ -447,7 +444,7 @@ namespace Tapzy.Games.BladeSpin
                 Flash(Theme.Coin, 0.35f);
                 Haptics.Strong();
             }
-            else Pop("Stage " + stage + " clear!", TargetPos, Theme.Coin, 84);
+            else Say("Stage " + stage + " clear!", TargetPos, Theme.Coin, 84);
             // the log shatters: a crunch, a thump and a stinger
             Sfx.Play(Cue.Thunk, 1f, 0.7f);
             Sfx.Play(Cue.Boom, 0.35f, 1.4f);

@@ -17,8 +17,9 @@ namespace Tapzy.Hub
         public enum Tab { Home, Games, Missions, Shop, Redeem }
         public enum Page { None, Calendar, Spin, Mode, Result, Leaderboard, Profile }
 
-        public const float HeaderHeight = 210f;
+        public const float HeaderHeight = 210f, HomeHeaderHeight = 290f;
         public const float NavHeight = 180f;
+        const float SlideWidth = 260f;
 
         struct PageEntry
         {
@@ -30,7 +31,10 @@ namespace Tapzy.Hub
         Canvas canvas;
         RectTransform column, header, nav, content, pageLayer, popupLayer, fxLayer;
         Text toast;
+        RectTransform toastBox;
+        CanvasGroup toastFade;
         float toastLeft;
+        float slideFrom; // where the next screen drawn slides in from; 0 = it just appears
         Tab tab = Tab.Home;
         float bannerRoom; // canvas units of content kept clear for the banner
         readonly List<PageEntry> pages = new List<PageEntry>();
@@ -41,8 +45,10 @@ namespace Tapzy.Hub
         static string calendarShownDay;
 
         public RectTransform PopupLayer => popupLayer;
-        /// <summary>Effects that must survive a redraw (coin bursts).</summary>
+        /// <summary>Effects that must survive a redraw (rewards flying to the balance).</summary>
         public RectTransform FxLayer => fxLayer;
+        /// <summary>The balance pills on the screen, which count up as rewards land on them.</summary>
+        public Purse Purse { get; } = new Purse();
         public Tab CurrentTab => tab;
         public Page CurrentPage => pages.Count > 0 ? pages[pages.Count - 1].page : Page.None;
 
@@ -67,7 +73,7 @@ namespace Tapzy.Hub
         void Build()
         {
             canvas = Ui.Canvas("HubCanvas", 0);
-            Gradient(canvas.transform);
+            Kit.Backdrop(canvas.transform);
 
             column = Ui.Column(canvas.transform, "Column");
             content = Ui.Fill(column, "Content", 0f, HeaderHeight, 0f, NavHeight);
@@ -76,8 +82,13 @@ namespace Tapzy.Hub
             pageLayer = Ui.Fill(canvas.transform, "Pages");
             fxLayer = Ui.Fill(canvas.transform, "Fx");
             popupLayer = Ui.Fill(canvas.transform, "Popups");
-            toast = Ui.Label(canvas.transform, "", 42, Theme.Text, new Vector2(0f, NavHeight + 90f), new Vector2(980f, 110f), anchor: Ui.Bottom, bold: true, outline: false);
-            toast.raycastTarget = false;
+            var bar = Kit.Plate(canvas.transform, Theme.Inset, new Vector2(0f, NavHeight + 110f), new Vector2(980f, 120f), 40f, Ui.Bottom, 0f, false);
+            toastBox = bar.rectTransform;
+            toastFade = bar.gameObject.AddComponent<CanvasGroup>();
+            toastFade.blocksRaycasts = false;
+            toast = Kit.Strong(toastBox, "", 38, Theme.Text, new Vector2(0f, 1f), new Vector2(920f, 104f), TextAnchor.MiddleCenter);
+            Ui.Fit(toast, 26);
+            toastBox.Show(false);
 
             built = true;
             Services.Changed += Redraw;
@@ -135,16 +146,6 @@ namespace Tapzy.Hub
             pages.Add(new PageEntry { page = Page.Calendar });
         }
 
-        static void Gradient(Transform parent)
-        {
-            var bg = Ui.Fill(parent, "Background").gameObject.AddComponent<Image>();
-            bg.raycastTarget = false;
-            var tex = new Texture2D(1, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
-            for (var y = 0; y < 64; y++) tex.SetPixel(0, y, Color.Lerp(Theme.BgBottom, Theme.Bg, y / 63f));
-            tex.Apply();
-            bg.sprite = Sprite.Create(tex, new Rect(0, 0, 1, 64), new Vector2(0.5f, 0.5f));
-        }
-
         public void ClosePopups() => Ui.Clear(popupLayer);
 
         void Update()
@@ -152,14 +153,19 @@ namespace Tapzy.Hub
             KeepRoomForBanner();
             if (toastLeft <= 0f) return;
             toastLeft -= Time.unscaledDeltaTime;
-            toast.color = Theme.Text.Alpha(Mathf.Clamp01(toastLeft));
+            toastFade.alpha = Mathf.Clamp01(toastLeft * 2f);
+            if (toastLeft <= 0f) toastBox.Show(false);
         }
 
         public void Toast(string message)
         {
             if (string.IsNullOrEmpty(message)) return;
             toast.text = message;
-            toast.transform.SetAsLastSibling();
+            // the bar is as wide as its message
+            toastBox.SetSize(Mathf.Clamp(Ui.WidthOf(toast) + 90f, 320f, 1000f), 120f);
+            toastBox.SetAsLastSibling();
+            toastBox.Show(true);
+            toastFade.alpha = 1f;
             toastLeft = 2.5f;
         }
 
@@ -168,6 +174,7 @@ namespace Tapzy.Hub
         public void Show(Tab next)
         {
             if (next != tab) Sfx.Play(Cue.Swish, 0.45f);
+            if (next != tab || pages.Count > 0) slideFrom = next >= tab ? SlideWidth : -SlideWidth;
             tab = next;
             pages.Clear();
             Redraw();
@@ -176,12 +183,27 @@ namespace Tapzy.Hub
         public void Open(Page page, GameDefinition game = null, RoundReply reply = null)
         {
             pages.Add(new PageEntry { page = page, game = game, reply = reply });
+            slideFrom = SlideWidth;
+            Redraw();
+        }
+
+        /// <summary>Changes which game the open page is about (the leaderboard's row of games).</summary>
+        public void Turn(GameDefinition game)
+        {
+            if (pages.Count == 0) return;
+            var top = pages[pages.Count - 1];
+            top.game = game;
+            pages[pages.Count - 1] = top;
             Redraw();
         }
 
         public void Back()
         {
-            if (pages.Count > 0) pages.RemoveAt(pages.Count - 1);
+            if (pages.Count > 0)
+            {
+                pages.RemoveAt(pages.Count - 1);
+                slideFrom = -SlideWidth;
+            }
             Redraw();
         }
 
@@ -226,6 +248,8 @@ namespace Tapzy.Hub
         {
             if (!built || Frozen || !Services.Ready) return;
             UpdateBanner();
+            var from = slideFrom;
+            slideFrom = 0f;
             var key = ScrollKey();
             Remember(content, key);
             Remember(pageLayer, key);
@@ -237,18 +261,19 @@ namespace Tapzy.Hub
                 var root = Ui.Column(pageLayer, "Page");
                 var cover = Ui.Fill(pageLayer, "Cover");
                 cover.SetAsFirstSibling();
-                Gradient(cover);
+                Kit.Backdrop(cover);
                 cover.gameObject.AddComponent<Image>().color = Color.clear; // swallow taps meant for the tab below
                 switch (top.page)
                 {
-                    case Page.Calendar: HubPages.Calendar(this, root); break;
-                    case Page.Spin: HubPages.Spin(this, root); break;
-                    case Page.Mode: HubPages.Mode(this, root, top.game); break;
-                    case Page.Result: HubPages.Result(this, root, top.reply, top.game); break;
-                    case Page.Leaderboard: HubPages.Leaderboard(this, root, top.game); break;
-                    case Page.Profile: HubPages.Profile(this, root); break;
+                    case Page.Calendar: CalendarPage.Draw(this, root); break;
+                    case Page.Spin: SpinPage.Draw(this, root); break;
+                    case Page.Mode: ModePage.Draw(this, root, top.game); break;
+                    case Page.Result: ResultPage.Draw(this, root, top.reply, top.game); break;
+                    case Page.Leaderboard: LeaderboardPage.Draw(this, root, top.game); break;
+                    case Page.Profile: ProfilePage.Draw(this, root); break;
                 }
                 Restore(pageLayer, key);
+                if (from != 0f) SlideIn.Play(root, from);
                 return;
             }
 
@@ -259,11 +284,12 @@ namespace Tapzy.Hub
             {
                 case Tab.Home: HubScreens.Home(this, content); break;
                 case Tab.Games: HubScreens.Games(this, content); break;
-                case Tab.Missions: HubScreens.Missions(this, content); break;
-                case Tab.Shop: HubScreens.Shop(this, content); break;
-                case Tab.Redeem: HubScreens.Redeem(this, content); break;
+                case Tab.Missions: MissionsScreen.Draw(this, content); break;
+                case Tab.Shop: ShopPage.Draw(this, content); break;
+                case Tab.Redeem: RedeemPage.Draw(this, content); break;
             }
             Restore(content, key);
+            if (from != 0f) SlideIn.Play(content, from);
         }
 
         string ScrollKey() => pages.Count > 0 ? "page_" + pages[pages.Count - 1].page + "_" + pages.Count : "tab_" + tab;
@@ -291,46 +317,54 @@ namespace Tapzy.Hub
         void DrawHeader()
         {
             Ui.Clear(header);
+            var height = tab == Tab.Home ? HomeHeaderHeight : HeaderHeight;
+            header.SetPos(0f, -height * 0.5f);
+            header.SetSize(Ui.W, height);
+            content.offsetMax = new Vector2(content.offsetMax.x, -height);
             var s = Services.State;
             if (tab == Tab.Home)
             {
-                // avatar, name, then coins, diamonds and the streak flame
-                var avatar = Kit.Dot(header, Theme.Coin, new Vector2(-435f, 0f), 128f);
-                Kit.Dot(avatar.transform, Theme.Accent, Vector2.zero, 108f);
-                Ui.Label(avatar.transform, Initial(s.displayName), 56, Theme.Text, Vector2.zero, new Vector2(108f, 108f), bold: true, outline: false);
+                // the player's face over a name plate, the logo beside it, and the three balances under the logo
+                var avatar = Kit.Face(header, s.displayName, new Vector2(-420f, 22f), 180f);
                 Kit.Tap(avatar.transform, () => Open(Page.Profile));
-                Ui.Fit(Kit.Strong(header, s.displayName, 40, Theme.Text, new Vector2(-250f, 22f), new Vector2(210f, 54f)), 18);
-                Kit.Label(header, s.isGuest ? "Guest" : "Signed in", 32, Theme.TextDim, new Vector2(-250f, -26f), new Vector2(210f, 44f));
-                Kit.Pill(header, Icon.Coin, Ui.Coins(s.coins), new Vector2(-15f, 0f), new Vector2(240f, 86f));
-                Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(233f, 0f), new Vector2(220f, 86f));
-                Kit.Pill(header, Icon.Flame, s.Streak.ToString(), new Vector2(426f, 0f), new Vector2(130f, 86f));
+                var plate = Kit.Plate(header, Theme.Inset, new Vector2(-420f, -92f), new Vector2(210f, 56f), 999f, null, 0f, false);
+                var player = string.IsNullOrEmpty(s.displayName) ? "Player" : s.displayName;
+                Ui.FitLine(Kit.Strong(plate.transform, player, 30, Theme.Text, new Vector2(0f, 1f), new Vector2(182f, 44f), TextAnchor.MiddleCenter), 11);
+                Kit.Tap(plate.transform, () => Open(Page.Profile));
+                if (Ui.Picture(header, "ui_logo", new Vector2(-82f, 70f), new Vector2(430f, 168f)) == null)
+                    Ui.Label(header, "TAPZY", 110, Theme.Coin, new Vector2(-82f, 70f), new Vector2(430f, 140f), bold: true);
+                Purse.Pill(header, Icon.Coin, new Vector2(-138f, -72f), new Vector2(290f, 94f));
+                Purse.Pill(header, Icon.Diamond, new Vector2(166f, -72f), new Vector2(270f, 94f));
+                Kit.Pill(header, Icon.Flame, s.Streak.ToString(), new Vector2(416f, -72f), new Vector2(186f, 94f));
                 return;
             }
             var title = tab.ToString();
-            Ui.Label(header, title, 88, Theme.Text, new Vector2(-250f, 0f), new Vector2(460f, 120f), TextAnchor.MiddleLeft, bold: true, outline: false);
+            Ui.Label(header, title, 88, Theme.Text, new Vector2(-250f, 0f), new Vector2(460f, 120f), TextAnchor.MiddleLeft, bold: true);
             switch (tab)
             {
                 case Tab.Missions:
-                    Kit.Pill(header, Icon.Flame, s.embers + " Embers", new Vector2(330f, 0f), new Vector2(300f, 86f));
+                    Purse.Pill(header, Icon.Coin, new Vector2(28f, 0f), new Vector2(236f, 86f));
+                    Purse.Pill(header, Icon.Diamond, new Vector2(251f, 0f), new Vector2(192f, 86f));
+                    Purse.Pill(header, Icon.Flame, new Vector2(434f, 0f), new Vector2(156f, 86f));
                     break;
                 case Tab.Redeem:
-                    Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(370f, 0f), new Vector2(240f, 86f));
+                    Purse.Pill(header, Icon.Diamond, new Vector2(370f, 0f), new Vector2(240f, 86f));
                     break;
                 default:
-                    Kit.Pill(header, Icon.Coin, Ui.Coins(s.coins), new Vector2(150f, 0f), new Vector2(250f, 86f));
-                    Kit.Pill(header, Icon.Diamond, Ui.Coins(s.diamonds), new Vector2(400f, 0f), new Vector2(220f, 86f));
+                    Purse.Pill(header, Icon.Coin, new Vector2(150f, 0f), new Vector2(250f, 86f));
+                    Purse.Pill(header, Icon.Diamond, new Vector2(400f, 0f), new Vector2(220f, 86f));
                     break;
             }
         }
 
-        static string Initial(string name) => string.IsNullOrEmpty(name) ? "P" : name.Substring(0, 1).ToUpperInvariant();
-
         void DrawNav()
         {
             Ui.Clear(nav);
-            var bar = Ui.Box(nav, Theme.Inset, Vector2.zero, new Vector2(Ui.W, NavHeight), null, false);
+            // the bar runs past the column and under the phone's gesture area
+            var bar = Ui.Box(nav, Theme.Inset, new Vector2(0f, -150f), new Vector2(Ui.W * 3f, NavHeight + 300f), null, false);
             bar.raycastTarget = true;
-            Ui.Box(nav, Theme.PanelLight.Alpha(0.6f), new Vector2(0f, NavHeight * 0.5f - 2f), new Vector2(Ui.W, 4f), null, false);
+            Ui.Box(nav, Theme.Outline, new Vector2(0f, NavHeight * 0.5f - 3f), new Vector2(Ui.W * 3f, 6f), null, false);
+            Ui.Box(nav, Theme.PanelLight.Alpha(0.7f), new Vector2(0f, NavHeight * 0.5f - 9f), new Vector2(Ui.W * 3f, 5f), null, false);
             var icons = new[] { Icon.Home, Icon.Games, Icon.Missions, Icon.Shop, Icon.Redeem };
             for (var i = 0; i < icons.Length; i++)
             {
@@ -338,14 +372,16 @@ namespace Tapzy.Hub
                 var active = t == tab;
                 var ink = active ? Theme.Coin : Theme.TextDim;
                 var cell = Ui.Node(nav, "Tab " + t, new Vector2(-432f + i * 216f, 0f), new Vector2(216f, NavHeight));
-                Kit.Draw(cell, icons[i], new Vector2(0f, 24f), 64f, ink);
-                Ui.Label(cell, t.ToString(), 32, ink, new Vector2(0f, -46f), new Vector2(216f, 46f), bold: true, outline: false);
-                if (t == Tab.Missions && HasClaimable()) Kit.Badge(cell, new Vector2(40f, 56f), 34f);
+                if (active) Kit.Plate(cell, Theme.Panel, new Vector2(0f, 6f), new Vector2(204f, NavHeight + 8f), 30f, null, 6f);
+                Kit.Draw(cell, icons[i], new Vector2(0f, active ? 34f : 24f), active ? 104f : 86f, ink);
+                Ui.Label(cell, t.ToString(), 32, ink, new Vector2(0f, -50f), new Vector2(204f, 46f), bold: true);
+                if (t == Tab.Missions && HasClaimable()) Kit.Badge(cell, new Vector2(46f, 62f), 40f);
                 Kit.Tap(cell, () => Show(t));
             }
         }
 
-        static bool HasClaimable()
+        /// <summary>A finished mission, or the daily bonus, is waiting to be claimed.</summary>
+        public static bool HasClaimable()
         {
             var s = Services.State;
             foreach (var m in s.missions) if (m.completed && !m.claimed) return true;

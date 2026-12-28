@@ -447,7 +447,8 @@ namespace Tapzy.Core
             var reply = new ActionReply();
             var skin = Skins.Find(skinId);
             if (skin == null) reply.message = "Unknown skin.";
-            else if (skin.tier != SkinTier.Default && !save.ownedSkins.Contains(skinId)) reply.message = "Buy it first.";
+            else if (skin.tier != SkinTier.Default && !save.ownedSkins.Contains(skin.OwnId))
+                reply.message = skin.tier == SkinTier.Exclusive ? "Open that month's 28-day chest first." : "Buy it first.";
             else
             {
                 SetEquipped(skin);
@@ -524,6 +525,7 @@ namespace Tapzy.Core
         public void JoinRoom(string code, Action<MatchReply> done) => done?.Invoke(new MatchReply { status = "offline", message = OnlineOnly });
         public void MatchStatus(Action<MatchReply> done) => done?.Invoke(new MatchReply { status = "none" });
         public void MatchPoll(string matchId, int since, Action<PollReply> done) => done?.Invoke(new PollReply { status = "gone" });
+        public void MatchEmote(string matchId, int emote) { }
         public void MatchMove(string matchId, int seq, int seat, string data, bool rollDice, Action<MoveReply> done) =>
             done?.Invoke(new MoveReply { message = OnlineOnly });
 

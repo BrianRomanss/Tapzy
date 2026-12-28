@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
+using Tapzy.Contract;
 using Tapzy.Core;
 using UnityEngine;
 
@@ -66,5 +69,37 @@ namespace Tapzy.Tests
             Assert.AreEqual(100, s.BestFor("carrom"));
             Assert.AreEqual("carrom", s.lastGameId);
         }
+
+        [Test]
+        public void EmotesInAPollShowOnceAndOldServersSendNone()
+        {
+            Assert.IsEmpty(Poll("{\"result\":{\"status\":\"live\",\"moves\":[],\"away\":[0,3]}}").emotes, "a server without emotes");
+
+            var service = new MatchService();
+            typeof(MatchService).GetProperty("Current").GetSetMethod(true).Invoke(service, new object[] { new MatchInfo { matchId = "m", seat = 0 } });
+            var take = typeof(MatchService).GetMethod("TakeEmotes", BindingFlags.NonPublic | BindingFlags.Instance);
+            var shown = new List<string>();
+            MatchLink.End();
+            MatchLink.EmoteReceived += (seat, e) => shown.Add(seat + ":" + e);
+            void Look(int e0, long at0, int e1, long at1) => take.Invoke(service, new object[]
+                { Poll("{\"result\":{\"status\":\"live\",\"emotes\":[{\"e\":" + e0 + ",\"at\":" + at0 + "},{\"e\":" + e1 + ",\"at\":" + at1 + "}]}}").emotes });
+            try
+            {
+                const long T = 1_798_000_000_000;
+                Look(-1, 0, 2, T);
+                Assert.IsEmpty(shown, "sent before this phone came (back): old news");
+                Look(-1, 0, 4, T + 5000);
+                Look(-1, 0, 4, T + 5000);
+                CollectionAssert.AreEqual(new[] { "1:4" }, shown, "a new one shows, once");
+                Look(3, T + 6000, 4, T + 9000);
+                CollectionAssert.AreEqual(new[] { "1:4", "1:4" }, shown, "the same face again is a new one; this phone's own does not come back");
+            }
+            finally
+            {
+                MatchLink.End();
+            }
+        }
+
+        static PollReply Poll(string json) => JsonUtility.FromJson<Envelope<PollReply>>(json).result;
     }
 }

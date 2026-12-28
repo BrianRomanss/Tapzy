@@ -10,8 +10,8 @@ Writes Assets/Tapzy/Models/Pool/:
 - pool_ball.fbx   Ball, centred on its pivot; one mesh, the 16 balls are texture swaps
 - pool_cue.fbx    Cue, tip at the pivot, pointing along Unity +Z (the shot direction); the butt runs
                   back along -Z
-- Textures/       pool_felt_<skin>.png and pool_rail_<skin>.png for the 3 table skins,
-                  pool_ball_<0..15>.png (0 is the cue ball), pool_cue_<skin>.png for the 4 cue skins
+- Textures/       pool_felt_<skin>.png and pool_rail_<skin>.png for each table skin,
+                  pool_ball_<0..15>.png (0 is the cue ball), pool_cue_<skin>.png for each cue skin
 
 Sizes follow a 9-foot table at 10x (1 unit = 10 cm): 254 x 127 cm playing area, 147 cm cue. The balls
 (78 mm) and pockets are bigger than life, like the reference game, to be easy to see and aim on a phone;
@@ -52,6 +52,8 @@ TABLE_SKINS = {
     "classic_green": dict(felt=("1E9E6A", "16805A"), line="E8FFF4", rail=("8A1F1B", "560E0D"), sight="F4EBD6"),
     "royal_blue": dict(felt=("2F5BD3", "2448AE"), line="E6EEFF", rail=("3A2A22", "1E1410"), sight="DCE6FF"),
     "crimson_felt": dict(felt=("B0283E", "8E1E31"), line="FFE6EA", rail=("1E1A1C", "0C0A0B"), sight="FFC233"),
+    # the 28-day chest's set: gold rails, and a pale felt that the game tints with the month's gem colour
+    "month_gold": dict(felt=("F6F6F6", "CFCFCF"), line="FFFFFF", rail=("F5B733", "B06F12"), sight="FFFDF2"),
 }
 
 CUE_SKINS = {
@@ -60,6 +62,7 @@ CUE_SKINS = {
     "blue": dict(shaft="E9CFA0", forearm="2F5BD3", wrap="1B2A5C", butt="17306E", accent="FFFFFF"),
     "carbon": dict(shaft="3A3A42", forearm="2B2B33", wrap="18181D", butt="22222A", accent="9AA3B5"),
     "fire_trail": dict(shaft="E9CFA0", forearm="1A1210", wrap="2A0E08", butt="140C0A", accent="FF7A2F"),
+    "month_gold": dict(shaft="FBEFD2", forearm="F0AC1E", wrap="6B3F08", butt="F7BE34", accent="FFFFFF"),
 }
 
 BALL_COLOURS = ["FFFFFF", "F7C21B", "1F4FD1", "D7261E", "5B2A86", "F26A1B", "1E8A3C", "7A1F1F", "141414"]
@@ -380,6 +383,16 @@ def build_cue(img):
 
 c.reset_scene()
 OUT = c.out_dir("Pool")
+
+# only some skins' textures, leaving the models alone:  blender ... -P pool.py -- textures month_gold
+if c.args()[:1] == ["textures"]:
+    for k in c.args()[1:]:
+        if k in TABLE_SKINS:
+            paint_felt(k)
+            paint_rail(k)
+        if k in CUE_SKINS:
+            paint_cue(k)
+    sys.exit(0)
 
 table_imgs = {k: (paint_felt(k), paint_rail(k)) for k in TABLE_SKINS}
 ball_imgs = [paint_ball(n) for n in range(16)]

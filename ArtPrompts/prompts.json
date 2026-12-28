@@ -3,7 +3,9 @@
     "screen": "Mobile game screen mockup, portrait phone screen, bold cartoon style, very thick uniform black outlines on every shape, flat saturated colours with one simple lighter highlight and one darker shade, hard drop shadows, no gradients, no texture, no photographic detail, clean readable layout, fills the whole frame edge to edge, no phone frame, no hands. Palette: yellow #FFD400, pink #FF3D7F, cyan #3DE0FF, green #7CFF4D, orange #FF9A1F, purple #B07CFF, blue #1F5BFF, navy #16214F. Use only short placeholder words for labels; no paragraphs of text.",
     "sheet": "Mobile game asset sheet, bold cartoon style, very thick uniform black outlines, flat saturated colours with one simple lighter highlight and one darker shade, hard drop shadows, no gradients, no texture, no text, objects spread out in a tidy grid with clear empty space between them, flat light grey #D9D9D9 background.",
     "asset": "Mobile game asset sheet, bold cartoon style matching the attached Tapzy screens, very thick uniform black outlines, flat saturated colours with one simple lighter highlight and one darker shade, no gradients, no texture, no text. Every object is complete and separate, laid out in a tidy grid with wide empty space between objects (nothing touches or overlaps), on a perfectly flat plain light grey #D9D9D9 background with no shadows, no floor, no vignette and no pattern.",
-    "bg": "Mobile game portrait background, bold cartoon style matching the attached Tapzy screens, flat colours, no outlines, no characters, no objects in the middle, no text, calm and low contrast so game pieces and buttons drawn on top stand out, fills the whole frame edge to edge."
+    "bg": "Mobile game portrait background, bold cartoon style matching the attached Tapzy screens, flat colours, no outlines, no characters, no objects in the middle, no text, calm and low contrast so game pieces and buttons drawn on top stand out, fills the whole frame edge to edge.",
+    "asset_b": "Mobile game asset sheet in exactly the art style of the attached Tapzy screen: bold cartoon, thick uniform black outlines, saturated colours, soft glossy highlight, slightly darker lower edge. No text, no labels. Every object is complete and separate, one centred in each cell of a tidy grid with wide empty space around it, on a perfectly flat plain light grey #D9D9D9 background with no shadows and no pattern.",
+    "hero": "Cartoon mobile game illustration in the style of the attached screen: thick black outlines, saturated colours, glossy highlights. One compact group of objects in the middle, on a perfectly flat plain light grey #D9D9D9 background, no shadow on the background, no text, no frame."
   },
   "prompts": [
     {
@@ -140,7 +142,109 @@
       "refs": [
         "mock_00_hub"
       ],
-      "prompt": "Interface kit sheet matching the reference screen. Include, each separate: a wide rounded yellow button, a green button, a pink-red button, a blue button (all blank, no text), a dark navy rounded panel, a lighter blue rounded panel, a gold coin seen from the front, a stack of gold coins, a red and yellow gift box with a bow, a trophy, a house icon, a gift card icon, a person icon, a gear, a speaker, a pause icon, a play triangle, a green tick in a circle, a red cross in a circle, a star, a crown, a flame, a heart, and a round empty progress bar track with a separate yellow fill."
+      "prompt": "Interface kit sheet matching the reference screen. Include, each separate: a wide rounded yellow button, a green button, a pink-red button, a blue button (all blank, no text), a dark navy rounded panel, a lighter blue rounded panel, a gold coin seen from the front, a stack of gold coins, a red and yellow gift box with a bow, a trophy, a house icon, a gift card icon, a person icon, a gear, a speaker, a pause icon, a play triangle, a green tick in a circle, a red cross in a circle, a star, a crown, a flame, a heart, and a round empty progress bar track with a separate yellow fill.",
+      "cut": {
+        "names": [
+          "ic_coin",
+          "ic_gift",
+          "ic_trophy",
+          "ic_star",
+          "ic_crown",
+          "ic_flame",
+          "ic_heart",
+          "ip_settings",
+          "ip_pause",
+          "ip_play",
+          "ip_home",
+          "ip_sound"
+        ],
+        "size": [
+          256,
+          256
+        ],
+        "matte": true,
+        "plain": [
+          "ip_settings",
+          "ip_pause",
+          "ip_play",
+          "ip_home",
+          "ip_sound"
+        ],
+        "cells": {
+          "ic_coin": [
+            0.427,
+            0.1941,
+            0.6004,
+            0.3685
+          ],
+          "ic_gift": [
+            0.8085,
+            0.1863,
+            0.9757,
+            0.3685
+          ],
+          "ic_trophy": [
+            0.0248,
+            0.4037,
+            0.2081,
+            0.5745
+          ],
+          "ic_star": [
+            0.0362,
+            0.8023,
+            0.1967,
+            0.9638
+          ],
+          "ic_crown": [
+            0.2226,
+            0.81,
+            0.4063,
+            0.9638
+          ],
+          "ic_flame": [
+            0.4167,
+            0.7997,
+            0.5487,
+            0.9705
+          ],
+          "ic_heart": [
+            0.5642,
+            0.8152,
+            0.7169,
+            0.9627
+          ],
+          "ip_settings": [
+            0.81,
+            0.4037,
+            0.9731,
+            0.5771
+          ],
+          "ip_pause": [
+            0.2692,
+            0.6263,
+            0.3649,
+            0.7479
+          ],
+          "ip_play": [
+            0.4684,
+            0.6289,
+            0.5616,
+            0.7453
+          ],
+          "ip_home": [
+            0.234,
+            0.4048,
+            0.4011,
+            0.5756
+          ],
+          "ip_sound": [
+            0.0373,
+            0.6108,
+            0.1967,
+            0.7671
+          ]
+        }
+      }
     },
     {
       "name": "mock_12_pool",
@@ -314,6 +418,153 @@
         "grid": [
           3,
           3
+        ]
+      }
+    },
+    {
+      "name": "look_home_a",
+      "phase": "ref",
+      "group": "look",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "look_home_b"
+      ],
+      "prompt": "The home screen of the attached 'Tapzy' app in a second colour scheme and layout. Same art style, avatar, logo, three counters and the same five-icon tab bar. Changes: the background is bright sunny blue #1F5BFF with subtle lighter diagonal stripes, and the top bar is a navy panel. There is no big banner. Under the top bar, one row of three chunky colourful cards: yellow 'CHECK IN' with a calendar, pink 'SPIN' with a prize wheel, green 'MISSIONS' with a clipboard. The rest of the screen is a two-column grid of eight large game tiles in four rows, each a different bright colour with one big illustration and its name: CARROM and POOL, LUDO and SNAKES, BLOCKS and BUBBLES, BLADE and JUICE (a sliced orange and watermelon with juice drops). Equal margins, cheerful, very readable."
+    },
+    {
+      "name": "look_home_b",
+      "phase": "ref",
+      "group": "look",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Home screen of 'Tapzy', a casual mini-games app, a night-time version of the attached style. Background: rich deep purple #2A1F6B fading to dark indigo #15103A with a few soft stars and faint round light beams behind the main banner; do NOT use a blue background or stripes. Panels are dark indigo with thick black outlines. Top bar: a round smiling player avatar on the left, then three counter pills: a gold coin with '1,250', a cyan cut diamond with '86', an orange flame with '5'. Below it one very large featured banner: a wooden carrom board with coins and a striker bursting out of the frame on an orange background, the word 'CARROM' in huge chunky letters and a big yellow 'PLAY' button. Under it one row of three small round chunky buttons with labels: a calendar 'CHECK IN', a colourful prize wheel 'SPIN' with a red notification dot, a clipboard 'MISSIONS'. Then a heading 'ALL GAMES' and a neat three-column grid of smaller square game tiles in bright glowing candy colours, each with one big playful illustration and its name: 'POOL' (black 8 ball and cue), 'LUDO' (white dice and pawns), 'SNAKES' (smiling green snake on a yellow ladder), 'BLOCKS' (glossy puzzle blocks), 'BUBBLES' (shiny bubbles), 'BLADE' (round wooden log with knives and an apple). Bottom: a chunky tab bar with five big icons and small labels: a house 'HOME' highlighted in yellow and raised a little, a gamepad 'GAMES', a checklist 'MISSIONS', a shopping bag 'SHOP', a gift 'REDEEM'. Do not show any other games. Rich, premium, playful, tidy, equal margins, very readable on a small phone."
+    },
+    {
+      "name": "look_game_ludo",
+      "phase": "ref",
+      "group": "look",
+      "aspect": "9:16",
+      "style": "screen",
+      "refs": [
+        "mock_00_hub"
+      ],
+      "prompt": "Gameplay screen of 'Ludo', a four player board game in the same app. Background: bright blue #1F5BFF with subtle lighter diagonal stripes. A big square ludo board as wide as the screen in the middle: four corner bases in red, green, yellow and blue, a white cross-shaped track of small squares with coloured home lanes, a star on the safe squares, and a centre made of four coloured triangles. Chunky glossy pawns in the four colours stand on the track and in the bases. Above the board on the left and right, and below the board on the left and right, four player panels, each a chunky navy panel with a different cartoon face in a round frame, a short name and a small dice box next to it. The bottom left player panel is the active one: larger, glowing yellow edge, a circular timer ring around the face and a big white dice showing six. Next to it a small round smiley button for sending emotes and one speech bubble with a laughing face above another player. Top: a small navy pause button on the right and a gold cup with the text '1ST' in the middle. No tab bar. Cheerful, toy-like, uncluttered, the board is the hero."
+    },
+    {
+      "name": "b_icons_colour",
+      "phase": "asset",
+      "group": "kit_b",
+      "aspect": "1:1",
+      "style": "asset_b",
+      "refs": [
+        "look_home_b"
+      ],
+      "prompt": "A 3 by 3 grid of 9 icons. Row 1: cyan cut diamond; closed wooden treasure chest with gold trim; the same chest open and full of cyan diamonds. Row 2: calendar page with a red top and a yellow tick; colourful prize wheel with a red pointer; gold padlock. Row 3: blue and green globe; orange smartphone; brown clipboard with green ticks.",
+      "cut": {
+        "names": [
+          "ic_diamond",
+          "ic_chest",
+          "ic_chest_open",
+          "ic_calendar",
+          "ic_wheel",
+          "ic_lock",
+          "ic_globe",
+          "ic_phone",
+          "ic_missions"
+        ],
+        "size": [
+          256,
+          256
+        ],
+        "grid": [
+          3,
+          3
+        ],
+        "matte": true,
+        "solid": [
+          "ic_diamond",
+          "ic_chest",
+          "ic_calendar",
+          "ic_phone",
+          "ic_missions"
+        ]
+      }
+    },
+    {
+      "name": "b_icons_plain",
+      "phase": "asset",
+      "group": "kit_b",
+      "aspect": "1:1",
+      "style": "asset_b",
+      "refs": [
+        "look_home_b"
+      ],
+      "prompt": "A 3 by 3 grid of 9 simple icons, every one filled only with pale lavender white #E4E8FF with a slightly darker lavender lower edge, and black outlines; no other colours. Row 1: game controller; clipboard with three lines; shopping bag. Row 2: gift box with a bow; chunky arrow pointing left; small letter i. Row 3: two joined music notes; bell; smartphone with vibration lines.",
+      "note": "Not used: Gemini kept failing on this sheet, so draw_symbols.py draws these in code."
+    },
+    {
+      "name": "b_faces",
+      "phase": "asset",
+      "group": "kit_b",
+      "aspect": "4:3",
+      "style": "asset_b",
+      "refs": [
+        "look_home_b"
+      ],
+      "prompt": "A grid of 12 different friendly cartoon player avatars, 4 columns and 3 rows, in the same style as the boy avatar on the attached screen. Each is a head and shoulders bust, smiling, facing forward, all the same size, with no circle or frame behind it. Row 1: boy with a white and blue cap, girl with long black hair and a pink hairband, young man with a short beard and sunglasses, woman with curly brown hair and round earrings. Row 2: man with an orange turban and beard, girl with two braids, boy with spiky hair and headphones, woman with a purple headscarf. Row 3: grandfather with grey hair, moustache and glasses, teenage girl with short teal hair, boy with a red bandana, woman with a bun and round glasses.",
+      "cut": {
+        "names": [
+          "face_01",
+          "face_02",
+          "face_03",
+          "face_04",
+          "face_05",
+          "face_06",
+          "face_07",
+          "face_08",
+          "face_09",
+          "face_10",
+          "face_11",
+          "face_12"
+        ],
+        "size": [
+          256,
+          256
+        ],
+        "grid": [
+          4,
+          3
+        ],
+        "matte": true,
+        "face": true
+      }
+    },
+    {
+      "name": "hero_juice_slash",
+      "phase": "asset",
+      "group": "heroes",
+      "aspect": "1:1",
+      "style": "hero",
+      "refs": [
+        "look_home_b"
+      ],
+      "prompt": "An orange cut into two halves flying apart, a slice of watermelon, and orange juice drops splashing around them.",
+      "cut": {
+        "names": [
+          "hero_juice_slash"
+        ],
+        "size": [
+          640,
+          640
+        ],
+        "matte": true,
+        "grid": [
+          1,
+          1
         ]
       }
     }

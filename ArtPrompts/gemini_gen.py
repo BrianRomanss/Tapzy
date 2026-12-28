@@ -18,6 +18,7 @@ asks for the image, waits for it, then downloads the full-size PNG.
 
 import argparse
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -131,8 +132,8 @@ def new_chat(context, page):
     """Starts a fresh chat in the same tab (old chats leak details into new images)."""
     if page is None or page.is_closed():
         page = work_tab(context)
+    # never brought to the front: that would steal the keyboard from whoever is using the computer
     page.goto(GEMINI, wait_until="domcontentloaded")
-    page.bring_to_front()
     box = first_visible(page, ["rich-textarea div[contenteditable='true']", "div[contenteditable='true'][role='textbox']"], 30000)
     if box is None:
         raise RuntimeError("Gemini's message box did not appear. Is the window signed in?")
@@ -170,18 +171,24 @@ def attach(page, files):
 
 
 def send(page, text):
+    """Fills the message box and sends it, but only when the box holds exactly this text and nothing typed by someone else."""
     box = page.locator("rich-textarea div[contenteditable='true'], div[contenteditable='true'][role='textbox']").first
-    box.click()
-    page.keyboard.insert_text(text)
-    page.wait_for_timeout(400)
-    btn = first_visible(page, ["button[aria-label*='Send message' i]", "button[aria-label*='Send' i]"], 15000)
-    if btn is None:
-        raise RuntimeError("Send button not found.")
-    btn.click()
+    want = "".join(text.split())
+    for _ in range(3):
+        box.fill(text)
+        page.wait_for_timeout(400)
+        btn = first_visible(page, ["button[aria-label*='Send message' i]", "button[aria-label*='Send' i]"], 15000)
+        if btn is None:
+            raise RuntimeError("Send button not found.")
+        if "".join(box.inner_text().split()) == want:
+            btn.click()
+            return
+    raise RuntimeError("The message box kept changing (is someone typing in the Gemini window?). Nothing was sent.")
 
 
-def wait_for_image(page, timeout_s=420):
+def wait_for_image(page, timeout_s=180):
     deadline = time.time() + timeout_s
+    text_since = None
     sel = "model-response generated-image img, model-response single-image img, model-response img[src*='googleusercontent']"
     while time.time() < deadline:
         imgs = page.locator(sel)
@@ -193,14 +200,43 @@ def wait_for_image(page, timeout_s=420):
                     return img
             except Exception:
                 pass
-        # Gemini sometimes answers in text instead (a refusal or a question)
+        # Gemini sometimes answers in text instead (a refusal or a question): once the reply is finished
+        # (its Redo button shows) and no picture follows, stop waiting
+        if page.locator("model-response button[aria-label='Redo'], model-response button[aria-label='Good response']").count():
+            if text_since is None:
+                text_since = time.time()
+            elif time.time() - text_since > 20:
+                break
         page.wait_for_timeout(1000)
     last = page.locator("model-response").last
     said = last.inner_text()[:300] if last.count() else ""
-    raise RuntimeError("No image within %ds. Gemini said: %s" % (timeout_s, said.replace("\n", " ")))
+    raise RuntimeError("No image. Gemini said: %s" % said.replace("\n", " "))
+
+
+def is_picture(path):
+    """True when the file really holds a whole picture (a download sometimes arrives empty)."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            im.load()
+            return min(im.size) >= 256
+    except Exception:
+        return False
 
 
 def download(page, img, dest):
+    """Saves the picture and checks that it opens; an empty or broken download is tried again."""
+    for attempt in range(3):
+        download_once(page, img, dest)
+        if is_picture(dest):
+            return
+        dest.unlink(missing_ok=True)
+        print("   the download arrived empty; trying again")
+        page.wait_for_timeout(4000)
+    raise RuntimeError("The picture was made but could not be downloaded. It is still in the Gemini chat: " + page.url)
+
+
+def download_once(page, img, dest):
     # a full-screen image viewer (lightbox) sometimes opens over the chat and blocks the buttons
     for _ in range(3):
         if page.locator(".cdk-overlay-container img, .cdk-overlay-pane").count() == 0:
@@ -211,7 +247,14 @@ def download(page, img, dest):
     try:
         img.hover(timeout=8000)
         page.wait_for_timeout(500)
-        btn = first_visible(page, ["button[aria-label*='Download full size' i]", "button[aria-label*='Download' i]"], 5000)
+        btn = first_visible(page, ["button[aria-label*='Download full size' i]", "button[aria-label*='Download' i]"], 1500)
+        if btn is None:
+            # since Dec 2026 the download sits in the picture's "..." menu
+            more = first_visible(page, ["model-response button[aria-label='More options']"], 4000)
+            if more is not None:
+                more.click()
+                btn = first_visible(page, [".cdk-overlay-container [role='menuitem']:has-text('Download')",
+                                           ".cdk-overlay-container button:has-text('Download')"], 4000)
     except Exception as e:
         print("   couldn't reach the download button:", str(e).splitlines()[0])
     if btn is not None:
@@ -261,7 +304,19 @@ def generate(context, page, p, extra="", attempt_files=None):
     if extra:
         ask += "\n\n" + extra
     send(page, ask)
-    return page, wait_for_image(page)
+    try:
+        return page, wait_for_image(page)
+    except RuntimeError as e:
+        # now and then Gemini says its image tool ran out of calls for this turn and to ask again, or a picture
+        # hangs at "Creating your image" (they take about 75 s): ask once more in a new chat
+        said = str(e).split("Gemini said:")[-1].strip()
+        if said and not re.search(r"again|new turn|Creating|error", said):
+            raise
+        print("   no picture yet; asking once more")
+        page = new_chat(context, page)
+        attach(page, files)
+        send(page, ask)
+        return page, wait_for_image(page)
 
 
 def next_index(name):

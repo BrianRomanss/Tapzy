@@ -28,7 +28,7 @@ These replace the most visible placeholders.
 | `bg_block_fit.png` | 1080 × 1920 | Plain purple behind Block Burst | Keep the centre calm: the 8 × 8 grid sits there |
 | `bg_bubble_burst.png` | 1080 × 1920 | Plain purple behind Bubble Pop | Bubbles cover the top two-thirds |
 | `bg_blade_spin.png` | 1080 × 1920 | Plain purple behind Blade Spin | Log in the upper middle, blade at the bottom |
-| `bg_ludo.png` | 1080 × 1920 | Plain purple around the Ludo board | Only the edges show around the square board |
+| `bg_ludo.png` (done) | 1080 × 2400 | Plain purple around the Ludo board | Drawn by `ArtPrompts/draw_ludo.py` |
 | `bg_snakes_ladders.png` | 1080 × 1920 | Plain purple around the Snakes board | Same |
 
 Already done and working: the other 5 tiles, `dice_1` to `dice_6`, `dice_roll_00` to `dice_roll_11`, `ludo_token`, `snake_token`, `ui_bg_hub`, and the 4 `ui_button_*` files.
@@ -51,7 +51,7 @@ Today each skin is a **flat colour square**. One picture per skin: the object it
 | Ludo | Board | classic_board, marble_board, night_garden |
 | Ludo | Dice | white_dice, candy_dice, mint_dice, gold_dice |
 | Snakes & Ladders | Board | jungle_board, desert_board, space_board |
-| Snakes & Ladders | Snake | green_snakes, coral_snakes, neon_snakes |
+| Snakes & Ladders | Snake | classic_snakes, coral_snakes, neon_snakes |
 | Snakes & Ladders | Dice | white_dice, lava_dice |
 | Block Burst | Blocks (a small cluster of 3–4 blocks) | candy_blocks, pastel_blocks, wooden_blocks, jelly_blocks, neon_blocks, galaxy_blocks |
 | Bubble Pop | Bubbles (3 bubbles) | classic_bubbles, fruit_bubbles, glass_bubbles, planet_bubbles, candy_bubbles, rainbow_bubbles |
@@ -95,27 +95,37 @@ Today each skin is a **flat colour square**. One picture per skin: the object it
 | `level_star.png` | 256 × 256 | Star for the level-clear screen (also used empty and greyed) |
 
 ### Juice Slash
-The fruit and the bomb are already 3D models.
+The ten plain fruit, the special ones, the giant pomegranate and the bomb are 3D models (`Tools/Blender/fruit.py`).
 
 | File | Size | What |
 |---|---|---|
-| `bg_juice_slash.png` | 1080 × 1920 | Background. This game draws in 3D, so it needs wiring unlike the other backgrounds. A wooden board or kitchen wall works well |
+| `bg_juice_slash.png` (done, `ArtPrompts/draw_juice.py`) | 1080 × 2400 | The night-purple wooden board behind the fruit; the game puts it on its own canvas behind the 3D scene |
 | `heart.png`, `heart_empty.png` | 128 × 128 | Lives (top left) |
-| `juice_splat.png` | 256 × 256 | Juice splash left on the screen (tintable) |
+| `juice_splat_1..3.png` (done) | 256 × 256 | Juice splashes on the board (white, tinted) |
+| `juice_ray.png`, `juice_ring.png` (done) | 128 × 512, 512 × 512 | A ray of light and a shock wave, for the bomb, the giant fruit and critical hits (white, tinted) |
 
 ### Ludo
 
 | File | Size | What |
 |---|---|---|
-| `ludo_board_classic.png`, `ludo_board_marble.png`, `ludo_board_night_garden.png` | 1024 × 1024 | The full board with the 4 coloured bases, the track and the centre home, one per skin. The track must line up with the 15 × 15 grid the game uses, so ask Claude for a layout guide image first |
+| `ludo_board_classic.png`, `ludo_board_marble.png`, `ludo_board_night_garden.png` | 1024 × 1024 | The full board with the 4 coloured bases, the track and the centre home, one per skin. The track must line up with the 15 × 15 grid the game uses, so ask Claude for a layout guide image first. No longer needed: the game draws the board itself, in every skin |
+| `bg_ludo.png` (done, `ArtPrompts/draw_ludo.py`) | 1080 × 2400 | Night-purple stripes with faint dice and stars |
+| `ludo_star.png`, `ludo_arrow.png` (done) | 96 × 96 | Safe squares, and where each colour turns off for home (white, tinted) |
+| `ludo_wedge.png` (done) | 408 × 204 | One quarter of the home square (white, tinted) |
+| `ludo_token_shine.png` (done) | 256 × 256 | The white glints on top of the tinted `ludo_token.png` |
+| `emote_laugh`, `_love`, `_cool`, `_wow`, `_cry`, `_angry.png`, `emote_bubble.png` (done) | 256 × 256 | The six emotes and their speech bubble; Snakes uses them too |
 
 ### Snakes & Ladders
 
 | File | Size | What |
 |---|---|---|
-| `snakes_board_jungle.png`, `snakes_board_desert.png`, `snakes_board_space.png`, `snakes_board_candy.png` | 1024 × 1024 | The 10 × 10 board without numbers (the game draws those). Candy is a weekly theme, not a skin |
-| `snake_head_green.png`, `snake_head_coral.png`, `snake_head_neon.png` | 128 × 128 | Snake heads, one per skin. The bodies are drawn along curves in code |
-| `ladder.png` | 128 × 512 | A ladder section that can be stretched or repeated |
+| `snakes_board_jungle.png`, `snakes_board_desert.png`, `snakes_board_space.png`, `snakes_board_candy.png` | 1024 × 1024 | The 10 × 10 board without numbers. No longer needed: the game draws the board itself, in every skin |
+| `snake_head_green.png`, `snake_head_coral.png`, `snake_head_neon.png` | 128 × 128 | Snake heads, one per skin. No longer needed: one set of snake parts is tinted for every skin |
+| `ladder.png` | 128 × 512 | A ladder section. No longer needed, see `snakes_ladder.png` |
+| `snake_body`, `snake_head`, `snake_face`, `snake_mouth`, `snake_tongue.png` (done, `ArtPrompts/draw_snake_parts.py`) | various | The parts every snake is put together from: a scaly body that bends along a curve, a head that turns, eyes, an open mouth and a tongue (body and head are tinted) |
+| `snakes_ladder.png` (done) | various | One stretch of ladder, repeated along its length and tinted per board |
+| `snake_token_shine.png` (done) | 256 × 256 | The white glints on top of the tinted `snake_token.png` |
+| `power_shield.png`, `power_reroll.png` (done) | 192 × 192 | Power mode: the shield and the second roll |
 
 ### Carrom and Pool
 Already 3D (Blender models and textures), so only small UI pieces are needed. Optional.

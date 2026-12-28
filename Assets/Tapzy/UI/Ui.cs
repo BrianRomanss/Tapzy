@@ -20,13 +20,22 @@ namespace Tapzy.UI
         public static readonly Vector2 Top = new Vector2(0.5f, 1f);
         public static readonly Vector2 Bottom = new Vector2(0.5f, 0f);
 
-        static Font font, bodyFont;
+        static Font font, bodyFont, strongFont;
         static Sprite circle, rounded;
 
-        /// <summary>Plain, readable font for long text.</summary>
-        public static Font BodyFont => bodyFont != null ? bodyFont : bodyFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        /// <summary>Rounded, readable font for long text (Nunito Bold).</summary>
+        public static Font BodyFont => bodyFont != null ? bodyFont : bodyFont = LoadFont("Art/font_body");
 
-        /// <summary>Chunky display font for titles, buttons and numbers (Resources/Art/font.ttf).</summary>
+        /// <summary>The heaviest weight of the body font, for names and figures (Nunito Black).</summary>
+        public static Font StrongFont => strongFont != null ? strongFont : strongFont = LoadFont("Art/font_strong");
+
+        static Font LoadFont(string path)
+        {
+            var f = Resources.Load<Font>(path);
+            return f != null ? f : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        }
+
+        /// <summary>Chunky display font for titles, buttons and numbers (Baloo 2 ExtraBold, Resources/Art/font.ttf).</summary>
         public static Font Font
         {
             get
@@ -145,8 +154,8 @@ namespace Tapzy.UI
             if (outline && bold && color.Luminance() > 0.5f)
             {
                 // light display text always carries a black outline
-                var rim = rt.gameObject.AddComponent<Outline>();
-                var d = Mathf.Clamp(size * 0.05f, 1.5f, 5f);
+                var rim = rt.gameObject.AddComponent<Rim>();
+                var d = Mathf.Clamp(size * 0.07f, 2f, 7f);
                 rim.effectColor = Theme.Outline;
                 rim.effectDistance = new Vector2(d, -d);
             }
@@ -156,52 +165,12 @@ namespace Tapzy.UI
             return t;
         }
 
+        /// <summary>The same button as <see cref="Kit.Btn"/>, so games and hub match.</summary>
         public static Button Btn(Transform parent, string label, Color color, Vector2 pos, Vector2 size, Action onClick,
             Vector2? anchor = null, int fontSize = 44)
         {
-            var img = Box(parent, color, pos, size, anchor);
-            img.name = "Btn " + label;
-            img.raycastTarget = true;
-            var art = string.IsNullOrEmpty(label) ? null : Art.Get(ButtonArt(color));
-            if (art != null)
-            {
-                img.sprite = art;
-                img.type = art.border.sqrMagnitude > 0f ? Image.Type.Sliced : Image.Type.Simple;
-                img.color = Color.white;
-            }
-            var drop = img.gameObject.AddComponent<Shadow>(); // hard shadow, no blur
-            drop.effectColor = Theme.Outline;
-            drop.effectDistance = new Vector2(0f, -Mathf.Clamp(size.y * 0.07f, 5f, 10f));
-            var btn = img.gameObject.AddComponent<Button>();
-            btn.targetGraphic = img;
-            var colors = btn.colors;
-            colors.pressedColor = new Color(0.75f, 0.75f, 0.75f, 1f);
-            colors.disabledColor = new Color(1f, 1f, 1f, 0.35f);
-            btn.colors = colors;
-            if (onClick != null)
-                btn.onClick.AddListener(() =>
-                {
-                    Sfx.Click();
-                    onClick();
-                });
-            if (!string.IsNullOrEmpty(label))
-            {
-                var dark = color.Luminance() > 0.6f;
-                Label(img.transform, label, fontSize, dark ? Theme.Dark : Theme.Text, Vector2.zero, size, bold: true);
-            }
-            return btn;
+            return Kit.Btn(parent, label, color, pos, size, onClick, anchor, fontSize);
         }
-
-        /// <summary>Which button art goes with a button colour. Files are optional; see ArtPrompts.md.</summary>
-        static string ButtonArt(Color c)
-        {
-            if (Near(c, Theme.Primary)) return "ui_button_yellow";
-            if (Near(c, Theme.Good)) return "ui_button_green";
-            if (Near(c, Theme.Bad)) return "ui_button_red";
-            return "ui_button_blue";
-        }
-
-        static bool Near(Color a, Color b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 0.1f;
 
         /// <summary>Drop-in art by name, or null when that file has not been added yet.</summary>
         public static Image Picture(Transform parent, string artName, Vector2 pos, Vector2 size, Vector2? anchor = null)
@@ -321,6 +290,23 @@ namespace Tapzy.UI
             t.resizeTextMaxSize = t.fontSize;
             return t;
         }
+
+        /// <summary>
+        /// Keeps a label on one line: when its text is wider than its box, the lettering is made smaller, down to
+        /// <paramref name="minSize"/>. For text that does not change afterwards (buttons, chips, pills).
+        /// </summary>
+        public static Text FitLine(Text t, int minSize)
+        {
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var width = t.rectTransform.rect.width;
+            var needed = WidthOf(t);
+            if (needed > width && needed > 0f) t.fontSize = Mathf.Max(minSize, Mathf.FloorToInt(t.fontSize * width / needed));
+            return t;
+        }
+
+        /// <summary>How wide a label's text is on one line, in canvas units.</summary>
+        public static float WidthOf(Text t) =>
+            t.cachedTextGeneratorForLayout.GetPreferredWidth(t.text, t.GetGenerationSettings(Vector2.zero)) / t.pixelsPerUnit;
 
         // ---------- internals ----------
 

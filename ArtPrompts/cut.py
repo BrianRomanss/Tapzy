@@ -13,6 +13,13 @@ A prompt's "cut" block in prompts.json says what to make:
 - opaque: the whole image is one picture (backgrounds); it is cropped to the size's aspect and resized.
 - otherwise the flat background (sampled from the corners) is removed, objects are found and named in
   reading order (top row first, left to right). Bits close to an object (sparkles, drops) stay with it.
+- matte: soft edges for art with black outlines: the pixels where outline meets background become part-clear black,
+  so no grey fringe shows on dark screens.
+- plain: turns the sheet's pale symbols white with black outlines, so the game can tint them.
+- face: puts each bust in its own coloured circle with a black ring (player avatars).
+- cells: {"name": [left, top, right, bottom]} as fractions of the sheet, for sheets with no regular grid;
+  everything inside a cell is one object. "plain" can also be a list of names.
+- solid: names of icons with no see-through parts; background-coloured details inside them (grey lines) are kept.
 - holes: also clear background-coloured areas enclosed by an object (board holes, rings).
 Sprites go to ArtPrompts/sprites/ and, unless --no-install, to Assets/Tapzy/Resources/Art/.
 """
@@ -39,7 +46,7 @@ MIN_FRACTION = 0.0015   # pieces smaller than this fraction of the sheet are dro
 PAD = 0.04              # empty margin around each sprite, as a fraction of its size
 
 
-def background_mask(rgb, holes):
+def background_mask(rgb, holes, enclosed=True):
     h, w, _ = rgb.shape
     corners = np.concatenate([rgb[:8, :8].reshape(-1, 3), rgb[:8, -8:].reshape(-1, 3),
                               rgb[-8:, :8].reshape(-1, 3), rgb[-8:, -8:].reshape(-1, 3)])
@@ -54,27 +61,25 @@ def background_mask(rgb, holes):
         return near
     # only background-coloured pixels connected to the border count as background
     seen = np.zeros_like(near)
-    q = deque()
-    for x in range(w):
-        for y in (0, h - 1):
-            if near[y, x] and not seen[y, x]:
-                seen[y, x] = True; q.append((y, x))
-    for y in range(h):
-        for x in (0, w - 1):
-            if near[y, x] and not seen[y, x]:
-                seen[y, x] = True; q.append((y, x))
-    while q:
-        y, x = q.popleft()
-        for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
-            if 0 <= ny < h and 0 <= nx < w and near[ny, nx] and not seen[ny, nx]:
-                seen[ny, nx] = True; q.append((ny, nx))
+    seen[0], seen[-1], seen[:, 0], seen[:, -1] = near[0], near[-1], near[:, 0], near[:, -1]
+    while True:
+        before = int(seen.sum())
+        for grid, free in ((seen, near), (seen.T, near.T)):  # spread along rows, then along columns
+            for g, f in ((grid, free), (grid[:, ::-1], free[:, ::-1])):
+                # a pixel is reached when, since the last blocked pixel in its row, some pixel was already reached
+                idx = np.arange(g.shape[1])
+                wall = np.maximum.accumulate(np.where(f, -1, idx), axis=1)
+                hit = np.maximum.accumulate(np.where(g, idx, -1), axis=1)
+                g |= f & (hit > wall)
+        if int(seen.sum()) == before:
+            break
     # enclosed gaps (trophy handles, rings) that are exactly the background colour
     exact = np.sqrt(((c - bg) ** 2).sum(axis=2)) < 14
     # Gemini's sparkle mark: light, colourless pixels in the bottom-right corner
     mark = np.zeros_like(near)
     cy, cx = int(h * 0.88), int(w * 0.88)
     mark[cy:, cx:] = (lum[cy:, cx:] > 170) & (sat[cy:, cx:] < 30)
-    return seen | exact | mark
+    return seen | exact | mark if enclosed else seen | mark
 
 
 def objects(solid, merge=MERGE_FRACTION):
@@ -145,6 +150,67 @@ def reading_order(boxes):
     return [b for row in rows for b in sorted(row, key=lambda b: b[2])]
 
 
+def matte(rgb, bg):
+    """RGBA with soft edges. Black outlines fade into the light background: how dark an edge pixel is, is how solid it is."""
+    c = rgb.astype(np.float32)
+    back = np.median(c[:8, :8].reshape(-1, 3), axis=0).mean()
+    near = bg.copy()  # the background, grown by 3 pixels
+    for _ in range(3):
+        n = near.copy()
+        n[1:] |= near[:-1]; n[:-1] |= near[1:]; n[:, 1:] |= near[:, :-1]; n[:, :-1] |= near[:, 1:]
+        near = n
+    lum = c.mean(axis=2)
+    grey = c.max(axis=2) - c.min(axis=2) < 40
+    alpha = np.where(bg, 0.0, 1.0)
+    edge = near & grey & (lum > 20)
+    soft = np.clip((back - lum) / (back - 20), 0, 1)
+    alpha = np.where(edge, np.minimum(np.where(bg, soft * (soft > 0.12), 1.0), soft), alpha)
+    c[edge] = np.minimum(c[edge], 12)
+    return np.dstack([c, alpha * 255]).astype(np.uint8)
+
+
+def shrink(img, size):
+    """Resizes with the colours weighted by alpha, so clear pixels do not bleed into the edges."""
+    a = np.asarray(img).astype(np.float32)
+    k = a[..., 3:] / 255
+    parts = [Image.fromarray((a[..., i] * k[..., 0]).astype(np.float32), "F").resize(size, Image.LANCZOS) for i in range(3)]
+    al = np.clip(np.asarray(Image.fromarray(a[..., 3], "F").resize(size, Image.LANCZOS)), 0, 255)
+    rgb = np.dstack([np.asarray(p) for p in parts]) / np.maximum(al[..., None] / 255, 1e-3)
+    return Image.fromarray(np.dstack([np.clip(rgb, 0, 255), al]).astype(np.uint8), "RGBA")
+
+
+def whiten(img):
+    """Pale symbols become white (their darker lower edge light grey) with the black outline kept."""
+    a = np.asarray(img).astype(np.float32).copy()
+    lum = a[..., :3].mean(axis=2)
+    top = np.percentile(lum[a[..., 3] > 200], 90)
+    a[..., :3] = np.clip(lum / top, 0, 1)[..., None] ** 1.15 * 255
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+FACE_COLOURS = ["7CFF4D", "FF7AB8", "FFB13D", "8FD8FF", "FFE24D", "B07CFF", "5CE0C8", "FF8A6B", "9DB8FF", "FFC7E6", "6BE07A", "FFD28A"]
+
+
+def face(img, size, colour):
+    """A bust on a coloured disc with a black ring, drawn at 4x and shrunk."""
+    s = size[0] * 4
+    ring = s * 0.045
+    yy, xx = np.mgrid[0:s, 0:s] + 0.5
+    d = np.sqrt((xx - s / 2) ** 2 + (yy - s / 2) ** 2)
+    rgb = np.array([int(colour[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float32)
+    canvas = np.zeros((s, s, 4), dtype=np.float32)
+    canvas[..., :3] = rgb * (1 - 0.18 * np.clip((yy / s - 0.35) / 0.65, 0, 1))[..., None]
+    canvas[..., 3] = 255
+    disc = Image.fromarray(canvas.astype(np.uint8), "RGBA")
+    scale = min(s * 0.86 / img.height, s * 0.94 / img.width)
+    bust = shrink(img, (round(img.width * scale), round(img.height * scale)))
+    disc.alpha_composite(bust, ((s - bust.width) // 2, s - bust.height - round(ring * 0.5)))
+    out = np.asarray(disc).astype(np.float32).copy()
+    out[d > s / 2 - ring - 2, :3] = 0
+    out[..., 3] = np.where(d < s / 2 - 2, 255, 0)
+    return shrink(Image.fromarray(out.astype(np.uint8), "RGBA"), size)
+
+
 def place(img, size, fit, opaque):
     tw, th = size
     if fit == "stretch":
@@ -180,8 +246,17 @@ def cut(p, src, install):
         rgb = np.asarray(sheet)
         bg = background_mask(rgb, spec.get("holes", False))
         alpha = np.where(bg, 0, 255).astype(np.uint8)
-        rgba = Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
-        if spec.get("grid"):
+        soft = spec.get("matte", False)
+        rgba = Image.fromarray(matte(rgb, bg) if soft else np.dstack([rgb, alpha]), "RGBA")
+        solid = spec.get("solid", [])
+        filled = Image.fromarray(matte(rgb, background_mask(rgb, False, False)), "RGBA") if solid else None
+        if spec.get("cells"):
+            boxes = []
+            for name in names:
+                x0, y0, x1, y1 = (round(v * (sheet.width if i % 2 == 0 else sheet.height)) for i, v in enumerate(spec["cells"][name]))
+                ys, xs = np.nonzero(~bg[y0:y1, x0:x1])
+                boxes.append((y0 + ys.min(), y0 + ys.max() + 1, x0 + xs.min(), x0 + xs.max() + 1))
+        elif spec.get("grid"):
             boxes = grid_boxes(~bg, *spec["grid"])
         else:
             boxes = objects(~bg, spec.get("merge", MERGE_FRACTION))
@@ -198,8 +273,24 @@ def cut(p, src, install):
             print(f"  {p['name']}: found {len(boxes)} objects but expected {len(names)}; "
                   f"pieces saved to sprites/_check for a look. Nothing installed.")
             return []
-        for name, (y0, y1, x0, x1) in zip(names, boxes):
-            made.append((name, place(rgba.crop((x0, y0, x1, y1)), sizes.get(name, spec["size"]), fit, False)))
+        for i, (name, (y0, y1, x0, x1)) in enumerate(zip(names, boxes)):
+            size = sizes.get(name, spec["size"])
+            if not soft:
+                made.append((name, place(rgba.crop((x0, y0, x1, y1)), size, fit, False)))
+                continue
+            m = 3  # room for the soft edge around the box
+            piece = (filled if name in solid else rgba).crop((max(0, x0 - m), max(0, y0 - m), min(rgba.width, x1 + m), min(rgba.height, y1 + m)))
+            if spec.get("face"):
+                made.append((name, face(piece, size, FACE_COLOURS[i % len(FACE_COLOURS)])))
+                continue
+            plain = spec.get("plain", False)
+            if plain is True or (plain and name in plain):
+                piece = whiten(piece)
+            k = min(size[0] * (1 - 2 * PAD) / piece.width, size[1] * (1 - 2 * PAD) / piece.height)
+            small = shrink(piece, (max(1, round(piece.width * k)), max(1, round(piece.height * k))))
+            canvas = Image.new("RGBA", tuple(size), (0, 0, 0, 0))
+            canvas.paste(small, ((size[0] - small.width) // 2, (size[1] - small.height) // 2))
+            made.append((name, canvas))
     for name, im in made:
         im.save(SPRITES / f"{name}.png")
         if install:
@@ -222,6 +313,8 @@ def main():
         sys.exit(f"No asset prompt, group or phase called {a.key}.")
     for p in todo:
         src = OUT / f"{p['name']}_{a.from_out}.png" if a.from_out else ASSETS / f"{p['name']}.png"
+        if not a.from_out and not src.exists():
+            src = ROOT / "refs" / f"{p['name']}.png"  # the approved UI kit is kept with the references
         if not src.exists():
             print(f"  {p['name']}: {src.relative_to(ROOT)} not found (keep a candidate first)")
             continue

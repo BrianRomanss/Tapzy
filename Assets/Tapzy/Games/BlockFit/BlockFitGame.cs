@@ -25,21 +25,16 @@ namespace Tapzy.Games.BlockFit
     /// behind the score that brightens with the combo, "Legendary Comeback" when a crowded board is
     /// rescued, and a revive (rewarded ad) that clears the three fullest rows.
     /// </summary>
-    [MiniGame("block_fit", "Block Burst", Kind = "Arcade", Colour = "4A6CF7", Order = 1, DiamondLimit = 5, Target1 = 1500, Target2 = 4000,
+    [MiniGame("block_fit", "Block Burst", Kind = "Arcade", Colour = "8C5CFF", Order = 1, DiamondLimit = 5, Target1 = 1500, Target2 = 4000,
         MaxScorePerSecond = 60f, ScoreBase = 600f, MinDuration = 5f, MissionScore = 250)]
     public class BlockFitGame : MiniGameBase
     {
-        /// <summary>The default blocks: seven bright, saturated colours that read well on the navy board.</summary>
-        static readonly Color[] Bright = Hexes("EF4747", "9B51E0", "2BB8EA", "3CC45A", "F5841F", "F7C21B", "3E74E8");
-
         /// <summary>Block colours: the Blocks skin's palette (colour only; blocks have no colour rules).</summary>
-        Color[] palette = Bright;
+        Color[] palette;
 
         static readonly Color Backdrop = Theme.Hex("3A5DB8");
         static readonly Color BoardColour = Theme.Hex("1B244F");
         static readonly Color EmptyCell = Theme.Hex("222D5E");
-
-        static Color[] Hexes(params string[] hex) => System.Array.ConvertAll(hex, Theme.Hex);
 
         const int N = 8;
         const float Pitch = 120f;
@@ -139,15 +134,7 @@ namespace Tapzy.Games.BlockFit
 
         protected override void OnStart()
         {
-            palette = SkinOf("Blocks") switch
-            {
-                "pastel_blocks" => Hexes("FFB3C7", "B3E5FF", "C8F7C5", "FFF1A8", "D9C2FF", "FFD1A8"),
-                "wooden_blocks" => Hexes("C8935A", "A9713D", "E0B27A", "8B5A2B", "D9A066", "B07A47"),
-                "jelly_blocks" => Hexes("FF4D8D", "4DD8FF", "7CFF8A", "FFE14D", "C07CFF", "FF9A4D"),
-                "neon_blocks" => Hexes("FF2BD6", "00F0FF", "39FF14", "FFF000", "B026FF", "FF6A00"),
-                "galaxy_blocks" => Hexes("6E3BD8", "3A2A8C", "9B5CFF", "2F5BD3", "C04AE0", "5B3FD0"),
-                _ => Bright
-            };
+            palette = Looks.Blocks(SkinOf("Blocks"), SkinColour("Blocks") ?? Theme.Diamond);
             danger = Wash();
             // the board: a soft light rim, the navy tray, then a glow strip for every row and column
             Box(GridCentre, new Vector2(N * Pitch + 46f, N * Pitch + 46f), Color.white.Alpha(0.12f));
@@ -226,7 +213,11 @@ namespace Tapzy.Games.BlockFit
                     dragging = -1;
                     ShowGhost(p, origin, false);
                     LightLines(null, origin);
-                    if (fits) Place(index, origin);
+                    if (fits)
+                    {
+                        Learned();
+                        Place(index, origin);
+                    }
                     else
                     {
                         // refused: a bonk, and the piece shakes its head on the way back to the tray
@@ -258,6 +249,71 @@ namespace Tapzy.Games.BlockFit
                 p.node.SetScale(Mathf.Lerp(p.node.localScale.x, scale, k));
                 p.node.SetRot(i == wobbleIndex && wobbleLeft > 0f ? Mathf.Sin(wobbleLeft * 50f) * 14f * wobbleLeft / 0.4f : 0f);
             }
+        }
+
+        Lesson shape;
+        bool hasShape;
+        float shapeUntil;
+
+        /// <summary>Shows a piece from the tray going to the spot where it clears most, or else sits lowest.</summary>
+        protected override bool Teach(out Lesson lesson)
+        {
+            if (Time.unscaledTime > shapeUntil)
+            {
+                // trying every shape everywhere is too much work for every frame
+                shapeUntil = Time.unscaledTime + 0.5f;
+                hasShape = FindShape();
+            }
+            lesson = shape;
+            return hasShape && !gameOver && dragging < 0;
+        }
+
+        bool FindShape()
+        {
+            var best = -1f;
+            for (var i = 0; i < tray.Length; i++)
+            {
+                var p = tray[i];
+                if (p == null) continue;
+                for (var x = 0; x < N; x++)
+                for (var y = 0; y < N; y++)
+                {
+                    if (!Fits(p.cells, x, y)) continue;
+                    var value = LinesFrom(p.cells, x, y) * 100f + 50f + p.cells.Length - y * 0.5f - i * 0.1f;
+                    if (value <= best) continue;
+                    best = value;
+                    var centre = CellPos(x, y) + new Vector2((p.w - 1) * 0.5f, (p.h - 1) * 0.5f) * Pitch;
+                    shape = new Lesson
+                    {
+                        move = HandMove.Drag, from = new Vector2(SlotX[i], TrayY), to = centre - new Vector2(0f, DragLift), // the piece floats above the finger
+                        line = "Drag a shape. Fill a line!", at = new Vector2(0f, TrayY + 200f)
+                    };
+                }
+            }
+            return best >= 0f;
+        }
+
+        /// <summary>How many rows and columns would fill up with these cells placed here.</summary>
+        int LinesFrom(Vector2Int[] cells, int ox, int oy)
+        {
+            var lines = 0;
+            for (var i = 0; i < N; i++)
+            {
+                int row = 0, col = 0;
+                for (var j = 0; j < N; j++)
+                {
+                    if (filled[j, i]) row++;
+                    if (filled[i, j]) col++;
+                }
+                foreach (var c in cells)
+                {
+                    if (oy + c.y == i) row++;
+                    if (ox + c.x == i) col++;
+                }
+                if (row == N) lines++;
+                if (col == N) lines++;
+            }
+            return lines;
         }
 
         void PickUp()
@@ -411,7 +467,7 @@ namespace Tapzy.Games.BlockFit
                 if (t != null && FitsAnywhere(t.cells)) return;
             gameOver = true;
             endTimer = GreyTime;
-            Pop("No room!", new Vector2(0f, TrayY + 200f), Theme.Bad, 80);
+            Say("No room!", new Vector2(0f, TrayY + 200f), Theme.Bad, 80, must: true);
             Sfx.Play(Cue.Error, 0.8f, 0.8f);
             Haptics.Medium();
         }

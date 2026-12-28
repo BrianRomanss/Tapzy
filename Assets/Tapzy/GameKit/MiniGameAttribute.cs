@@ -49,6 +49,9 @@ namespace Tapzy.GameKit
         /// <summary>Board games: rule sets offered on the mode screen, comma-separated, default first ("Quick,Classic"). Empty = none.</summary>
         public string Variants = "";
 
+        /// <summary>One line for each of the <see cref="Variants"/>, separated by "|", shown under them on the mode screen.</summary>
+        public string VariantNotes = "";
+
         /// <summary>Tile colour on the home grid, RRGGBB.</summary>
         public string Colour = "7C5CFF";
 

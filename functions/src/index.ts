@@ -227,6 +227,9 @@ export const api = onCall(async (req) => {
       case "matchPoll":
         return matchPoll(uid, str(args.matchId, "match"), typeof args.since === "number" ? args.since : 0);
 
+      case "matchEmote":
+        return matchEmote(uid, str(args.matchId, "match"), num(args.emote, "emote"));
+
       case "matchMove":
         return matchMove(uid, str(args.matchId, "match"), num(args.seq, "seq"), num(args.seat, "seat"),
           typeof args.data === "string" ? args.data : "", args.rollDice === true);
@@ -598,6 +601,17 @@ async function matchPoll(uid: string, id: string, since: number) {
   const reply = M.poll(m, uid, since, now);
   if (stale) await matchRef(id).update({ [`lastSeen.${uid}`]: now });
   return reply;
+}
+
+/** One small write to the match document, at most every 1.5 s per player. */
+async function matchEmote(uid: string, id: string, e: number) {
+  const snap = await matchRef(id).get();
+  if (!snap.exists) return { ok: false };
+  const now = Date.now();
+  const sent = M.emote(snap.data() as M.MatchDoc, uid, e, now);
+  if (!sent) return { ok: false };
+  await matchRef(id).update({ [`emotes.${sent.seat}`]: sent.emote, [`lastSeen.${uid}`]: now });
+  return { ok: true };
 }
 
 async function matchMove(uid: string, id: string, seq: number, seat: number, data: string, rollDice: boolean) {

@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Tapzy Carrom
   kind: Board
   sceneName: Game_Carrom
-  tileColour: {r: 0.78431374, g: 0.5294118, b: 0.22745098, a: 1}
+  tileColour: {r: 1, g: 0.56078434, b: 0.16862746, a: 1}
   icon: {fileID: 0}
   order: 5
   diamondLimit: 5

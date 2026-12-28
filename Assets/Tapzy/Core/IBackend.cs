@@ -75,6 +75,9 @@ namespace Tapzy.Core
         void MatchStatus(Action<MatchReply> done);
         /// <summary>The match log from entry <paramref name="since"/>, and how long each seat has been away. Also says this phone is here.</summary>
         void MatchPoll(string matchId, int since, Action<PollReply> done);
+
+        /// <summary>Shows one of the six emotes (0 to 5) to the other player. Nothing waits for it: if it is lost, it is lost.</summary>
+        void MatchEmote(string matchId, int emote);
         /// <summary>Appends a move as log entry <paramref name="seq"/>; the server rolls a die if asked.</summary>
         void MatchMove(string matchId, int seq, int seat, string data, bool rollDice, Action<MoveReply> done);
 

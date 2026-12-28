@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Juice Slash
   kind: Arcade
   sceneName: Game_JuiceSlash
-  tileColour: {r: 1, g: 0.47843137, b: 0.18431373, a: 1}
+  tileColour: {r: 0.09803922, g: 0.72156864, b: 0.6901961, a: 1}
   icon: {fileID: 0}
   order: 4
   diamondLimit: 3

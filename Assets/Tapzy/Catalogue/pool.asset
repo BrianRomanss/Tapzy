@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Tapzy Pool
   kind: Board
   sceneName: Game_Pool
-  tileColour: {r: 0.11764706, g: 0.61960787, b: 0.41568628, a: 1}
+  tileColour: {r: 0.11764706, g: 0.5803922, b: 0.8392157, a: 1}
   icon: {fileID: 0}
   order: 6
   diamondLimit: 5

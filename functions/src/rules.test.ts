@@ -211,6 +211,27 @@ test("skins are bought with coins or diamonds, never a mix, and equipped", () =>
   assert.equal(R.equipSkin(p, "carrom.galaxy_swirl").ok, false, "buy it first");
 });
 
+test("a month's set is owned once and can be equipped in every slot of every game", () => {
+  const p = fresh();
+  assert.equal(R.equipSkin(p, "exclusive.2026_12/carrom/Board").ok, false, "not before the chest");
+  p.ownedSkins.push(R.monthlyExclusiveId(2026, 12));
+  const slots = new Set(R.skins.map((s) => `${s.gameId}/${s.slot}`));
+  assert.equal(slots.size, 14);
+  for (const slot of slots) {
+    const id = `exclusive.2026_12/${slot}`;
+    const r = R.equipSkin(p, id);
+    assert.equal(r.ok, true, id);
+    assert.equal(r.message, "December Gold equipped");
+    assert.equal(p.equipped[slot], id);
+    assert.equal(R.equipSkin(p, `exclusive.2027_01/${slot}`).ok, false, "January's chest was not opened");
+    assert.equal(R.buySkin(p, id, true).ok, false, "never sold");
+  }
+  for (const bad of ["exclusive.2026_12", "exclusive.2026_13/carrom/Board", "exclusive.2026_12/carrom/Dice", "exclusive.2026_12/chess/Board", "exclusive.2026_12/carrom/Board/x"])
+    assert.equal(R.equipSkin(p, bad).ok, false, bad);
+  R.equipSkin(p, "carrom.classic_wood");
+  assert.equal(p.equipped["carrom/Board"], undefined, "back to the default look");
+});
+
 test("a v1 player moves to v2 keeping their coins and bests", () => {
   const v1 = { displayName: "Old", createdDay: "2026-11-01", sessions: 9, balance: 777, earnedToday: 50, bests: { carrom: { best: 5, week: "", weekBest: 0 } } };
   const p = R.upgrade(v1 as unknown as Partial<R.Player>);

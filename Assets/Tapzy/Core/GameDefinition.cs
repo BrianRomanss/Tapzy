@@ -33,6 +33,8 @@ namespace Tapzy.Core
         public int minPlayers = 2;
         /// <summary>Rule sets for the mode screen, default first. Empty when the game has only one.</summary>
         public string[] variants = new string[0];
+        /// <summary>One line about each rule set, for the mode screen.</summary>
+        public string[] variantNotes = new string[0];
 
         [Header("Score validation (the server owns these once the backend is live)")]
         public float maxScorePerSecond = 100f;

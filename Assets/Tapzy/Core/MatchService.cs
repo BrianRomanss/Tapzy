@@ -25,6 +25,7 @@ namespace Tapzy.Core
         public MatchInfo Current { get; private set; }
 
         Coroutine searching, polling;
+        long[] emotesSeen; // when each seat's last shown emote was sent
         int known;                      // log entries received so far, in order
         readonly List<int> away = new List<int>();
         readonly Queue<(int seat, string data, bool dice)> outbox = new Queue<(int, string, bool)>();
@@ -119,6 +120,8 @@ namespace Tapzy.Core
                 outbox.Enqueue((seat, data, dice));
                 if (!sending) Services.Runner.StartCoroutine(SendNext());
             };
+            emotesSeen = null;
+            MatchLink.EmoteSender = emote => Services.Backend.MatchEmote(match.matchId, emote);
             MatchLink.SecondsAway = seat => seat == match.seat || seat >= away.Count ? 0f : away[seat];
             polling = Services.Runner.StartCoroutine(Poll());
             Services.SceneLoader.StartOnline(game, match);
@@ -153,6 +156,7 @@ namespace Tapzy.Core
                     Take(reply.moves);
                     away.Clear();
                     away.AddRange(reply.away);
+                    TakeEmotes(reply.emotes);
                 }
                 yield return new WaitForSecondsRealtime(PollEvery);
             }
@@ -168,6 +172,20 @@ namespace Tapzy.Core
                 if (e.seq != known) continue;
                 known++;
                 MatchLink.Deliver(new MatchMove { seq = e.seq, seat = e.seat, data = e.data, dice = e.dice });
+            }
+        }
+
+        /// <summary>Shows emotes the other phone sent since the last look. What was sent before this phone (re)joined is old news.</summary>
+        void TakeEmotes(List<EmoteEntry> emotes)
+        {
+            if (emotes == null || emotes.Count == 0) return;
+            var first = emotesSeen == null || emotesSeen.Length != emotes.Count;
+            if (first) emotesSeen = new long[emotes.Count];
+            for (var seat = 0; seat < emotes.Count; seat++)
+            {
+                var fresh = emotes[seat].at > emotesSeen[seat];
+                emotesSeen[seat] = Math.Max(emotesSeen[seat], emotes[seat].at);
+                if (fresh && !first && Current != null && seat != Current.seat) MatchLink.DeliverEmote(seat, emotes[seat].e);
             }
         }
 

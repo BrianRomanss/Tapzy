@@ -7,7 +7,7 @@ Writes Assets/Tapzy/Models/Carrom/:
 - carrom_board.fbx   Board_Surface (playing surface, markings in its texture, 4 pocket holes),
                      Board_Frame (raised wooden frame), Board_Pockets (4 net cups, faces inward)
 - carrom_pieces.fbx  Coin_White, Coin_Black, Queen (red, not a crown), Striker, each centred on its pivot
-- Textures/          carrom_surface_<skin>.png and carrom_frame_<skin>.png for the 5 board skins,
+- Textures/          carrom_surface_<skin>.png and carrom_frame_<skin>.png for each board skin,
                      carrom_coin_<kind>.png for the pieces
 
 Sizes follow a tournament board at 10x (1 unit = 10 cm): 74 cm playing surface. The pieces and pockets
@@ -45,6 +45,8 @@ SKINS = {
     "neon_night": dict(bg=("15103A", "0C0A26"), line="3FE0F5", accent="FF4DB8", frame=("1E1A3A", "0E0B22")),
     "ice_rink": dict(bg=("E6F6FF", "CFEAFB"), line="2D6FB3", accent="3FA9F5", frame=("B8DDF2", "8FC2E0")),
     "galaxy_swirl": dict(bg=("3A1D6E", "120B33"), line="FFE7A3", accent="FF7A2F", frame=("26124A", "0E0722")),
+    # the 28-day chest's set: gold, with a pale frame that the game tints with the month's gem colour
+    "month_gold": dict(bg=("FFD452", "EFA51C"), line="5A3208", accent="B23A1E", frame=("F6F6F6", "C4C4C4")),
 }
 
 
@@ -90,6 +92,12 @@ def paint_surface(skin, size=2048):
                 x, y, a = rng.random(), rng.random(), rng.random() * math.pi
                 L = 0.05 + rng.random() * 0.12
                 cv.line(x, y, x + math.cos(a) * L, y + math.sin(a) * L, 0.0012, c.hex_color("FFFFFF", 0.7))
+        if skin == "month_gold":  # light rays from the middle, and a few glints
+            turn = np.arctan2(cv.v - 0.5, cv.u - 0.5)
+            cv.blend((np.sin(turn * 16) > 0) * 0.2, c.hex_color("FFF0B0"))
+            rng = np.random.default_rng(15)
+            for _ in range(60):
+                cv.circle(rng.random(), rng.random(), rng.random() * 0.0022 + 0.001, c.hex_color("FFFFFF", 0.85))
         if skin == "neon_night":
             for i in range(1, 16):  # a faint grid
                 cv.line(i / 16, 0, i / 16, 1, 0.001, c.hex_color("3FE0F5", 0.12))
@@ -187,6 +195,7 @@ def paint_coin(kind, size=512):
         "black": ("2E2A28", "1C1917", "4A4440"),
         "queen": ("D32F2F", "A31F1F", "FFC233"),
         "striker": ("F7F4EE", "D6D0C4", "E53935"),
+        "striker_month_gold": ("FFF3CF", "7A1F2B", "E59A12"),  # pearl and gold in a dark rim, to stand out on the gold board
     }[kind]
     cv = c.Canvas(size, c.hex_color(face))
     cx, cy = c.CAP_CENTRE
@@ -197,12 +206,15 @@ def paint_coin(kind, size=512):
 
     cv.band(0, 0.1, c.hex_color(rim))  # the side strip (see common.cylinder)
     ring(0.47, rim, 0.08)               # the edge of the face matches the side
-    ring(0.34, groove, 0.035 if kind in ("queen", "striker") else 0.02)
+    ring(0.34, groove, 0.02 if kind in ("white", "black") else 0.035)
     ring(0.24, groove, 0.015)
     if kind == "queen":
         ring(0.11, groove)
     elif kind == "striker":
         ring(0.09, "2B2B2B", 0.02)
+    elif kind == "striker_month_gold":
+        ring(0.13, rim)
+        ring(0.06, face)
     else:
         ring(0.08, groove, 0.015)
     return cv.save(os.path.join(OUT, "Textures", "carrom_coin_%s.png" % kind))
@@ -265,7 +277,17 @@ def piece(name, radius, height, img):
 c.reset_scene()
 OUT = c.out_dir("Carrom")
 
+# only some skins' textures, leaving the models alone:  blender ... -P carrom.py -- textures month_gold
+if c.args()[:1] == ["textures"]:
+    for k in c.args()[1:]:
+        paint_surface(k)
+        paint_frame(k)
+        if k == "month_gold":
+            paint_coin("striker_month_gold")
+    sys.exit(0)
+
 skin_images = {k: (paint_surface(k), paint_frame(k)) for k in SKINS}
+paint_coin("striker_month_gold")
 board = build_board(*skin_images["classic_wood"])
 c.export_fbx(board, os.path.join(OUT, "carrom_board.fbx"))
 

@@ -88,6 +88,48 @@ MonoBehaviour:
     - Juice_Golden_Skin
     - Juice_Golden_Extra
     - Juice_Leaf
+  - name: Kiwi
+    asset: {fileID: 7220435571668993536, guid: c1f10bd575ea63845af0bedf5689a1bb, type: 3}
+    slots:
+    - Juice_Kiwi_Skin
+  - name: Kiwi_HalfA
+    asset: {fileID: -4768810492223401431, guid: c1f10bd575ea63845af0bedf5689a1bb, type: 3}
+    slots:
+    - Juice_Kiwi_Skin
+    - Juice_Kiwi_Flesh
+  - name: Kiwi_HalfB
+    asset: {fileID: -2792343232177480171, guid: c1f10bd575ea63845af0bedf5689a1bb, type: 3}
+    slots:
+    - Juice_Kiwi_Flesh
+    - Juice_Kiwi_Skin
+  - name: Lemon
+    asset: {fileID: -2810666631066437292, guid: 1376516e6ccda9942a8be6847cbfee8b, type: 3}
+    slots:
+    - Juice_Lemon_Skin
+  - name: Lemon_HalfA
+    asset: {fileID: -6033961579146012360, guid: 1376516e6ccda9942a8be6847cbfee8b, type: 3}
+    slots:
+    - Juice_Lemon_Skin
+    - Juice_Lemon_Flesh
+  - name: Lemon_HalfB
+    asset: {fileID: -7200276233205149622, guid: 1376516e6ccda9942a8be6847cbfee8b, type: 3}
+    slots:
+    - Juice_Lemon_Flesh
+    - Juice_Lemon_Skin
+  - name: Lime
+    asset: {fileID: 6044275257189049955, guid: dc107ca2e1974fc419ea11915c9c2344, type: 3}
+    slots:
+    - Juice_Lime_Skin
+  - name: Lime_HalfA
+    asset: {fileID: -1342746388453703081, guid: dc107ca2e1974fc419ea11915c9c2344, type: 3}
+    slots:
+    - Juice_Lime_Skin
+    - Juice_Lime_Flesh
+  - name: Lime_HalfB
+    asset: {fileID: 3288407005013691943, guid: dc107ca2e1974fc419ea11915c9c2344, type: 3}
+    slots:
+    - Juice_Lime_Flesh
+    - Juice_Lime_Skin
   - name: Orange_HalfB
     asset: {fileID: 781619375632676795, guid: b3c648e4bcafdba4aae404ea5070a1ed, type: 3}
     slots:
@@ -102,6 +144,92 @@ MonoBehaviour:
     slots:
     - Juice_Orange_Skin
     - Juice_Orange_Flesh
+  - name: Peach
+    asset: {fileID: 2457180496365724230, guid: 6942fbff52df58a41ba4ba1e154beab8, type: 3}
+    slots:
+    - Juice_Peach_Skin
+    - Juice_Peach_Extra
+    - Juice_Leaf
+  - name: Peach_HalfA
+    asset: {fileID: 1478686533862418970, guid: 6942fbff52df58a41ba4ba1e154beab8, type: 3}
+    slots:
+    - Juice_Peach_Skin
+    - Juice_Peach_Flesh
+    - Juice_Peach_Extra
+    - Juice_Leaf
+  - name: Peach_HalfB
+    asset: {fileID: -8443922169772131783, guid: 6942fbff52df58a41ba4ba1e154beab8, type: 3}
+    slots:
+    - Juice_Peach_Flesh
+    - Juice_Peach_Skin
+    - Juice_Peach_Extra
+  - name: Pear
+    asset: {fileID: 798035055718525027, guid: ae8e3be1fb733b845bb8135d954ec9aa, type: 3}
+    slots:
+    - Juice_Pear_Skin
+    - Juice_Pear_Extra
+    - Juice_Leaf
+  - name: Pear_HalfA
+    asset: {fileID: 5783960911935369975, guid: ae8e3be1fb733b845bb8135d954ec9aa, type: 3}
+    slots:
+    - Juice_Pear_Skin
+    - Juice_Pear_Flesh
+    - Juice_Pear_Extra
+    - Juice_Leaf
+  - name: Pear_HalfB
+    asset: {fileID: 5175255710663362555, guid: ae8e3be1fb733b845bb8135d954ec9aa, type: 3}
+    slots:
+    - Juice_Pear_Flesh
+    - Juice_Pear_Skin
+    - Juice_Pear_Extra
+  - name: Pineapple
+    asset: {fileID: 6303616904571087415, guid: f59cb48aa47c52a48a7b053ff37b69a1, type: 3}
+    slots:
+    - Juice_Pineapple_Skin
+    - Juice_Leaf
+  - name: Pineapple_HalfA
+    asset: {fileID: 6333530135451560275, guid: f59cb48aa47c52a48a7b053ff37b69a1, type: 3}
+    slots:
+    - Juice_Pineapple_Skin
+    - Juice_Pineapple_Flesh
+    - Juice_Leaf
+  - name: Pineapple_HalfB
+    asset: {fileID: -3494094970453928059, guid: f59cb48aa47c52a48a7b053ff37b69a1, type: 3}
+    slots:
+    - Juice_Pineapple_Flesh
+    - Juice_Pineapple_Skin
+    - Juice_Leaf
+  - name: Pomegranate
+    asset: {fileID: 1720253585041741984, guid: 04901c5c985ca47449e68fed0acd5cdf, type: 3}
+    slots:
+    - Juice_Pomegranate_Skin
+  - name: Pomegranate_HalfA
+    asset: {fileID: 4729338389530927840, guid: 04901c5c985ca47449e68fed0acd5cdf, type: 3}
+    slots:
+    - Juice_Pomegranate_Skin
+    - Juice_Pomegranate_Flesh
+  - name: Pomegranate_HalfB
+    asset: {fileID: -8956608318373573559, guid: 04901c5c985ca47449e68fed0acd5cdf, type: 3}
+    slots:
+    - Juice_Pomegranate_Flesh
+    - Juice_Pomegranate_Skin
+  - name: Strawberry
+    asset: {fileID: 3840383602836954559, guid: ecc3a7919d069124bb964bc8a4144476, type: 3}
+    slots:
+    - Juice_Strawberry_Skin
+    - Juice_Leaf
+  - name: Strawberry_HalfA
+    asset: {fileID: -2187618461054299179, guid: ecc3a7919d069124bb964bc8a4144476, type: 3}
+    slots:
+    - Juice_Strawberry_Skin
+    - Juice_Strawberry_Flesh
+    - Juice_Leaf
+  - name: Strawberry_HalfB
+    asset: {fileID: -743931367655899430, guid: ecc3a7919d069124bb964bc8a4144476, type: 3}
+    slots:
+    - Juice_Strawberry_Flesh
+    - Juice_Strawberry_Skin
+    - Juice_Leaf
   - name: Watermelon
     asset: {fileID: -3500872997411817233, guid: 04b60ef8d69074a478ca9846ec1f8c83, type: 3}
     slots:
@@ -144,11 +272,59 @@ MonoBehaviour:
   - name: juice_golden_skin
     asset: {fileID: 2800000, guid: fe7ad4d51da914f4cb6e0ed6ed8eb658, type: 3}
     slots: []
+  - name: juice_kiwi_flesh
+    asset: {fileID: 2800000, guid: e3fa5c0f46882194bad443b912f0c23e, type: 3}
+    slots: []
+  - name: juice_kiwi_skin
+    asset: {fileID: 2800000, guid: 8a49686cea9607d409d4bbc38d45d336, type: 3}
+    slots: []
+  - name: juice_lemon_flesh
+    asset: {fileID: 2800000, guid: dde20dec02f5eb64c884a059351ae500, type: 3}
+    slots: []
+  - name: juice_lemon_skin
+    asset: {fileID: 2800000, guid: b4eb480d8b848c34a886edbe4639c5b2, type: 3}
+    slots: []
+  - name: juice_lime_flesh
+    asset: {fileID: 2800000, guid: 347cc444812fe364d8c0829cd4778dfa, type: 3}
+    slots: []
+  - name: juice_lime_skin
+    asset: {fileID: 2800000, guid: 0412e3017858ff348ad6380dbb27eab0, type: 3}
+    slots: []
   - name: juice_orange_flesh
     asset: {fileID: 2800000, guid: ad84a4cf712615646958c1edf22eef01, type: 3}
     slots: []
   - name: juice_orange_skin
     asset: {fileID: 2800000, guid: 6f1e502896b73eb48a7f6a45e2410dec, type: 3}
+    slots: []
+  - name: juice_peach_flesh
+    asset: {fileID: 2800000, guid: a1f22f4c75532494083261cac8989642, type: 3}
+    slots: []
+  - name: juice_peach_skin
+    asset: {fileID: 2800000, guid: 5c10a6067f984e24caa52006a7aa84cf, type: 3}
+    slots: []
+  - name: juice_pear_flesh
+    asset: {fileID: 2800000, guid: 813917428e8bb5f469fa1248f0e8fa25, type: 3}
+    slots: []
+  - name: juice_pear_skin
+    asset: {fileID: 2800000, guid: f732aa2b2ca8e8b47b28275fae103b89, type: 3}
+    slots: []
+  - name: juice_pineapple_flesh
+    asset: {fileID: 2800000, guid: d347cf50fa56c3f4ea753d5ad1a98367, type: 3}
+    slots: []
+  - name: juice_pineapple_skin
+    asset: {fileID: 2800000, guid: b61ef7e9edd5e704abbff40eb7d16d1f, type: 3}
+    slots: []
+  - name: juice_pomegranate_flesh
+    asset: {fileID: 2800000, guid: 113c78df44dd3b242a4913582dfc732b, type: 3}
+    slots: []
+  - name: juice_pomegranate_skin
+    asset: {fileID: 2800000, guid: 3ce97967ebc3c0947b1a339425552bad, type: 3}
+    slots: []
+  - name: juice_strawberry_flesh
+    asset: {fileID: 2800000, guid: e1b1029a333b46e4892a7bd24c5cfe85, type: 3}
+    slots: []
+  - name: juice_strawberry_skin
+    asset: {fileID: 2800000, guid: b852e7239c6f7994fa0da6140ad5ff00, type: 3}
     slots: []
   - name: juice_watermelon_flesh
     asset: {fileID: 2800000, guid: 66784bece618b624e89510edd59f8a2c, type: 3}

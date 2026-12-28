@@ -315,6 +315,7 @@ namespace Tapzy.Tests
         {
             MiniGameBase game = null;
             yield return OpenJuice(1, g => game = g);
+            Set(game, "luck", 0f); // no criticals
             void Slice(int count)
             {
                 for (var i = 0; i < count; i++) SpawnJuice(game, "Apple", new Vector2(-200f + i * 200f, 0f), Vector2.zero);
@@ -339,6 +340,130 @@ namespace Tapzy.Tests
             Call(game, "OnTimeUp");
             Assert.AreEqual(16, ScoreOf(game), "a combo is not lost to the clock");
             if (Round.Active) Round.Abandon();
+        }
+
+        /// <summary>Every fruit is dressed in full: whole, two halves, skin and flesh; and the board, splashes and rays are there.</summary>
+        [Test]
+        public void JuiceSlashHasAllItsFruitAndArt()
+        {
+            var models = ModelSet.Load("JuiceSlash");
+            Assert.IsNotNull(models);
+            var kinds = Type.GetType("Tapzy.Games.JuiceSlash.JuiceSlashGame, Tapzy.Games.JuiceSlash").GetNestedType("Kind", BindingFlags.NonPublic);
+            foreach (var kind in Enum.GetNames(kinds))
+            {
+                if (kind == "Bomb") continue;
+                foreach (var part in new[] { "", "_HalfA", "_HalfB" }) Assert.Greater(models.Slots(kind + part).Length, 0, kind + part);
+                foreach (var part in new[] { "_skin", "_flesh" }) Assert.IsNotNull(models.Texture("juice_" + kind.ToLowerInvariant() + part), kind + part);
+            }
+            foreach (var art in new[] { "bg_juice_slash", "juice_splat_1", "juice_splat_2", "juice_splat_3", "juice_ray", "juice_ring" })
+                Assert.IsNotNull(Tapzy.UI.Art.Get(art), art);
+        }
+
+        /// <summary>A critical pays 10 on top of the fruit; frenzy fruit and special fruit never give one.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashCriticalsPayTen()
+        {
+            MiniGameBase game = null;
+            yield return OpenJuice(1, g => game = g);
+            int Slice(string kind, float luck, bool free = false)
+            {
+                Set(game, "luck", luck);
+                var before = ScoreOf(game);
+                SpawnJuice(game, kind, Vector2.zero, Vector2.zero, free);
+                Call(game, "Cut", new Vector2(-300f, 0f), new Vector2(300f, 0f));
+                Set(game, "swipeCount", 0);
+                return ScoreOf(game) - before;
+            }
+
+            foreach (var fruit in new[] { "Kiwi", "Lemon", "Lime", "Strawberry", "Pear", "Peach", "Pineapple" }) Assert.AreEqual(1, Slice(fruit, 0f), fruit);
+            Assert.AreEqual(11, Slice("Pineapple", 1000f), "one for the fruit, ten for the critical");
+            Assert.AreEqual(1, Slice("Kiwi", 1000f, true), "not in a frenzy");
+            Assert.AreEqual(1, Slice("Frost", 1000f), "not on special fruit");
+            Round.Abandon();
+        }
+
+        /// <summary>The giant waits for a clear board, hangs in the air once cut, pays per hit and for its burst, and is never a miss.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashGiantFruitCountsHitsAndBursts()
+        {
+            MiniGameBase game = null;
+            yield return OpenJuice(0, g => game = g);
+            Set(game, "luck", 0f);
+            Set(game, "giantAt", -1f); // due at once
+            var apple = SpawnJuice(game, "Apple", Vector2.zero, Vector2.zero);
+            Call(game, "OnTick", 0.02f);
+            Assert.IsNull(Read<object>(game, "giant"), "not while other fruit is up");
+            Read<IList>(game, "things").Remove(apple);
+            Call(game, "Clear", apple);
+            Call(game, "OnTick", 0.02f);
+            var giant = Read<object>(game, "giant");
+            Assert.IsNotNull(giant, "then it comes");
+
+            // never touched: it falls away, costs nothing, and the next one is booked
+            for (var i = 0; i < 400 && Read<object>(game, "giant") != null; i++) Call(game, "MoveThings", 0.02f);
+            Assert.IsNull(Read<object>(game, "giant"));
+            Assert.AreEqual(0, Read<int>(game, "misses"));
+            Assert.Greater(Read<float>(game, "giantAt"), 30f);
+
+            Call(game, "LaunchGiant");
+            giant = Read<object>(game, "giant");
+            for (var i = 0; i < 60; i++) Call(game, "MoveThings", 0.02f);
+            void Stroke(bool right)
+            {
+                var pos = (Vector2)Part(giant, "pos");
+                var way = new Vector2(right ? 400f : -400f, 0f);
+                Call(game, "Cut", pos - way, pos + way);
+            }
+
+            for (var i = 0; i < 5; i++)
+            {
+                Stroke(i % 2 == 0);
+                Call(game, "MoveThings", 0.02f);
+            }
+            Assert.AreEqual(5, (int)Part(giant, "hits"));
+            Assert.AreEqual(5, ScoreOf(game));
+            for (var i = 0; i < 40; i++) Call(game, "MoveThings", 0.02f);
+            Assert.Greater(((Vector2)Part(giant, "pos")).y, -200f, "it hangs in the air");
+            for (var i = 0; i < 200 && Read<object>(game, "giant") != null; i++) Call(game, "TickGiant", 0.02f);
+            Assert.IsNull(Read<object>(game, "giant"), "it bursts when its time is up");
+            Assert.AreEqual(15, ScoreOf(game), "and pays 10");
+            Assert.AreEqual(2, Read<IList>(game, "halves").Count);
+
+            Call(game, "LaunchGiant");
+            giant = Read<object>(game, "giant");
+            for (var i = 0; i < 60; i++) Call(game, "MoveThings", 0.02f);
+            for (var i = 0; i < 40 && Read<object>(game, "giant") != null; i++) Stroke(i % 2 == 0);
+            Assert.AreEqual(15 + 30 + 10, ScoreOf(game), "30 hits at most");
+            Round.Abandon();
+        }
+
+        /// <summary>Classic: a cut bomb shoots out its rays, goes off, and then ends the round. Timed: it costs 10 seconds and play goes on.</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator JuiceSlashBombsGoOff()
+        {
+            var state = typeof(MiniGameBase).GetField("state", Hidden);
+            MiniGameBase game = null;
+            yield return OpenJuice(0, g => game = g);
+            SpawnJuice(game, "Bomb", Vector2.zero, Vector2.zero);
+            var apple = SpawnJuice(game, "Apple", new Vector2(300f, 0f), Vector2.zero);
+            Call(game, "Cut", new Vector2(-200f, 0f), new Vector2(150f, 0f));
+            Assert.Greater(Read<IList>(game, "rays").Count, 5, "white rays");
+            Assert.AreEqual(1, (int)state.GetValue(game), "still going while it goes off");
+            for (var i = 0; i < 80 && (int)state.GetValue(game) == 1; i++) Call(game, "OnTick", 0.02f);
+            Assert.AreEqual(2, (int)state.GetValue(game), "then the round is over");
+            Assert.AreEqual(3, Read<int>(game, "misses"));
+            Assert.Greater(((Vector2)Part(apple, "pos")).x, 350f, "the blast throws the fruit aside");
+            if (Round.Active) Round.Abandon();
+
+            yield return OpenJuice(1, g => game = g);
+            var time = typeof(MiniGameBase).GetProperty("TimeLeft", Hidden);
+            time.SetValue(game, 40f);
+            SpawnJuice(game, "Bomb", Vector2.zero, Vector2.zero);
+            Call(game, "Cut", new Vector2(-200f, 0f), new Vector2(200f, 0f));
+            Assert.AreEqual(30f, (float)time.GetValue(game), 0.01f);
+            Call(game, "OnTick", 0.02f);
+            Assert.AreEqual(1, (int)state.GetValue(game));
+            Round.Abandon();
         }
 
         /// <summary>Blade Spin: every picture is there, stage 5 is a boss, and a beaten log breaks into its eight wedges before the next stage.</summary>

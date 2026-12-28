@@ -16,7 +16,7 @@ MonoBehaviour:
   title: Tapzy Ludo
   kind: Board
   sceneName: Game_Ludo
-  tileColour: {r: 0.9098039, g: 0.3137255, b: 0.35686275, a: 1}
+  tileColour: {r: 0.9490196, g: 0.3137255, b: 0.36078432, a: 1}
   icon: {fileID: 0}
   order: 7
   diamondLimit: 4
@@ -33,6 +33,9 @@ MonoBehaviour:
   variants:
   - Quick
   - Classic
+  variantNotes:
+  - 'A short match: one or two tokens home wins.'
+  - 'The full game: bring all four tokens home.'
   maxScorePerSecond: 20
   scoreBase: 600
   minDuration: 20

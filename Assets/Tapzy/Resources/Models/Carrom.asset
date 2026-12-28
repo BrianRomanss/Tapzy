@@ -51,6 +51,9 @@ MonoBehaviour:
   - name: carrom_coin_striker
     asset: {fileID: 2800000, guid: bfdb006765c39eb42b3f325d83b02a58, type: 3}
     slots: []
+  - name: carrom_coin_striker_month_gold
+    asset: {fileID: 2800000, guid: c77dbce7a2b18b54c9276832af6078a0, type: 3}
+    slots: []
   - name: carrom_coin_white
     asset: {fileID: 2800000, guid: 0e73aab8d40cf2143969ad971eb5a545, type: 3}
     slots: []
@@ -62,6 +65,9 @@ MonoBehaviour:
     slots: []
   - name: carrom_frame_ice_rink
     asset: {fileID: 2800000, guid: a2421165214cf8f4083d4d8de3cda4c4, type: 3}
+    slots: []
+  - name: carrom_frame_month_gold
+    asset: {fileID: 2800000, guid: c23bdfed9fe9a2c4fbd576c972ee1bbb, type: 3}
     slots: []
   - name: carrom_frame_neon_night
     asset: {fileID: 2800000, guid: 8d6738f94025bcf47b503b9ce80f1b06, type: 3}
@@ -77,6 +83,9 @@ MonoBehaviour:
     slots: []
   - name: carrom_surface_ice_rink
     asset: {fileID: 2800000, guid: 39377e54287431943a0bccce89a67ce5, type: 3}
+    slots: []
+  - name: carrom_surface_month_gold
+    asset: {fileID: 2800000, guid: e9b50923b8cea8047b4b13193f20277d, type: 3}
     slots: []
   - name: carrom_surface_neon_night
     asset: {fileID: 2800000, guid: fccb5ca694667f3429d93b451e2f36cf, type: 3}

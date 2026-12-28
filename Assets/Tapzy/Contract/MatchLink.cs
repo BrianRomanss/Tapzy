@@ -39,6 +39,15 @@ namespace Tapzy.Contract
         /// <summary>Log entries in order, the game's own included.</summary>
         public static event Action<MatchMove> Received;
 
+        /// <summary>Set by the match service: sends one of the six emotes (0 to 5) to the other phone. Best effort: it may get lost.</summary>
+        public static Action<int> EmoteSender;
+
+        /// <summary>The other phone's emote: its seat and which one.</summary>
+        public static event Action<int, int> EmoteReceived;
+
+        public static void SendEmote(int emote) => EmoteSender?.Invoke(emote);
+        public static void DeliverEmote(int seat, int emote) => EmoteReceived?.Invoke(seat, emote);
+
         static readonly List<MatchMove> backlog = new List<MatchMove>();
 
         public static void Begin(string matchId, int localSeat, string[] names)
@@ -55,6 +64,8 @@ namespace Tapzy.Contract
             Active = false;
             MatchId = null;
             Sender = null;
+            EmoteSender = null;
+            EmoteReceived = null;
             SecondsAway = _ => 0f;
             backlog.Clear();
             Received = null;

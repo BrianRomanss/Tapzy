@@ -98,11 +98,17 @@ MonoBehaviour:
   - name: pool_cue_fire_trail
     asset: {fileID: 2800000, guid: 4c18596ef3a48c84ea4f2dc34999a89d, type: 3}
     slots: []
+  - name: pool_cue_month_gold
+    asset: {fileID: 2800000, guid: 617bc816c836abe49b7b0cbb78fe14d4, type: 3}
+    slots: []
   - name: pool_felt_classic_green
     asset: {fileID: 2800000, guid: 2cf5840992fa4ab43bd837d83e26d8b4, type: 3}
     slots: []
   - name: pool_felt_crimson_felt
     asset: {fileID: 2800000, guid: fc4f5e057fada1544aa1d3fb62ef3e86, type: 3}
+    slots: []
+  - name: pool_felt_month_gold
+    asset: {fileID: 2800000, guid: ff416aa7847313341aa60fae01a45b77, type: 3}
     slots: []
   - name: pool_felt_royal_blue
     asset: {fileID: 2800000, guid: c86adda56ee19134780346ae9871f678, type: 3}
@@ -112,6 +118,9 @@ MonoBehaviour:
     slots: []
   - name: pool_rail_crimson_felt
     asset: {fileID: 2800000, guid: e46f35997a333f341bc965d66fdb4e82, type: 3}
+    slots: []
+  - name: pool_rail_month_gold
+    asset: {fileID: 2800000, guid: 322d097f9f28d7749b747c867d884363, type: 3}
     slots: []
   - name: pool_rail_royal_blue
     asset: {fileID: 2800000, guid: d14d9f72f7aa6f042b1743bd1690c6af, type: 3}

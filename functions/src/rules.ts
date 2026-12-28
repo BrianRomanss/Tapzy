@@ -96,14 +96,29 @@ export interface SkinDef {
   gameId: string;
   slot: string;
   name: string;
-  tier: string; // Default, Common, Rare, Epic
+  tier: string; // Default, Common, Rare, Epic, Exclusive
   forSale: boolean;
   coinPrice: number;
   diamondPrice: number;
 }
 
 export const skins: SkinDef[] = skinsJson as SkinDef[];
-export const findSkin = (id: string) => skins.find((s) => s.id === id);
+export const findSkin = (id: string): SkinDef | undefined => skins.find((s) => s.id === id) ?? monthSkin(id);
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/**
+ * A month's set from the 28-day chest is owned once ("exclusive.2026_12") and works in every slot of every game:
+ * "exclusive.2026_12/carrom/Board" is December Gold on the Carrom board. Same as Skins.Find in Core/Skins.cs.
+ */
+function monthSkin(id: string): SkinDef | undefined {
+  const m = /^exclusive\.\d{4}_(0[1-9]|1[0-2])\/([a-z_]+)\/([A-Za-z]+)$/.exec(id);
+  if (!m || !skins.some((s) => s.gameId === m[2] && s.slot === m[3])) return undefined;
+  return { id, gameId: m[2], slot: m[3], name: `${MONTHS[Number(m[1]) - 1]} Gold`, tier: "Exclusive", forSale: false, coinPrice: 0, diamondPrice: 0 };
+}
+
+/** What a player must own to equip a skin. */
+const ownId = (s: SkinDef) => (s.tier === "Exclusive" ? s.id.split("/")[0] : s.id);
 export const monthlyExclusiveId = (year: number, month: number) => `exclusive.${year}_${String(month).padStart(2, "0")}`;
 
 export interface GiftCard { id: string; brand: string; rupees: number; price: number; }
@@ -950,7 +965,8 @@ export function equipSkin(p: Player, skinId: string): ActionReply {
   const r = reply();
   const skin = findSkin(skinId);
   if (!skin) r.message = "Unknown skin.";
-  else if (skin.tier !== "Default" && !p.ownedSkins.includes(skinId)) r.message = "Buy it first.";
+  else if (skin.tier !== "Default" && !p.ownedSkins.includes(ownId(skin)))
+    r.message = skin.tier === "Exclusive" ? "Open that month's 28-day chest first." : "Buy it first.";
   else {
     setEquipped(p, skin);
     r.ok = true;

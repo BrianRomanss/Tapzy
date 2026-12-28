@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using Tapzy.Contract;
 using Tapzy.Core;
+using Tapzy.GameKit;
+using Tapzy.UI;
 using UnityEngine;
 
 namespace Tapzy.Tests
@@ -470,6 +473,97 @@ namespace Tapzy.Tests
         }
 
         // ---------- skins ----------
+
+        [Test]
+        public void AMonthsSetIsOwnedOnceAndWorksInEveryGame()
+        {
+            var b = Backend("\"ownedSkins\":[\"exclusive.2026_12\"]");
+            foreach (var g in catalogue.games)
+            foreach (var slot in Skins.SlotsFor(g.id))
+            {
+                var skin = Skins.MonthSkin("exclusive.2026_12", g.id, slot);
+                Assert.AreEqual("December Gold", skin.name);
+                Assert.IsTrue(StateOf(b).Owns(skin));
+                ActionReply r = null;
+                b.EquipSkin(skin.id, x => r = x);
+                Assert.IsTrue(r.ok, skin.id + ": " + r.message);
+                Assert.AreEqual(skin.id, r.state.EquippedSkin(g.id, slot));
+                b.EquipSkin(Skins.MonthSkin(2027, 1, g.id, slot).id, x => r = x);
+                Assert.IsFalse(r.ok, "January's chest was not opened");
+                b.BuySkin(skin.id, true, x => r = x);
+                Assert.IsFalse(r.ok, "a month's set is never sold");
+                b.EquipSkin(Skins.ForGame(g.id).Find(k => k.slot == slot && k.tier == SkinTier.Default).id, x => r = x);
+                Assert.IsNull(r.state.EquippedSkin(g.id, slot), "the default look can be put back on");
+            }
+            foreach (var bad in new[] { "exclusive.2026_12", "exclusive.2026_13/carrom/Board", "exclusive.2026_12/carrom/Dice", "exclusive.2026_12/chess/Board", "exclusive.2026_12/carrom/Board/x", "", null })
+                Assert.IsNull(Skins.Find(bad), "not a skin: " + bad);
+            var gems = new HashSet<string>();
+            for (var m = 1; m <= 12; m++) Assert.IsTrue(gems.Add(Skins.MonthSkin(2027, m, "carrom", "Board").colour), "every month has its own gem colour");
+            Assert.AreEqual(Looks.Month, Skins.MonthLook, "the hub and the games use one word for it");
+        }
+
+        [Test]
+        public void EverySkinChangesHowItsGameLooks()
+        {
+            var carrom = ModelSet.Load("Carrom").textures.ConvertAll(t => t.name);
+            var pool = ModelSet.Load("Pool").textures.ConvertAll(t => t.name);
+            var skins = new List<SkinDef>(Skins.All);
+            foreach (var g in catalogue.games)
+            foreach (var slot in Skins.SlotsFor(g.id))
+                skins.Add(Skins.MonthSkin(2026, 12, g.id, slot));
+            string Colours(IEnumerable<Color> list) => string.Join(" ", new List<Color>(list).ConvertAll(ColorUtility.ToHtmlStringRGB));
+            string LookOf(SkinDef k)
+            {
+                // the games see no key and no colour for a default skin
+                var look = k.tier == SkinTier.Default ? null : k.Look;
+                var colour = k.tier == SkinTier.Default ? (Color?)null : Theme.Hex(k.colour);
+                var gem = colour ?? Theme.Diamond;
+                switch (k.gameId + "/" + k.slot)
+                {
+                    case "carrom/Board":
+                        CollectionAssert.Contains(carrom, "carrom_surface_" + k.Look);
+                        CollectionAssert.Contains(carrom, "carrom_frame_" + k.Look);
+                        return k.Look;
+                    case "carrom/Striker":
+                        if (look == Looks.Month) CollectionAssert.Contains(carrom, "carrom_coin_striker_" + look);
+                        return look ?? "default";
+                    case "pool/Table":
+                        CollectionAssert.Contains(pool, "pool_felt_" + k.Look);
+                        CollectionAssert.Contains(pool, "pool_rail_" + k.Look);
+                        return k.Look;
+                    case "pool/Cue":
+                        CollectionAssert.Contains(pool, "pool_cue_" + k.Look.Replace("_cue", ""));
+                        return k.Look;
+                    case "ludo/Board":
+                        Looks.LudoBoard(look, gem, out var cell, out var frame);
+                        return Colours(new[] { cell, frame });
+                    case "ludo/Dice":
+                    case "snakes_ladders/Dice": return Colours(new[] { Looks.Dice(look, colour) });
+                    case "snakes_ladders/Board":
+                        var board = Looks.SnakesLook(look, gem);
+                        return Colours(new[] { board.cellA, board.cellB, board.frame });
+                    case "snakes_ladders/Snake": return Colours(Looks.Snakes(look, gem, Looks.SnakesLook(null, gem)));
+                    case "block_fit/Blocks": return Colours(Looks.Blocks(look, gem));
+                    case "bubble_burst/Bubbles": return Colours(Looks.Bubbles(look)) + (look == Looks.Month ? " gold rims" : "");
+                    case "blade_spin/Blade": return Colours(new[] { Looks.Blade(look, colour) });
+                    case "blade_spin/Log":
+                        var art = Looks.Log(look, out _);
+                        Assert.IsNotNull(Art.Get(art), art);
+                        return art;
+                    case "juice_slash/Trail": return Colours(new[] { Looks.Trail(colour) }) + (look == Looks.Month ? " gold" : "");
+                    default:
+                        Assert.Fail("no look for " + k.id);
+                        return null;
+                }
+            }
+            var seen = new Dictionary<string, string>();
+            foreach (var k in skins)
+            {
+                var key = k.gameId + "/" + k.slot + ": " + LookOf(k);
+                Assert.IsFalse(seen.TryGetValue(key, out var twin), k.id + " looks just like " + twin);
+                seen[key] = k.id;
+            }
+        }
 
         [Test]
         public void SkinsArePaidWithOneCurrencyOrTheOther()

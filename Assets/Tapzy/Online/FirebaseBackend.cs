@@ -128,6 +128,9 @@ namespace Tapzy.Online
         public void MatchPoll(string matchId, int since, Action<PollReply> done) =>
             Call<PollReply>("matchPoll", new PollArgs { matchId = matchId, since = since }, done, _ => done?.Invoke(null));
 
+        public void MatchEmote(string matchId, int emote) =>
+            Call<MoveReply>("matchEmote", new EmoteArgs { matchId = matchId, emote = emote }, null, _ => { });
+
         public void MatchMove(string matchId, int seq, int seat, string data, bool rollDice, Action<MoveReply> done) =>
             Call<MoveReply>("matchMove", new MoveArgs { matchId = matchId, seq = seq, seat = seat, data = data, rollDice = rollDice }, done,
                 e => done?.Invoke(new MoveReply { message = e, seq = -1 }));
@@ -524,6 +527,7 @@ namespace Tapzy.Online
         [Serializable] class SkinArgs { public string skinId; public bool withDiamonds; }
         [Serializable] class CodeArgs { public string code; }
         [Serializable] class PollArgs { public string matchId; public int since; }
+        [Serializable] class EmoteArgs { public string matchId; public int emote; }
         [Serializable] class MoveArgs { public string matchId; public int seq; public int seat; public string data; public bool rollDice; }
     }
 }

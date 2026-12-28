@@ -23,7 +23,7 @@
   {"id": "snakes_ladders.jungle_board", "gameId": "snakes_ladders", "slot": "Board", "name": "Jungle Board", "tier": "Default", "forSale": false, "coinPrice": 0, "diamondPrice": 0},
   {"id": "snakes_ladders.desert_board", "gameId": "snakes_ladders", "slot": "Board", "name": "Desert Board", "tier": "Common", "forSale": true, "coinPrice": 1500, "diamondPrice": 50},
   {"id": "snakes_ladders.space_board", "gameId": "snakes_ladders", "slot": "Board", "name": "Space Board", "tier": "Rare", "forSale": true, "coinPrice": 4000, "diamondPrice": 150},
-  {"id": "snakes_ladders.green_snakes", "gameId": "snakes_ladders", "slot": "Snake", "name": "Green Snakes", "tier": "Default", "forSale": false, "coinPrice": 0, "diamondPrice": 0},
+  {"id": "snakes_ladders.classic_snakes", "gameId": "snakes_ladders", "slot": "Snake", "name": "Classic Snakes", "tier": "Default", "forSale": false, "coinPrice": 0, "diamondPrice": 0},
   {"id": "snakes_ladders.coral_snakes", "gameId": "snakes_ladders", "slot": "Snake", "name": "Coral Snakes", "tier": "Common", "forSale": true, "coinPrice": 1500, "diamondPrice": 50},
   {"id": "snakes_ladders.neon_snakes", "gameId": "snakes_ladders", "slot": "Snake", "name": "Neon Snakes", "tier": "Epic", "forSale": true, "coinPrice": 8000, "diamondPrice": 300},
   {"id": "snakes_ladders.white_dice", "gameId": "snakes_ladders", "slot": "Dice", "name": "White Dice", "tier": "Default", "forSale": false, "coinPrice": 0, "diamondPrice": 0},

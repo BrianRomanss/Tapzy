@@ -85,6 +85,7 @@ namespace Tapzy.Editor
                 def.maxBots = info.MaxBots;
                 def.minPlayers = info.MinPlayers;
                 def.variants = string.IsNullOrEmpty(info.Variants) ? new string[0] : info.Variants.Split(',');
+                def.variantNotes = string.IsNullOrEmpty(info.VariantNotes) ? new string[0] : info.VariantNotes.Split('|');
                 EditorUtility.SetDirty(def);
                 definitions.Add(def);
                 CreateScene(sceneName, type);

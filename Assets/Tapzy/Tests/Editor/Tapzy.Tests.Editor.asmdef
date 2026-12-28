@@ -8,6 +8,7 @@
         "Tapzy.Core",
         "Tapzy.GameKit",
         "Tapzy.UI",
+        "Tapzy.Hub",
         "HyperSpace.IAP",
         "HyperSpace.Ads",
         "HyperSpace.Ads.Editor",
