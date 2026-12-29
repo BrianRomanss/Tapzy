@@ -14,9 +14,14 @@ namespace Tapzy.Editor
         const string AndroidPath = "Builds/Android/Tapzy.apk";
         const string AndroidId = "com.hyperspacestudio.tapzy";
 
-        /// <summary>The setup every build starts with. It loads all the models, so they are let go again before the build needs the memory.</summary>
+        /// <summary>
+        /// The setup every build starts with. It loads all the models, so they are let go again before the build needs the memory.
+        /// On a PC short of memory, run TapzySetup.Run from the command line first and then the build with -tapzySkipSetup, so
+        /// the build starts in a fresh, small editor.
+        /// </summary>
         static void Prepare()
         {
+            if (Environment.GetCommandLineArgs().Contains("-tapzySkipSetup")) return;
             TapzySetup.Run();
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
             EditorUtility.UnloadUnusedAssetsImmediate(true);
