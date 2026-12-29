@@ -15,9 +15,9 @@ namespace Tapzy.Games.BlockFit
     /// placements); a Perfect Clear (empty board) adds 300. Diamonds at 1,500 and 4,000 points.
     ///
     /// Feel (GDD): the piece lifts above the thumb with a ghost preview; lines that would clear light
-    /// up before the drop; cleared blocks pop one by one with a rising note; "Combo x3" grows and
-    /// shakes harder each step; "Double!", "Triple!", "Mega!"; confetti on a Perfect Clear; the
-    /// background pulses red when the grid is over 75% full.
+    /// up before the drop; cleared blocks pop one by one with a rising note; the combo and what the next
+    /// clear pays always show on the meter under the board (<see cref="ComboMeter"/>); "Double!",
+    /// "Triple!", "Mega!"; confetti on a Perfect Clear; the background pulses red when the grid is over 75% full.
     ///
     /// Look pass (Dec 2026, after the reference videos): blue backdrop, dark navy board, glossy
     /// bevelled blocks, crown + best score, a rainbow glow round lines about to clear, cleared blocks
@@ -39,9 +39,10 @@ namespace Tapzy.Games.BlockFit
         const int N = 8;
         const float Pitch = 120f;
         const float CellSize = 114f;
-        const float TrayScale = 0.5f;
-        const float TrayY = -640f;
-        const float PickRadius = 170f;
+        const float MeterY = -455f;
+        const float TrayY = -733f;
+        const float SlotW = 332f, SlotH = 410f; // the three framed places of the tray; anywhere in one picks up its piece
+        const float LargestInTray = 0.78f;      // small pieces stay a little smaller than they are on the board
         const float DragLift = 220f;
         const int PerfectBonus = 300;
         const float DangerFill = 0.75f;
@@ -49,7 +50,8 @@ namespace Tapzy.Games.BlockFit
         static readonly Vector2 GridCentre = new Vector2(0f, 120f);
         const int ComebackFill = 40; // blocks on the board (of 64) that make a multi-line clear a comeback
         const float ComebackGap = 15f;
-        static readonly float[] SlotX = { -340f, 0f, 340f };
+        static readonly float[] SlotX = { -344f, 0f, 344f };
+        static readonly Color SlotColour = Theme.Hex("2C478F"), SlotEmpty = Theme.Hex("31509F"), SlotHeld = Theme.Hex("4A72D6");
 
         // Rows top to bottom, 'X' = filled. Every orientation is listed explicitly.
         static readonly string[] Library =
@@ -70,6 +72,8 @@ namespace Tapzy.Games.BlockFit
         {
             public Vector2Int[] cells;
             public int shape, w, h;
+            /// <summary>Its size in the tray: as large as its slot allows.</summary>
+            public float rest;
             public Color color;
             public RectTransform node;
             public readonly List<Image> images = new List<Image>();
@@ -102,6 +106,9 @@ namespace Tapzy.Games.BlockFit
         readonly bool[] glowLit = new bool[2 * N];
         Image comboGlow, comboCore;
         float comboPunchLocal, lastComeback = -99f;
+        ComboMeter meter;
+        readonly Image[] slots = new Image[3];
+        int drop = -1; // what the piece over the board would pay for lines if let go now (see ComboMeter.Tick)
 
         protected override string Hint => "Drag shapes. Fill lines.";
         protected override Color Background => Backdrop;
@@ -157,6 +164,12 @@ namespace Tapzy.Games.BlockFit
                 g.Show(false);
                 ghost.Add(g);
             }
+            meter = new ComboMeter(Field, new Vector2(0f, MeterY), SlotX[2] - SlotX[0] + SlotW, BoardColour);
+            for (var i = 0; i < slots.Length; i++)
+            {
+                slots[i] = Kit.Plate(Field, SlotColour, new Vector2(SlotX[i], TrayY), new Vector2(SlotW, SlotH), 44f, null, 0f, false);
+                slots[i].name = "Slot " + i;
+            }
             // a diamond behind the score that glows brighter, and shifts from blue to cyan, as a combo builds
             comboGlow = Ui.Box(HudRoot, Theme.Diamond.Alpha(0f), ScorePos, new Vector2(170f, 170f), Ui.Top, false);
             comboGlow.SetRot(45f);
@@ -177,6 +190,8 @@ namespace Tapzy.Games.BlockFit
             TickPops(dt);
             TickDanger(dt);
             TickGlow(dt);
+            meter.Tick(dt, combo, gameOver ? -1 : drop);
+            drop = -1;
             if (gameOver)
             {
                 endTimer -= dt;
@@ -206,6 +221,7 @@ namespace Tapzy.Games.BlockFit
                 lastGhost = fits ? origin : new Vector2Int(-99, -99);
                 ShowGhost(p, origin, fits);
                 LightLines(fits ? p : null, origin);
+                if (fits) drop = LinePay(LinesFrom(p.cells, origin.x, origin.y), combo + 1);
                 if (wobbleLeft > 0f) wobbleLeft = 0f;
                 if (PointerUp)
                 {
@@ -244,11 +260,12 @@ namespace Tapzy.Games.BlockFit
                 if (p == null) continue;
                 var drag = i == dragging;
                 var goal = drag ? target : new Vector2(SlotX[i], TrayY);
-                var scale = drag ? 1f : TrayScale;
+                var scale = drag ? 1f : p.rest;
                 p.node.SetPos(Vector2.Lerp(p.node.GetPos(), goal, k));
                 p.node.SetScale(Mathf.Lerp(p.node.localScale.x, scale, k));
                 p.node.SetRot(i == wobbleIndex && wobbleLeft > 0f ? Mathf.Sin(wobbleLeft * 50f) * 14f * wobbleLeft / 0.4f : 0f);
             }
+            for (var i = 0; i < slots.Length; i++) slots[i].color = i == dragging ? SlotHeld : tray[i] == null ? SlotEmpty : SlotColour;
         }
 
         Lesson shape;
@@ -286,12 +303,15 @@ namespace Tapzy.Games.BlockFit
                     shape = new Lesson
                     {
                         move = HandMove.Drag, from = new Vector2(SlotX[i], TrayY), to = centre - new Vector2(0f, DragLift), // the piece floats above the finger
-                        line = "Drag a shape. Fill a line!", at = new Vector2(0f, TrayY + 200f)
+                        line = "Drag a shape. Fill a line!", at = CellPos(0, 6) * Vector2.up
                     };
                 }
             }
             return best >= 0f;
         }
+
+        /// <summary>What lines cleared together pay at this step of the combo.</summary>
+        static int LinePay(int lines, int combo) => 10 * lines * lines * Mathf.Max(1, combo);
 
         /// <summary>How many rows and columns would fill up with these cells placed here.</summary>
         int LinesFrom(Vector2Int[] cells, int ox, int oy)
@@ -319,17 +339,8 @@ namespace Tapzy.Games.BlockFit
         void PickUp()
         {
             wobbleLeft = 0f;
-            var best = -1;
-            var bestDist = PickRadius;
-            for (var i = 0; i < tray.Length; i++)
-            {
-                if (tray[i] == null) continue;
-                var d = Vector2.Distance(PointerDownPos, new Vector2(SlotX[i], TrayY));
-                if (d > bestDist) continue;
-                best = i;
-                bestDist = d;
-            }
-            if (best < 0) return;
+            var best = System.Array.FindIndex(SlotX, x => Mathf.Abs(PointerDownPos.x - x) <= (SlotX[1] - SlotX[0]) * 0.5f);
+            if (best < 0 || tray[best] == null || PointerDownPos.y > TrayY + SlotH * 0.5f + 10f) return;
             dragging = best;
             tray[best].node.SetAsLastSibling();
             Sfx.Play(Cue.Select, 0.55f, 1.1f);
@@ -451,8 +462,7 @@ namespace Tapzy.Games.BlockFit
             if (!ClearLines(mid, p.color))
             {
                 Pop("+" + p.cells.Length, mid, p.color, 48);
-                if (combo >= 2) BreakCombo(); // a combo break fades quietly
-                combo = 0;
+                combo = 0; // the meter says so, quietly
             }
             if (tray[0] == null && tray[1] == null && tray[2] == null)
             {
@@ -467,7 +477,7 @@ namespace Tapzy.Games.BlockFit
                 if (t != null && FitsAnywhere(t.cells)) return;
             gameOver = true;
             endTimer = GreyTime;
-            Say("No room!", new Vector2(0f, TrayY + 200f), Theme.Bad, 80, must: true);
+            Say("No room!", GridCentre, Theme.Bad, 110, must: true);
             Sfx.Play(Cue.Error, 0.8f, 0.8f);
             Haptics.Medium();
         }
@@ -524,7 +534,7 @@ namespace Tapzy.Games.BlockFit
             }
 
             combo++;
-            var points = 10 * lines * lines * Mathf.Max(1, combo);
+            var points = LinePay(lines, combo);
             Score += points;
             Haptics.Medium();
             // a sweep that rises with the lines cleared, and a stinger that climbs with the combo
@@ -532,7 +542,8 @@ namespace Tapzy.Games.BlockFit
             Flash(Color.white, 0.12f);
             if (combo >= 2) Sfx.Play(Cue.PowerUp, 0.5f, 0.85f + 0.1f * Mathf.Min(combo, 8), false);
             Pop("+" + points, where + new Vector2(0f, 60f), Theme.Text, 84 + 14 * Mathf.Min(lines, 4), 0.9f);
-            if (combo >= 2) ShowCombo(combo, "Combo ");
+            meter.Tick(0f, combo, -1);
+            Burst(meter.Newest, meter.Colour, 8 + 2 * Mathf.Min(combo, 6), 420f, 20f, 0.5f);
             comboPunchLocal = 1f;
 
             if (lines >= 2 || combo >= 3)
@@ -816,6 +827,7 @@ namespace Tapzy.Games.BlockFit
                 p.w = Mathf.Max(p.w, c.x + 1);
                 p.h = Mathf.Max(p.h, c.y + 1);
             }
+            p.rest = Mathf.Min(LargestInTray, (SlotW - 26f) / (p.w * Pitch), (SlotH - 30f) / (p.h * Pitch));
             p.node = Ui.Node(Field, "Piece", pos, new Vector2(p.w * Pitch, p.h * Pitch));
             p.node.SetScale(0f); // grows into its slot
             foreach (var c in cells)
