@@ -6,6 +6,7 @@
         "Tapzy.Contract",
         "Tapzy.Core",
         "Tapzy.GameKit",
+        "Tapzy.Games.BladeSpin",
         "Tapzy.Games.Carrom",
         "Tapzy.Games.Pool",
         "Tapzy.UI",

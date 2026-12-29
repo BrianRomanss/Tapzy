@@ -470,7 +470,7 @@ namespace Tapzy.Tests
         [UnityTest, Timeout(60000)]
         public IEnumerator BladeSpinBossBreaksApartAndPlayGoesOn()
         {
-            foreach (var art in new[] { "blade_log_oak", "blade_log_birch", "blade_log_stone", "blade_log_boss", "blade_metal", "blade_grip",
+            foreach (var art in new[] { "blade_log_oak", "blade_log_birch", "blade_log_stone", "blade_boss_1", "blade_metal", "blade_grip",
                 "blade_apple", "blade_apple_half", "blade_glow", "bg_blade_spin", "tile_blade_spin" })
                 Assert.IsTrue(Tapzy.UI.Art.Has(art), art);
 
@@ -487,7 +487,7 @@ namespace Tapzy.Tests
             Call(game, "DevStage", 5, 3);
             Assert.IsTrue(Read<bool>(game, "boss"));
             var face = Read<UnityEngine.UI.Image>(game, "face");
-            Assert.AreEqual("blade_log_boss", face.sprite.name);
+            Assert.AreEqual("blade_boss_1", face.sprite.name);
 
             var before = ScoreOf(game);
             Call(game, "ClearStage");
