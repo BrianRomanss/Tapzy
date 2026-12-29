@@ -81,15 +81,12 @@ namespace Tapzy.GameKit
         /// <param name="pawn">The art of the pawn that stands before each card's info line.</param>
         protected void BuildTable(int[] corner, string goal, string pawn)
         {
-            var sign = Kit.Plate(HudRoot, Theme.Inset, new Vector2(-220f, -106f), new Vector2(600f, 96f), 40f, Ui.Top, 0f, false);
-            Kit.Draw(sign.transform, Icon.Trophy, new Vector2(-244f, 2f), 82f);
-            Ui.FitLine(Kit.Strong(sign.transform, goal, 37, Theme.Text, new Vector2(42f, 1f), new Vector2(480f, 54f)), 24);
+            GoalSign(goal, -220f, 600f);
 
             seatCards = new SeatCard[corner.Length];
             for (var p = 0; p < corner.Length; p++) seatCards[p] = BuildCard(p, corner, pawn);
 
-            statusPill = Kit.Shape(Field, Theme.Dark.Alpha(0.55f), StatusPos, new Vector2(700f, 80f), 40f).rectTransform;
-            status = Ui.Label(statusPill, "", 48, Theme.Text, Vector2.zero, new Vector2(660f, 76f), bold: true);
+            BuildStatus(StatusPos);
 
             dieTint = Looks.Dice(SkinOf("Dice"), SkinColour("Dice"));
             dieAt = dieFrom = seatCards[0].die;
@@ -105,6 +102,22 @@ namespace Tapzy.GameKit
             Looks.Gems(SkinOf("Dice"), diceBox.transform, SkinColour("Dice") ?? Color.white, 150f);
             ShowDie(6);
             BuildEmoteBar(ThumbRow);
+        }
+
+        /// <summary>What wins, in a few words, in the top row beside the pause button.</summary>
+        protected void GoalSign(string goal, float x, float width)
+        {
+            var sign = Kit.Plate(HudRoot, Theme.Inset, new Vector2(x, -106f), new Vector2(width, 96f), 40f, Ui.Top, 0f, false);
+            Kit.Draw(sign.transform, Icon.Trophy, new Vector2(56f - width * 0.5f, 2f), 82f);
+            Ui.FitLine(Kit.Strong(sign.transform, goal, 37, Theme.Text, new Vector2(42f, 1f), new Vector2(width - 120f, 54f)), 24);
+        }
+
+        /// <summary>A small "CPU" under a bot's face.</summary>
+        protected void CpuTag(Transform face, int seat, float size)
+        {
+            if (!seatNames[seat].EndsWith(" (CPU)")) return;
+            var tag = Kit.Plate(face, Theme.Inset, new Vector2(0f, -size * 0.56f), new Vector2(86f, 40f), 999f, null, 0f, false);
+            Kit.Strong(tag.transform, "CPU", 25, Theme.Text, new Vector2(0f, 1f), new Vector2(80f, 34f), TextAnchor.MiddleCenter);
         }
 
         /// <summary>One card per player at their corner of the board; alone on its side, a card takes the whole width.</summary>
@@ -127,11 +140,7 @@ namespace Tapzy.GameKit
             card.face = at + face;
             card.badge = new PlayerBadge(card.node, face, 100f);
             SeatFace(card.badge.Face, p, Vector2.zero, 100f);
-            if (seatNames[p].EndsWith(" (CPU)"))
-            {
-                var tag = Kit.Plate(card.badge.Face, Theme.Inset, new Vector2(0f, -56f), new Vector2(86f, 40f), 999f, null, 0f, false);
-                Kit.Strong(tag.transform, "CPU", 25, Theme.Text, new Vector2(0f, 1f), new Vector2(80f, 34f), TextAnchor.MiddleCenter);
-            }
+            CpuTag(card.badge.Face, p, 100f);
 
             var slot = new Vector2(half - 88f, 3f);
             card.die = at + slot;
@@ -152,13 +161,21 @@ namespace Tapzy.GameKit
             return card;
         }
 
+        /// <summary>The line that says what is going on. See <see cref="Status"/>.</summary>
+        protected void BuildStatus(Vector2 at, float height = 80f, int size = 48, float shade = 0.55f)
+        {
+            statusPill = Kit.Shape(Field, Theme.Dark.Alpha(shade), at, new Vector2(700f, height), height * 0.5f).rectTransform;
+            status = Ui.Label(statusPill, "", size, Theme.Text, Vector2.zero, new Vector2(900f, height - 4f), bold: true);
+            statusPill.Show(false);
+        }
+
         /// <summary>The line under the cards. <paramref name="ask"/>: it asks this phone's player for something, so it pulses.</summary>
         protected void Status(string text, bool ask = false)
         {
             status.text = text;
             prompting = ask;
             statusPill.Show(text.Length > 0);
-            if (text.Length > 0) statusPill.sizeDelta = new Vector2(Mathf.Clamp(Ui.WidthOf(status) + 90f, 300f, 1000f), 80f);
+            if (text.Length > 0) statusPill.sizeDelta = new Vector2(Mathf.Clamp(Ui.WidthOf(status) + 90f, 300f, 1000f), statusPill.sizeDelta.y);
         }
 
         // ---------- the dice ----------

@@ -27,9 +27,9 @@ namespace Tapzy.Games.Carrom
     /// minus 20 per foul.
     ///
     /// Look pass (Dec 2026, after the reference videos): the camera looks straight down on a deep-blue
-    /// spotlight, both players sit at the top (green glow and timer ring on whoever shoots, their tally,
-    /// queen badge), a striker slider at the bottom lights up on your turn, the power arrow turns
-    /// yellow to orange to red, and the big moments are banners: COMBO SHOT!, Foul, Queen covered!, YOU WIN.
+    /// spotlight, both players sit at the top on cards (<see cref="VersusCard"/>: the turn clock round the face, nine
+    /// places that fill with pocketed coins, points, the queen), a striker slider under the thumb lights up on your turn,
+    /// the power arrow turns yellow to orange to red, and the big moments are banners: COMBO SHOT!, Foul, Queen covered!, YOU WIN.
     /// </summary>
     [MiniGame("carrom", "Tapzy Carrom", Kind = "Board", Colour = "FF8F2B", Order = 5, DiamondLimit = 5, PassAndPlay = true, Online = true,
         MaxScorePerSecond = 3f, ScoreBase = 700f, MinDuration = 20f, MissionScore = 200)]
@@ -38,12 +38,13 @@ namespace Tapzy.Games.Carrom
         const float TurnSeconds = 20f;
         const int IdleLimit = 3;            // turns the player may sleep through against a bot before forfeiting
         const float MatchSeconds = 300f;    // Quick mode: the most points when the clock runs out
-        const float BoardFieldY = 30f;      // where the board's centre sits on the 1080 x 1920 field
+        const float BoardFieldY = 18f;      // where the board's centre sits on the 1080 x 1920 field
         const float BoardFieldWidth = 1056f;
         const float CameraElevation = 89.5f; // degrees above the board: straight down, so the board reads flat
-        const float PlayersY = 705f;        // the two player panels above the board
-        const float SliderY = -640f;        // the striker slider under the board
-        const float SliderHalf = 360f;
+        const float CardsY = 682f, CardW = 510f, CardH = 184f; // the two player cards above the board
+        const float StatusY = -580f;
+        const float SliderY = -726f;        // the striker slider, where the thumb rests
+        const float SliderHalf = 400f;
         const float CameraDistance = 30f; // far back with a narrow lens, so the board barely shows perspective
         const float SlideBand = 0.5f;       // presses this close to your baseline slide the striker
 
@@ -83,11 +84,13 @@ namespace Tapzy.Games.Carrom
         readonly List<Image> aimDots = new List<Image>();
         Image ghost, powerBack, powerRing, powerArrow, powerTip;
         readonly Image[] queenBadge = new Image[2];
-        readonly PlayerBadge[] badges = new PlayerBadge[2];
-        readonly Text[] nameText = new Text[2], tallyText = new Text[2];
-        Text status;
+        readonly VersusCard[] cards = new VersusCard[2];
+        readonly RectTransform[,] coins = new RectTransform[2, CarromTable.CoinsEach]; // on the cards, shown once pocketed
+        readonly Text[] pointsText = new Text[2];
+        readonly float[] cheer = new float[2]; // a player's newest coin jumps
         // the striker slider
-        Image sliderBar, sliderThumb;
+        RectTransform sliderThumb;
+        CanvasGroup sliderFade;
         bool sliderDrag;
         float queenPunch;
         float devPower; // screenshot tool only: hold an aim on screen
@@ -142,20 +145,11 @@ namespace Tapzy.Games.Carrom
             match.Timer.WarningTick += s =>
             {
                 if (!LocalTurn) return;
-                badges[turn].Beat();
+                cards[turn].badge.Beat();
                 Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
             };
             SetSeats(names, SideColours);
-            for (var i = 0; i < 2; i++)
-            {
-                nameText[i].text = names[i];
-                SeatFace(badges[i].Face, i, Vector2.zero, 124f);
-                // a coin at its corner shows which colour the player pockets
-                var coin = new Vector2(i == 0 ? 46f : -46f, -46f);
-                Kit.Dot(badges[i].Face, Theme.Outline, coin, 60f);
-                Kit.Dot(badges[i].Face, SeatColour(i), coin, 50f);
-                Kit.Dot(badges[i].Face, SeatColour(i) * 0.82f, coin, 26f);
-            }
+            BuildCards();
             ShowTally();
             match.Start(0);
             Draw(0f);
@@ -255,33 +249,63 @@ namespace Tapzy.Games.Carrom
             powerTip.SetRot(45f);
             powerArrow.Show(false);
 
-            // the players, side by side above the board: avatar, name, pocketed count, queen badge
+            BuildStatus(new Vector2(0f, StatusY), 76f, 46);
+
+            // the striker slider: drag it to move the striker along your line
+            var slider = Ui.Node(Field, "Slider", new Vector2(0f, SliderY), new Vector2(1000f, 130f));
+            sliderFade = slider.gameObject.AddComponent<CanvasGroup>();
+            Kit.Plate(slider, Theme.Hex("A9692C"), Vector2.zero, new Vector2(SliderHalf * 2f + 190f, 108f), 54f, null, 10f);
+            Kit.Shape(slider, Theme.Hex("5C3412"), new Vector2(0f, 4f), new Vector2(SliderHalf * 2f + 40f, 26f), 13f);
+            foreach (var side in new[] { -1f, 1f })
+            {
+                var arrow = Ui.Box(slider, Theme.Hex("FFE2A8"), new Vector2(side * (SliderHalf + 58f), 4f), new Vector2(30f, 38f), null, false);
+                arrow.sprite = Tapzy.UI.Shapes.Pointer;
+                arrow.SetRot(side * 90f);
+            }
+            sliderThumb = Ui.Node(slider, "Thumb", Vector2.zero, Vector2.one * 124f);
+            Kit.Dot(sliderThumb, Theme.Outline, Vector2.zero, 124f);
+            var skin = SkinOf("Striker");
+            var face = Ui.Box(sliderThumb, skin == "gold_striker" ? Theme.Hex("FFD966") : Color.white, Vector2.zero, Vector2.one * 114f, null, false);
+            face.sprite = Art.Get("skin_carrom_striker" + (skin == Looks.Month ? "_" + Looks.Month : ""));
+        }
+
+        /// <summary>The players, side by side above the board, and what wins in the top row.</summary>
+        void BuildCards()
+        {
+            // the clock has the left end of the top row, except online, where there is none
+            if (TimeLimit > 0f) GoalSign("First to pocket all 9", 32f, 640f);
+            else GoalSign("First to pocket all 9", -220f, 600f);
             for (var seat = 0; seat < 2; seat++)
             {
                 var side = seat == 0 ? -1f : 1f;
-                var at = new Vector2(side * 420f, PlayersY);
-                badges[seat] = new PlayerBadge(Field, at, 124f);
-
-                var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
-                var textX = side * 195f;
-                nameText[seat] = Ui.Label(Field, "", 34, Theme.Text, new Vector2(textX, PlayersY + 40f), new Vector2(270f, 48f), align, null, true);
-                Ui.Fit(nameText[seat], 22);
-                tallyText[seat] = Ui.Label(Field, "", 30, Theme.TextDim, new Vector2(textX, PlayersY - 12f), new Vector2(270f, 44f), align);
-                Ui.Fit(tallyText[seat], 20);
-                queenBadge[seat] = Disc(new Vector2(side * 300f, PlayersY - 70f), 46f, Theme.Hex("D32F2F"));
-                var crown = Ui.Box(queenBadge[seat].transform, Theme.Coin, new Vector2(0f, 1f), new Vector2(28f, 22f), null, false);
+                var card = cards[seat] = new VersusCard(Field, new Vector2(side * 263f, CardsY), new Vector2(CardW, CardH), seat == 1,
+                    ShortName(seat), SideColours[seat], 112f, 112f);
+                SeatFace(card.badge.Face, seat, Vector2.zero, 112f);
+                CpuTag(card.badge.Face, seat, 112f);
+                var chip = Kit.Shape(card.node, Theme.Inset, card.Aside(100f), new Vector2(100f, 54f), 27f);
+                pointsText[seat] = Kit.Strong(chip.transform, "", 30, Theme.Coin, new Vector2(0f, 1f), new Vector2(96f, 48f), TextAnchor.MiddleCenter);
+                // nine places, in the colour this player pockets; a coin drops into the next one
+                var size = card.Gap(CarromTable.CoinsEach) - 2f;
+                var rim = seat == 0 ? Theme.Hex("FFFFFF") : Theme.Hex("B9B2C6"); // a light rim, so black coins stand out too
+                for (var k = 0; k < CarromTable.CoinsEach; k++)
+                {
+                    var at = card.Spot(k, CarromTable.CoinsEach);
+                    Kit.Dot(card.node, Theme.Inset, at, size);
+                    Kit.Dot(card.node, rim.Alpha(0.3f), at, size * 0.36f);
+                    var coin = coins[seat, k] = Ui.Node(card.node, "Coin", at, Vector2.one * size);
+                    Kit.Dot(coin, rim, Vector2.zero, size);
+                    Kit.Dot(coin, SeatColour(seat), Vector2.zero, size - 6f);
+                    Kit.Dot(coin, seat == 0 ? Theme.Hex("C9A86A") : Theme.Hex("8A8396"), Vector2.zero, size * 0.5f);
+                    Kit.Dot(coin, SeatColour(seat), Vector2.zero, size * 0.5f - 5f);
+                    coin.Show(false);
+                }
+                // the queen, once covered, sits on her owner's face
+                queenBadge[seat] = Kit.Dot(card.badge.Face, Theme.Outline, new Vector2(-side * 48f, 46f), 62f);
+                Kit.Dot(queenBadge[seat].transform, Theme.Hex("E23B3B"), Vector2.zero, 52f);
+                var crown = Ui.Box(queenBadge[seat].transform, Theme.Coin, new Vector2(0f, 1f), new Vector2(34f, 27f), null, false);
                 crown.sprite = Tapzy.UI.Shapes.Crown;
                 queenBadge[seat].Show(false);
             }
-            status = Label("", new Vector2(0f, -552f), 50, Theme.Text, 1040f);
-
-            // the striker slider: drag it to move the striker along your line
-            sliderBar = Box(new Vector2(0f, SliderY), new Vector2(SliderHalf * 2f + 60f, 54f), Theme.Hex("8A5A2B"));
-            sliderBar.raycastTarget = false;
-            Ui.Box(sliderBar.transform, Theme.Hex("5C3A18"), Vector2.zero, new Vector2(SliderHalf * 2f + 20f, 18f));
-            sliderThumb = Disc(new Vector2(0f, SliderY), 84f, Theme.Hex("F4E6C4"));
-            Ui.Disc(sliderThumb.transform, Theme.Hex("E0873A"), Vector2.zero, 56f);
-            Ui.Disc(sliderThumb.transform, Theme.Hex("F4E6C4"), Vector2.zero, 30f);
         }
 
         /// <summary>First the slider, then the shot.</summary>
@@ -289,11 +313,11 @@ namespace Tapzy.Games.Carrom
         {
             lesson = default;
             if (phase != Phase.Aim || !LocalTurn) return false;
-            var thumb = sliderThumb.GetPos();
+            var thumb = new Vector2(sliderThumb.GetPos().x, SliderY);
             var striker = WorldToField(cam, World(table.StrikerPiece.pos));
             lesson = !placed
-                ? new Lesson { move = HandMove.Drag, from = thumb, to = thumb + new Vector2(thumb.x > 0f ? -230f : 230f, 0f), line = "Slide to place the striker", at = new Vector2(0f, -885f) }
-                : new Lesson { move = HandMove.Drag, from = striker, to = striker + new Vector2(-50f, -230f), line = "Pull back, then let go", at = new Vector2(0f, -780f) };
+                ? new Lesson { move = HandMove.Drag, from = thumb, to = thumb + new Vector2(thumb.x > 0f ? -230f : 230f, 0f), line = "Slide to place the striker", at = new Vector2(0f, StatusY) }
+                : new Lesson { move = HandMove.Drag, from = striker, to = striker + new Vector2(-50f, -230f), line = "Pull back, then let go", at = new Vector2(0f, -872f) };
             return true;
         }
 
@@ -309,8 +333,13 @@ namespace Tapzy.Games.Carrom
             for (var seat = 0; seat < 2; seat++)
             {
                 var n = table.Pocketed[CarromTable.ColourOf(seat)];
-                var pts = table.Points(seat);
-                tallyText[seat].text = n + "/" + CarromTable.CoinsEach + " coins  ·  " + pts + " pts";
+                for (var k = 0; k < CarromTable.CoinsEach; k++)
+                {
+                    if (k == n - 1 && !coins[seat, k].gameObject.activeSelf) cheer[seat] = 1f;
+                    coins[seat, k].Show(k < n);
+                    coins[seat, k].SetScale(1f);
+                }
+                pointsText[seat].text = table.Points(seat) + " pts";
                 var had = queenBadge[seat].gameObject.activeSelf;
                 queenBadge[seat].Show(table.QueenOwner == seat);
                 if (!had && table.QueenOwner == seat) queenPunch = 1f; // the queen locks in with a pop
@@ -332,9 +361,10 @@ namespace Tapzy.Games.Carrom
             if (Mode.play == GameMode.PassAndPlay) yawTarget = turn == 0 ? 0f : 180f;
 
             var player = match.CurrentPlayer;
+            string words;
             if (player.Kind == SeatKind.Local)
             {
-                status.text = Mode.play == GameMode.PassAndPlay ? names[turn] + ": your shot" : t.Again ? "Shoot again!" : "Your turn!";
+                words = Mode.play == GameMode.PassAndPlay ? names[turn] + ": your shot" : t.Again ? "Shoot again!" : "Your turn!";
                 if (match.NeedsHandOff) PassTo(names[turn], BoardFieldY);
                 else if (!t.Again)
                 {
@@ -345,7 +375,7 @@ namespace Tapzy.Games.Carrom
             }
             else
             {
-                status.text = player.Name + " is aiming";
+                words = ShortName(turn) + " is aiming";
                 if (player is BotPlayer<Shot> bp)
                 {
                     // decided now so the bot can be seen lining it up; the board cannot change while it thinks.
@@ -360,8 +390,8 @@ namespace Tapzy.Games.Carrom
                     bp.ThinkTime = _ => hand.Duration;
                 }
             }
-            if (table.QueenPending == turn) status.text = "Cover the queen!";
-            status.color = turn == MySeat ? Theme.Text : Theme.TextDim;
+            if (table.QueenPending == turn) words = "Cover the queen!";
+            Status(words);
         }
 
         Shot BotShot(Bot bot)
@@ -408,7 +438,7 @@ namespace Tapzy.Games.Carrom
             strikerShownX = table.StrikerPiece.pos.x;
             phase = Phase.Moving;
             potsThisShot = 0;
-            status.text = "";
+            Status("");
             // the flick: a sharp clack, harder on a strong shot, and the board jolts on a big break
             var power = PowerOf(shot.vel);
             Sfx.Play(Cue.Clack, 0.5f + 0.5f * power, 0.8f + 0.3f * power);
@@ -660,7 +690,7 @@ namespace Tapzy.Games.Carrom
             match.Stop();
             timer = 2.4f;
             won = winner == MySeat;
-            status.text = "";
+            Status("");
             HideAim();
             // a win (or a pass-and-play winner) gets the gold banner and confetti; a loss or a draw a quiet strip
             var celebrate = won || (Mode.play == GameMode.PassAndPlay && winner >= 0);
@@ -863,25 +893,23 @@ namespace Tapzy.Games.Carrom
 
             // whose turn: a green glow and a ring that drains, thumping red in the last five seconds
             queenPunch = Mathf.Max(0f, queenPunch - dt * 2.5f);
+            var myShot = phase == Phase.Aim && LocalTurn;
             for (var seat = 0; seat < 2; seat++)
             {
                 var active = seat == turn && phase != Phase.Over;
                 var waiting = active && match.WaitingForMove;
-                badges[seat].Tick(active, waiting ? match.Timer.Fraction : 1f, waiting && match.Timer.Warning, dt, Elapsed);
-                nameText[seat].color = active ? Theme.Text : Theme.TextDim;
+                cards[seat].Tick(active, waiting ? match.Timer.Fraction : 1f, waiting && match.Timer.Warning, dt, Elapsed);
+                cheer[seat] = Mathf.Max(0f, cheer[seat] - dt * 2f);
+                var n = table.Pocketed[CarromTable.ColourOf(seat)];
+                if (n > 0 && n <= CarromTable.CoinsEach) coins[seat, n - 1].SetScale(1f + 0.9f * cheer[seat]);
                 queenBadge[seat].SetScale(1f + 0.5f * queenPunch);
             }
 
             // the slider follows the striker: lit wood on your turn, dimmed otherwise
-            if (sliderThumb != null)
-            {
-                var mine = phase == Phase.Aim && LocalTurn;
-                var x = strikerShownX / CarromTable.BaseHalf * SliderHalf;
-                x *= ScreenSign;
-                sliderThumb.SetPos(Mathf.Clamp(x, -SliderHalf, SliderHalf), SliderY);
-                sliderBar.color = mine ? Theme.Hex("C8873A") : Theme.Hex("5A4A3E").Alpha(0.6f);
-                sliderThumb.color = Theme.Hex("F4E6C4").Alpha(mine ? 1f : 0.45f);
-            }
+            var x = strikerShownX / CarromTable.BaseHalf * SliderHalf * ScreenSign;
+            sliderThumb.SetPos(Mathf.Clamp(x, -SliderHalf, SliderHalf), 4f);
+            sliderThumb.SetScale(sliderDrag ? 1.12f : 1f);
+            sliderFade.alpha = Mathf.MoveTowards(sliderFade.alpha, myShot ? 1f : 0.4f, dt * 4f);
 
             for (var i = fx.Count - 1; i >= 0; i--)
             {

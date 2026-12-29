@@ -27,8 +27,8 @@ namespace Tapzy.Games.Pool
     /// +30 for a bank, 300 for winning, minus 20 per foul.
     ///
     /// Look pass (Dec 2026, after the reference videos): a dark navy room with a pool of light under the
-    /// table, both players at the top with a green glow and timer ring on whoever shoots and seven ball
-    /// slots each (their group, potted ones greyed), a rail under the table where potted balls roll in,
+    /// table, both players at the top on cards (<see cref="VersusCard"/>: the turn clock round the face, seven ball
+    /// places for their group, potted ones greyed), a rail under the table where potted balls roll in,
     /// controls that dim on the opponent's turn, and banners: "You are Stripes!", fouls ("Nova potted the
     /// cue ball", ball in hand), COMBO, Clean break, You Win (with an award toast). The default cloth stays
     /// green: blue is the Royal Blue skin sold in the shop.
@@ -43,7 +43,8 @@ namespace Tapzy.Games.Pool
         const float TableFieldY = -52f;
         const float TableFieldWidth = 900f;  // the table's short side, rails included
         const float TableFieldHeight = 1620f;
-        const float PlayersY = 850f;         // the two player panels above the table
+        const float CardsY = 859f, CardH = 162f; // the two player cards above the table
+        const float StatusY = -836f;         // on the wood at the near end of the table
         const float RailY = -907f;           // the potted-ball rail under the table
         const float RailHalf = 330f, RailBall = 44f;
         const float CameraElevation = 89.5f; // straight down, so the table is as big as its slot
@@ -57,7 +58,7 @@ namespace Tapzy.Games.Pool
         const float WheelDegreesPerUnit = 8f / 1080f, WheelRidgeGap = 54f;
         // drags this close to the cue ball are ignored: the angle swings wildly there
         const float AimDeadZone = PoolTable.R * 2.5f;
-        const float SpinSize = 80f;
+        const float SpinSize = 84f;
         const float SpinReach = 60f; // finger travel for full spin: wider than the small icon, so it stays easy to set
 
         string tableSkin = "classic_green", cueSkin = "classic";
@@ -92,15 +93,15 @@ namespace Tapzy.Games.Pool
         // screen
         readonly List<Image> lines = new List<Image>(), wheelRidges = new List<Image>();
         Image ghost, pocketGlow, sliderFill, sliderKnob, spinDot, placeHint;
-        readonly PlayerBadge[] badges = new PlayerBadge[2];
+        readonly VersusCard[] cards = new VersusCard[2];
         bool aimed; // the player has turned the cue once, so the teaching hand moves on to the power slider
-        readonly Text[] nameText = new Text[2], tallyText = new Text[2];
-        Text status;
+        readonly Text[] tallyText = new Text[2];
         // the look pass: seven ball slots per player, the potted-ball rail, the controls that dim
         readonly Image[,] slots = new Image[2, 7];
         readonly List<(Image img, float x)> railBalls = new List<(Image, float)>();
-        readonly List<Graphic> controls = new List<Graphic>();
-        float controlsLit = 1f;
+        CanvasGroup controls;
+        RectTransform bigSpin; // the cue ball large beside the finger while spin is set, as the finger hides the small one
+        Image bigSpinDot;
 
         /// <summary>The ball colours, by number (1-7 solids, 8 black, 9-15 the same colours striped).</summary>
         static readonly Color[] BallColours =
@@ -148,15 +149,11 @@ namespace Tapzy.Games.Pool
             match.Timer.WarningTick += s =>
             {
                 if (!LocalTurn) return;
-                badges[turn].Beat();
+                cards[turn].badge.Beat();
                 Sfx.Play(Cue.Tick, 0.6f, 1.2f, false);
             };
             SetSeats(names, SideColours);
-            for (var i = 0; i < 2; i++)
-            {
-                nameText[i].text = names[i];
-                SeatFace(badges[i].Face, i, Vector2.zero, 96f);
-            }
+            BuildCards();
             ShowTally();
             match.Start(0);
             Draw(0f);
@@ -193,7 +190,7 @@ namespace Tapzy.Games.Pool
                 Debug.LogError("Pool: no model set. Run Tapzy > Setup Project.");
                 return;
             }
-            models.Spotlight(world, Theme.Hex("1A3270"), Theme.Hex("060C22"), 44f, -1.2f); // a dark navy room, lit over the table
+            models.Spotlight(world, Theme.Hex("1A3270"), Theme.Hex("060C22"), 52f, -1.2f); // a dark navy room, lit over the table
             // the month's felt is pale and takes the month's gem colour, darker so the balls stand out
             var feltTint = tableSkin == Looks.Month ? SkinColour("Table")?.Shade(0.72f) : null;
             var felt = models.Material(models.Texture("pool_felt_" + tableSkin), 0.05f, 0f, feltTint);
@@ -240,56 +237,81 @@ namespace Tapzy.Games.Pool
             placeHint = Ring(Vector2.zero, 76f, Theme.Good);
             placeHint.Show(false);
 
+            // the controls down both sides, which dim together on the opponent's turn
+            var side = Ui.Node(Field, "Controls", Vector2.zero, new Vector2(Ui.W, Ui.H));
+            controls = side.gameObject.AddComponent<CanvasGroup>();
+
             // the power slider: pull the knob down, let go to shoot
             var mid = (SliderTop + SliderBottom) * 0.5f;
             var length = SliderTop.y - SliderBottom.y;
-            controls.Add(Box(mid, new Vector2(64f, length + 30f), Theme.Inset.Alpha(0.85f)));
-            sliderFill = Box(SliderTop, new Vector2(46f, 0f), Theme.Good);
+            Kit.Plate(side, Theme.Inset, mid, new Vector2(78f, length + 76f), 39f, null, 0f, false);
+            for (var i = 1; i < 10; i++) // a mark at every tenth, hotter further down
+                Kit.Shape(side, PowerColour(i / 10f).Alpha(0.55f), SliderTop + Vector2.down * (length * i / 10f), new Vector2(i == 5 ? 50f : 34f, 7f), 4f);
+            sliderFill = Kit.Shape(side, Theme.Good, SliderTop, new Vector2(46f, 46f), 23f);
             sliderFill.rectTransform.pivot = new Vector2(0.5f, 1f);
-            sliderKnob = Box(SliderTop, new Vector2(76f, 44f), Theme.Coin);
-            controls.Add(sliderKnob);
-            controls.Add(Ui.Label(Field, "POWER", 24, Theme.TextDim, SliderBottom + new Vector2(0f, -44f), new Vector2(140f, 34f), bold: true));
+            sliderKnob = Kit.Plate(side, Theme.Coin, SliderTop, new Vector2(88f, 66f), 24f);
+            for (var i = -1; i <= 1; i++) Kit.Shape(sliderKnob.transform, Theme.Hex("9A6A00"), new Vector2(0f, 5f + i * 12f), new Vector2(40f, 5f), 3f);
+            SideLabel(side, "POWER", SliderBottom + new Vector2(0f, -62f));
 
             // the fine-aim wheel: ridges roll with the finger
             var wheelMid = (WheelTop + WheelBottom) * 0.5f;
-            controls.Add(Box(wheelMid, new Vector2(64f, WheelTop.y - WheelBottom.y + 30f), Theme.Inset.Alpha(0.85f)));
+            Kit.Plate(side, Theme.Inset, wheelMid, new Vector2(78f, WheelTop.y - WheelBottom.y + 76f), 39f, null, 0f, false);
             for (var y = 0f; y < WheelTop.y - WheelBottom.y; y += WheelRidgeGap)
-                wheelRidges.Add(Box(WheelTop, new Vector2(46f, 8f), Theme.TextDim, false));
-            controls.Add(Ui.Label(Field, "FINE", 24, Theme.TextDim, WheelBottom + new Vector2(0f, -44f), new Vector2(140f, 34f), bold: true));
+                wheelRidges.Add(Kit.Shape(side, Theme.TextDim, WheelTop, new Vector2(46f, 9f), 5f));
+            SideLabel(side, "FINE", WheelBottom + new Vector2(0f, -62f));
 
             // the spin icon: a cue ball with a red dot where the cue will strike
-            controls.Add(Disc(SpinAt, SpinSize + 8f, Theme.Inset));
-            controls.Add(Disc(SpinAt, SpinSize, Theme.Hex("F7F3EA")));
-            spinDot = Disc(SpinAt, 22f, Theme.Hex("D7261E"));
-            controls.Add(spinDot);
-            controls.Add(Ui.Label(Field, "SPIN", 24, Theme.TextDim, SpinAt + new Vector2(0f, -64f), new Vector2(140f, 34f), bold: true));
+            Kit.Dot(side, Theme.Outline, SpinAt, SpinSize + 8f);
+            Kit.Dot(side, Theme.Hex("F7F3EA"), SpinAt, SpinSize);
+            spinDot = Kit.Dot(side, Theme.Hex("D7261E"), SpinAt, 24f);
+            SideLabel(side, "SPIN", SpinAt + new Vector2(0f, -66f));
+            bigSpin = Ui.Node(Field, "Big spin", SpinAt + new Vector2(250f, 170f), Vector2.one * 260f);
+            Kit.Dot(bigSpin, Theme.Outline, Vector2.zero, 260f);
+            Kit.Dot(bigSpin, Theme.Hex("F7F3EA"), Vector2.zero, 244f);
+            Kit.Shape(bigSpin, Theme.Outline.Alpha(0.12f), Vector2.zero, new Vector2(200f, 4f), 2f);
+            Kit.Shape(bigSpin, Theme.Outline.Alpha(0.12f), Vector2.zero, new Vector2(4f, 200f), 2f);
+            bigSpinDot = Kit.Dot(bigSpin, Theme.Hex("D7261E"), Vector2.zero, 58f);
+            bigSpin.Show(false);
 
-            // the players at the top: avatar with a green glow and timer ring, name, group, seven ball slots
-            // (on short screens the pause button shares this row, so both panels move left to clear it)
-            var scale = Mathf.Min(Screen.width / Ui.W, Screen.height / Ui.H);
-            var pauseBottom = Screen.height / scale * 0.5f + HudRoot.offsetMax.y - 170f;
-            var clear = pauseBottom > PlayersY + 75f;
-            for (var seat = 0; seat < 2; seat++)
-            {
-                var side = seat == 0 ? -1f : 1f;
-                var shift = clear ? 0f : seat == 0 ? -15f : -155f;
-                var at = new Vector2(side * 455f + shift, PlayersY);
-                badges[seat] = new PlayerBadge(Field, at, 96f);
-                var align = seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
-                nameText[seat] = Ui.Label(Field, "", 30, Theme.Text, new Vector2(side * 250f + shift, PlayersY + 40f), new Vector2(260f, 42f), align, null, true);
-                Ui.Fit(nameText[seat], 20);
-                tallyText[seat] = Ui.Label(Field, "", 22, Theme.TextDim, new Vector2(side * 250f + shift, PlayersY - 50f), new Vector2(260f, 32f), align);
-                for (var k = 0; k < 7; k++)
-                {
-                    var x = side * (370f - k * 38f) + shift;
-                    slots[seat, k] = Disc(new Vector2(x, PlayersY - 5f), 32f, Color.white.Alpha(0.12f));
-                }
-            }
-            status = Ui.Label(Field, "", 34, Theme.Text, new Vector2(0f, TableFieldY - TableFieldHeight * 0.5f + 45f), new Vector2(700f, 50f), bold: true);
+            BuildStatus(new Vector2(0f, StatusY), 56f, 37, 0.8f);
 
             // the rail under the table: potted balls roll in from the right and line up
             Box(new Vector2(0f, RailY), new Vector2(RailHalf * 2f + 40f, RailBall + 20f), Theme.Hex("3A1E14"));
             Box(new Vector2(0f, RailY), new Vector2(RailHalf * 2f + 16f, RailBall + 4f), Theme.Hex("140A06"));
+        }
+
+        /// <summary>Green, then yellow, then red as the shot gets harder.</summary>
+        static Color PowerColour(float power) =>
+            power < 0.5f ? Color.Lerp(Theme.Good, Theme.Coin, power * 2f) : Color.Lerp(Theme.Coin, Theme.Bad, power * 2f - 1f);
+
+        static void SideLabel(Transform parent, string text, Vector2 at) =>
+            Ui.FitLine(Kit.Strong(parent, text, 25, Theme.Text, at, new Vector2(80f, 34f), TextAnchor.MiddleCenter), 16);
+
+        /// <summary>
+        /// The players at the top. On short screens the pause button shares their row, so both cards are narrower and stand
+        /// left of it; on tall ones they have the whole width, and what wins stands in the row above.
+        /// </summary>
+        void BuildCards()
+        {
+            var scale = Mathf.Min(Screen.width / Ui.W, Screen.height / Ui.H);
+            var pauseBottom = Screen.height / scale * 0.5f + HudRoot.offsetMax.y - 170f;
+            var clear = pauseBottom > CardsY + CardH * 0.5f + 12f;
+            if (clear) GoalSign("Sink your group, then the 8", -220f, 600f);
+            var width = clear ? 510f : 437f;
+            for (var seat = 0; seat < 2; seat++)
+            {
+                var at = clear ? (seat == 0 ? -263f : 263f) : seat == 0 ? -307f : 146f;
+                var card = cards[seat] = new VersusCard(Field, new Vector2(at, CardsY), new Vector2(width, CardH), seat == 1,
+                    ShortName(seat), SideColours[seat], 94f);
+                SeatFace(card.badge.Face, seat, Vector2.zero, 94f);
+                CpuTag(card.badge.Face, seat, 94f);
+                for (var k = 0; k < 7; k++) slots[seat, k] = Kit.Dot(card.node, Color.clear, card.Spot(k, 7), card.Gap(7) - 3f);
+                // before the groups are dealt, and on the 8, words take the balls' place
+                var from = card.Spot(0, 7);
+                var to = card.Spot(6, 7);
+                tallyText[seat] = Kit.Strong(card.node, "", 30, Theme.Coin, (from + to) * 0.5f, new Vector2(Mathf.Abs(from.x - to.x) + 40f, 44f),
+                    seat == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight);
+            }
         }
 
         /// <summary>First aim, then the power slider.</summary>
@@ -328,42 +350,48 @@ namespace Tapzy.Games.Pool
             if (b.number == 0) return; // the cue ball comes back to the table
             var x = -RailHalf + RailBall * 0.5f + railBalls.Count * (RailBall + 2f);
             var img = Disc(new Vector2(RailHalf + 40f, RailY), RailBall, BallColour(b.number));
-            img.sprite = Tapzy.UI.Shapes.Ball;
-            if (b.number > 8) Ui.Box(img.transform, Color.white, Vector2.zero, new Vector2(RailBall, RailBall * 0.36f), null, false); // a stripe
-            Kit.Dot(img.transform, Color.white, Vector2.zero, RailBall * 0.42f);
+            DressBall(img, b.number);
             railBalls.Add((img, Mathf.Min(x, RailHalf - RailBall * 0.5f)));
         }
 
-        /// <summary>Each player's seven slots: their group's balls, potted ones greyed; the 8 when on it; empty while the table is open.</summary>
-        void ShowSlots()
+        /// <summary>Each player's seven places: their group's balls, potted ones greyed; the 8 when on it; empty while the table is open.</summary>
+        void ShowTally()
         {
             for (var seat = 0; seat < 2; seat++)
             {
                 var g = table.GroupOf[seat];
+                var eight = table.OnEight(seat);
+                tallyText[seat].text = g < 0 ? "Open table" : eight ? "On the 8!" : "";
+                // the words "On the 8!" stand beside the black ball
+                var at = (cards[seat].Spot(0, 7) + cards[seat].Spot(6, 7)) * 0.5f;
+                tallyText[seat].SetPos(at + new Vector2(eight ? (seat == 0 ? 1f : -1f) * (cards[seat].Gap(7) + 8f) : 0f, 0f));
                 for (var k = 0; k < 7; k++)
                 {
                     var slot = slots[seat, k];
-                    for (var c = slot.transform.childCount - 1; c >= 0; c--) Destroy(slot.transform.GetChild(c).gameObject);
-                    if (g < 0)
-                    {
-                        slot.sprite = Ui.Circle;
-                        slot.color = Color.white.Alpha(0.12f);
-                        continue;
-                    }
-                    var number = g == PoolTable.Solids ? k + 1 : k + 9;
+                    Ui.Clear(slot.transform);
+                    slot.Show(g >= 0 && (!eight || k == 0));
+                    if (g < 0) continue;
+                    var number = eight ? 8 : g == PoolTable.Solids ? k + 1 : k + 9;
                     var ball = table.Balls.Find(b => b.number == number);
-                    var down = ball == null || !ball.active;
-                    slot.sprite = Tapzy.UI.Shapes.Ball;
-                    slot.color = down ? Color.white.Alpha(0.12f) : BallColour(number);
-                    if (!down && number > 8) Ui.Box(slot.transform, Color.white, Vector2.zero, new Vector2(32f, 11f), null, false);
-                }
-                if (table.OnEight(seat))
-                {
-                    // on the 8: the black ball sits in the first slot
-                    slots[seat, 0].sprite = Tapzy.UI.Shapes.Ball;
-                    slots[seat, 0].color = BallColour(8);
+                    var down = !eight && (ball == null || !ball.active);
+                    if (!down) DressBall(slot, number);
+                    else
+                    {
+                        slot.sprite = Kit.Circle;
+                        slot.color = Theme.Inset;
+                    }
                 }
             }
+        }
+
+        /// <summary>Solids in their colour, stripes white with a band of it, and the white spot.</summary>
+        static void DressBall(Image ball, int number)
+        {
+            var size = ball.GetSize().x;
+            ball.sprite = Tapzy.UI.Shapes.Ball;
+            ball.color = number > 8 ? Color.white : BallColour(number);
+            if (number > 8) Kit.Shape(ball.transform, BallColour(number), Vector2.zero, new Vector2(size * 0.95f, size * 0.56f), size * 0.12f);
+            Kit.Dot(ball.transform, Color.white, Vector2.zero, size * 0.36f);
         }
 
         Image Ring(Vector2 pos, float size, Color colour)
@@ -371,18 +399,6 @@ namespace Tapzy.Games.Pool
             var img = Disc(pos, size, colour);
             img.sprite = Kit.RingSprite;
             return img;
-        }
-
-        void ShowTally()
-        {
-            for (var seat = 0; seat < 2; seat++)
-            {
-                var g = table.GroupOf[seat];
-                tallyText[seat].text = g < 0 ? "Open table"
-                    : table.OnEight(seat) ? "On the 8!"
-                    : (g == PoolTable.Solids ? "Solids" : "Stripes") + " · " + table.Remaining(g) + " left";
-            }
-            ShowSlots();
         }
 
         // ---------- turns ----------
@@ -415,7 +431,7 @@ namespace Tapzy.Games.Pool
             }
             else
             {
-                text = player.Name + " is aiming";
+                text = ShortName(turn) + " is aiming";
                 if (player is BotPlayer<Shot> bp)
                 {
                     botPlan = Plan(turn, bp.Bot);
@@ -434,7 +450,7 @@ namespace Tapzy.Games.Pool
             if (table.Breaking) text = player.Kind == SeatKind.Local ? "Break! Place the cue ball, then shoot" : text;
             else if (table.BallInHand && player.Kind == SeatKind.Local) text = "Ball in hand: drag the cue ball";
             else if (table.OnEight(turn) && player.Kind == SeatKind.Local) text = "On the 8: tap a pocket to call it";
-            status.text = text;
+            Status(text);
             ShowTally();
         }
 
@@ -491,7 +507,7 @@ namespace Tapzy.Games.Pool
             phase = Phase.Strike;
             strikeLeft = 0.09f;
             HideGuide();
-            status.text = "";
+            Status("");
         }
 
         void Strike()
@@ -771,7 +787,7 @@ namespace Tapzy.Games.Pool
             match.Stop();
             timer = 2.8f;
             won = winner == MySeat;
-            status.text = "";
+            Status("");
             HideGuide();
             var line = winner >= 0 && message.Contains("8") ? WinText(winner) : message;
             var celebrate = won || (Mode.play == GameMode.PassAndPlay && winner >= 0);
@@ -939,10 +955,13 @@ namespace Tapzy.Games.Pool
             // the power slider follows the pull
             var shown = phase == Phase.Aim ? power : 0f;
             var length = SliderTop.y - SliderBottom.y;
-            sliderFill.SetSize(46f, length * shown);
-            sliderFill.color = Color.Lerp(Theme.Good, Theme.Bad, shown);
+            sliderFill.Show(shown > 0.04f); // until then the knob covers it
+            sliderFill.SetSize(46f, Mathf.Max(46f, length * shown));
+            sliderFill.color = PowerColour(shown);
             sliderKnob.SetPos(SliderTop.x, SliderTop.y - length * shown);
             spinDot.SetPos(SpinAt + spin * (SpinSize * 0.38f));
+            bigSpin.Show(drag == Drag.Spin);
+            bigSpinDot.SetPos(spin * 244f * 0.38f);
 
             // the fine-aim wheel's ridges roll round, fading at the ends like a drum
             var wheelLength = WheelTop.y - WheelBottom.y;
@@ -981,15 +1000,12 @@ namespace Tapzy.Games.Pool
             {
                 var active = seat == turn && phase != Phase.Over;
                 var waiting = active && match.WaitingForMove;
-                badges[seat].Tick(active, waiting ? match.Timer.Fraction : 1f, waiting && match.Timer.Warning, dt, Elapsed);
-                nameText[seat].color = active ? Theme.Text : Theme.TextDim;
+                cards[seat].Tick(active, waiting ? match.Timer.Fraction : 1f, waiting && match.Timer.Warning, dt, Elapsed);
             }
 
             // the power slider, fine wheel and spin ball are bright on your turn and dimmed on the opponent's
             var lit = phase == Phase.Aim && LocalTurn ? 1f : 0.35f;
-            controlsLit = Mathf.MoveTowards(controlsLit, lit, dt * 3f);
-            foreach (var g in controls)
-                if (g != null) g.canvasRenderer.SetAlpha(controlsLit);
+            controls.alpha = Mathf.MoveTowards(controls.alpha, lit, dt * 3f);
 
             // potted balls roll along the rail to their place
             for (var i = 0; i < railBalls.Count; i++)
