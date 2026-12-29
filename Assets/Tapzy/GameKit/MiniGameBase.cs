@@ -96,6 +96,8 @@ namespace Tapzy.GameKit
         /// pays by <see cref="Tier"/> instead of by the score.
         /// </summary>
         protected bool OwnWin { get; set; }
+        /// <summary>The run went on after its one revive, so it pays coins only.</summary>
+        protected bool Continued => continueUsed;
 
         /// <summary>
         /// The rule set this round plays, an index into [MiniGame] Variants. Board games get it from the

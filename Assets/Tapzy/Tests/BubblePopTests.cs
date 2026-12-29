@@ -8,6 +8,7 @@ using Tapzy.GameKit;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 namespace Tapzy.Tests
 {
@@ -17,20 +18,34 @@ namespace Tapzy.Tests
         const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Instance;
         const int Bomb = -2, Stone = -5;
 
+        static readonly string[] Keys = { "tapzy_bubble_level", "tapzy_bubble_stars", "tapzy_bubble_paid", "tapzy_bubble_shown", "tapzy_variant_bubble_burst" };
+
         MiniGameBase game;
         Type type;
         GameResult? result;
 
-        IEnumerator Load()
+        [SetUp, TearDown]
+        public void Forget()
+        {
+            foreach (var key in Keys) PlayerPrefs.DeleteKey(key);
+        }
+
+        /// <summary>Opens the game on its map, with level 5 as the furthest one and room for five diamonds today.</summary>
+        IEnumerator OpenMap(int next = 5, int diamondsLeft = 5)
         {
             result = null;
-            PlayerPrefs.SetInt("tapzy_bubble_level", 5);
-            Round.Begin("bubble_burst", 31, RoundMode.Solo, r => result = r, () => { });
+            PlayerPrefs.SetInt("tapzy_bubble_level", next);
+            Round.Begin("bubble_burst", 31, RoundMode.Solo, r => result = r, () => { }, diamondsLeft: diamondsLeft);
             SceneManager.LoadScene("Game_BubbleBurst");
             yield return null;
             yield return null;
             game = UnityEngine.Object.FindFirstObjectByType<MiniGameBase>();
             type = game.GetType();
+        }
+
+        IEnumerator Load()
+        {
+            yield return OpenMap();
             typeof(MiniGameBase).GetMethod("Build", Any).Invoke(game, new object[] { 0 }); // Levels
             typeof(MiniGameBase).GetMethod("CloseOverlay", Any).Invoke(game, null);
             var state = typeof(MiniGameBase).GetField("state", Any);
@@ -164,6 +179,131 @@ namespace Tapzy.Tests
             Assert.IsTrue(result.Value.ownWin);
             Assert.AreEqual(2, result.Value.tier, "three stars pay two diamonds");
             Assert.AreEqual(5, PlayerPrefs.GetInt("tapzy_bubble_level") - 1, "the next level is unlocked");
+        }
+
+        // ----- the map -----
+
+        static GameObject Find(string name)
+        {
+            foreach (var t in UnityEngine.Object.FindObjectsByType<RectTransform>(FindObjectsSortMode.None)) if (t.name == name) return t.gameObject;
+            return null;
+        }
+
+        static void Tap(string name)
+        {
+            var target = Find(name);
+            Assert.IsNotNull(target, name + " is on screen");
+            target.GetComponent<Button>().onClick.Invoke();
+        }
+
+        /// <summary>Clears the running level with this many shots used and waits for the result.</summary>
+        IEnumerator Clear(int used)
+        {
+            Board();
+            Set("shots", used);
+            Call("AfterShot", true);
+            for (var t = 0f; result == null && t < 30f; t += Time.unscaledDeltaTime) yield return null;
+            Assert.IsNotNull(result, "the level ends on its own");
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator TheMapOpensOnTheNextLevelAndPlaysIt()
+        {
+            yield return OpenMap();
+            Assert.IsNotNull(Find("Level 5"), "the next level is on screen");
+            Assert.IsNull(Find("Level 40"), "worlds out of sight are not built");
+            Tap("Btn Play level 5");
+            Assert.AreEqual(1, State, "the round runs");
+            Assert.AreEqual(5, (int)Get("level"));
+            yield return null;
+            Assert.IsNull(Find("Level 5"), "the map is gone");
+            Round.Abandon();
+
+            yield return OpenMap();
+            Tap("Btn Endless");
+            Assert.AreEqual(1, State);
+            Assert.IsFalse((bool)Get("levels"), "Endless");
+            Round.Abandon();
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator ClearedLevelsCanBePlayedAgainLockedOnesCannot()
+        {
+            yield return OpenMap();
+            Tap("Level 6");
+            Assert.IsNull(Find("LevelCard"), "a locked level has no card");
+            Tap("Level 2");
+            Assert.IsNotNull(Find("LevelCard"));
+            yield return null;
+            Tap("Btn Cross");
+            yield return null;
+            Assert.IsNull(Find("LevelCard"), "closed again");
+            Tap("Level 2");
+            Tap("Btn Play again");
+            Assert.AreEqual(2, (int)Get("level"), "level 2 runs");
+            yield return Clear(0);
+            Assert.AreEqual(5, PlayerPrefs.GetInt("tapzy_bubble_level"), "playing an old level again does not move the furthest one");
+        }
+
+        [UnityTest, Timeout(120000)]
+        public IEnumerator AReplayPaysOnlyForNewStars()
+        {
+            PlayerPrefs.SetString("tapzy_bubble_stars", "0300");
+            yield return OpenMap();
+            Tap("Level 1"); // cleared before the stars were kept: one star
+            Tap("Btn Play again");
+            yield return Clear((int)Get("shotLimit"));
+            Assert.AreEqual(0, result.Value.tier, "still one star: nothing new");
+
+            yield return OpenMap(diamondsLeft: 1);
+            Tap("Level 1");
+            Tap("Btn Play again");
+            yield return Clear(0);
+            Assert.AreEqual(2, result.Value.tier, "three stars at last");
+            Assert.AreEqual('3', PlayerPrefs.GetString("tapzy_bubble_stars")[0]);
+            Assert.AreEqual('1', PlayerPrefs.GetString("tapzy_bubble_paid")[0], "only one diamond was left today, so the other is still to come");
+
+            yield return OpenMap();
+            Tap("Level 1");
+            Tap("Btn Play again");
+            yield return Clear(0);
+            Assert.AreEqual(1, result.Value.tier, "the diamond that was still owed");
+
+            yield return OpenMap();
+            Tap("Level 1");
+            Tap("Btn Play again");
+            yield return Clear(0);
+            Assert.AreEqual(0, result.Value.tier, "an easy level cannot be played again and again for diamonds");
+            Assert.AreEqual("33", PlayerPrefs.GetString("tapzy_bubble_stars").Substring(0, 2), "the stars stay");
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator TheLastLevelPaysEveryTime()
+        {
+            PlayerPrefs.SetString("tapzy_bubble_stars", new string('3', 60));
+            PlayerPrefs.SetString("tapzy_bubble_paid", new string('2', 60));
+            yield return OpenMap(60);
+            Tap("Btn Play level 60");
+            yield return Clear(0);
+            Assert.AreEqual(2, result.Value.tier, "there is no level after it, so it keeps paying as it always did");
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator AfterAClearThePlayerHopsToTheNextLevel()
+        {
+            PlayerPrefs.SetInt("tapzy_bubble_shown", 12);
+            PlayerPrefs.SetString("tapzy_bubble_stars", "333333333332");
+            yield return OpenMap(13); // into the second world
+            var map = UnityEngine.Object.FindFirstObjectByType(type.Assembly.GetType("Tapzy.Games.BubbleBurst.BubbleMap"));
+            int Here() => (int)map.GetType().GetField("here", Any).GetValue(map);
+            Assert.AreEqual(12, Here());
+            for (var t = 0f; Here() != 13 && t < 8f; t += Time.unscaledDeltaTime) yield return null;
+            Assert.AreEqual(13, Here(), "the face stands on the next level");
+            Round.Abandon();
+            yield return OpenMap(13);
+            map = UnityEngine.Object.FindFirstObjectByType(type.Assembly.GetType("Tapzy.Games.BubbleBurst.BubbleMap"));
+            Assert.AreEqual(13, Here(), "and the hop is shown once");
+            Round.Abandon();
         }
     }
 }

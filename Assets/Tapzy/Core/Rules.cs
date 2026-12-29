@@ -68,7 +68,8 @@ namespace Tapzy.Core
             var tier = SoloTier(def, r);
             if (tier == 0)
             {
-                note = def.target1 > 0 ? "Reach " + def.target1.ToString("N0") + " points to earn a diamond" : "Reach the target to earn diamonds";
+                note = r.ownWin ? "Earn more stars to get diamonds"
+                    : def.target1 > 0 ? "Reach " + def.target1.ToString("N0") + " points to earn a diamond" : "Reach the target to earn diamonds";
                 return 0;
             }
             if (r.usedItem)

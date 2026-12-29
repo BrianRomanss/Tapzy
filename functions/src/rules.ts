@@ -759,7 +759,7 @@ export function diamondsFor(def: GameDef, r: GameResult): { diamonds: number; no
   }
   const tier = soloTier(def, r);
   if (tier === 0)
-    return { diamonds: 0, note: def.target1 > 0 ? `Reach ${n0(def.target1)} points to earn a diamond` : "Reach the target to earn diamonds" };
+    return { diamonds: 0, note: r.ownWin ? "Earn more stars to get diamonds" : def.target1 > 0 ? `Reach ${n0(def.target1)} points to earn a diamond` : "Reach the target to earn diamonds" };
   if (r.usedItem) return { diamonds: 0, note: "Continued rounds pay coins only" };
   const note = def.target1 > 0 && !r.ownWin
     ? `${n0(tier >= 2 ? def.target2 : def.target1)} points: ${plural(tier)}`

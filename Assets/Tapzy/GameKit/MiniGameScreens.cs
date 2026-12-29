@@ -50,6 +50,7 @@ namespace Tapzy.GameKit
                 return;
             }
             var root = OpenOverlay(0.72f);
+            if (!built && DrawStart(root)) return;
             var info = GetType().GetCustomAttribute<MiniGameAttribute>();
             var hero = Art.Get("hero_" + (info != null ? info.Id : ""));
             if (hero != null)
@@ -69,17 +70,11 @@ namespace Tapzy.GameKit
             if (!built && soloVariants != null)
             {
                 // solo games with two modes ask which one before the round is built
-                var key = "tapzy_variant_" + (info != null ? info.Id : name);
-                var last = Mathf.Clamp(PlayerPrefs.GetInt(key, 0), 0, soloVariants.Length - 1);
+                var last = Mathf.Clamp(PlayerPrefs.GetInt(VariantKey, 0), 0, soloVariants.Length - 1);
                 for (var i = 0; i < soloVariants.Length; i++)
                 {
                     var index = i;
-                    var b = Kit.Btn(root, soloVariants[i], i == last ? Theme.Good : Theme.Panel, new Vector2(0f, -190f - i * 176f), new Vector2(640f, 150f), () =>
-                    {
-                        PlayerPrefs.SetInt(key, index);
-                        Build(index);
-                        BeginPlay();
-                    }, null, 64);
+                    var b = Kit.Btn(root, soloVariants[i], i == last ? Theme.Good : Theme.Panel, new Vector2(0f, -190f - i * 176f), new Vector2(640f, 150f), () => StartRound(index), null, 64);
                     if (i == last) b.gameObject.AddComponent<Pulse>().amount = 0.025f;
                 }
                 return;
@@ -89,6 +84,22 @@ namespace Tapzy.GameKit
             tap.raycastTarget = false;
             Ui.Label(tap.transform, "Tap to start", 64, Theme.Text, new Vector2(0f, 6f), new Vector2(600f, 110f), bold: true);
             tap.gameObject.AddComponent<Pulse>().amount = 0.025f;
+        }
+
+        string VariantKey => "tapzy_variant_" + (GetType().GetCustomAttribute<MiniGameAttribute>()?.Id ?? name);
+
+        /// <summary>
+        /// A solo game with modes can draw its own way in instead of the usual start screen (Bubble Pop's level map): it fills
+        /// root, returns true, and calls <see cref="StartRound"/> once the player has picked, or <see cref="Quit"/>.
+        /// </summary>
+        protected virtual bool DrawStart(RectTransform root) => false;
+
+        /// <summary>From a start screen that asks something: builds the round in the chosen mode and starts it.</summary>
+        protected void StartRound(int variant)
+        {
+            PlayerPrefs.SetInt(VariantKey, variant);
+            Build(variant);
+            BeginPlay();
         }
 
         /// <summary>From the start screen or the VS intro into the round.</summary>
@@ -368,7 +379,8 @@ namespace Tapzy.GameKit
             Ui.Btn(root, "Play again", Theme.Primary, new Vector2(0f, -120f), new Vector2(560f, 150f), Reload);
         }
 
-        void Quit()
+        /// <summary>Back to the hub without a result.</summary>
+        protected void Quit()
         {
             if (Round.Active) Round.Abandon();
             else Reload();
