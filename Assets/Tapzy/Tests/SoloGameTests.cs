@@ -11,14 +11,13 @@ using UnityEngine.TestTools;
 namespace Tapzy.Tests
 {
     /// <summary>
-    /// Boots each solo game in each of its modes (Bubble Pop Levels and Endless, Juice Slash Classic
+    /// Boots each solo game in each of its modes (Juice Slash Classic
     /// and Timed) and lets it run untouched for a few seconds. Any error logged fails the test.
     /// </summary>
     public class SoloGameTests
     {
         [UnityTest, Timeout(60000)] public IEnumerator BlockBurst() => Run("block_fit", "Game_BlockFit", 0);
-        [UnityTest, Timeout(60000)] public IEnumerator BubblePopLevels() => Run("bubble_burst", "Game_BubbleBurst", 0);
-        [UnityTest, Timeout(60000)] public IEnumerator BubblePopEndless() => Run("bubble_burst", "Game_BubbleBurst", 1);
+        [UnityTest, Timeout(60000)] public IEnumerator BubblePop() => Run("bubble_burst", "Game_BubbleBurst", 0);
         [UnityTest, Timeout(60000)] public IEnumerator BladeSpin() => Run("blade_spin", "Game_BladeSpin", 0);
         [UnityTest, Timeout(60000)] public IEnumerator JuiceSlashClassic() => Run("juice_slash", "Game_JuiceSlash", 0);
         [UnityTest, Timeout(60000)] public IEnumerator JuiceSlashTimed() => Run("juice_slash", "Game_JuiceSlash", 1);
@@ -528,7 +527,7 @@ namespace Tapzy.Tests
                 yield return null;
             }
             if (result != null) Assert.AreEqual(GameMode.Solo, result.Value.mode);
-            if (gameId == "bubble_burst" && result != null) Assert.AreEqual(variant == 0, result.Value.ownWin, "Levels judge their own win");
+            if (gameId == "bubble_burst" && result != null) Assert.IsTrue(result.Value.ownWin, "levels judge their own win");
             if (Round.Active) Round.Abandon();
             Time.timeScale = 1f;
         }

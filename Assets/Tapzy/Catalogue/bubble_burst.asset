@@ -30,9 +30,7 @@ MonoBehaviour:
   online: 0
   maxBots: 1
   minPlayers: 2
-  variants:
-  - Levels
-  - Endless
+  variants: []
   maxScorePerSecond: 200
   scoreBase: 2500
   minDuration: 5

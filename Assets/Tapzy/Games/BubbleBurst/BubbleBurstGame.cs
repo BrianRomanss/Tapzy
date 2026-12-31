@@ -10,25 +10,16 @@ namespace Tapzy.Games.BubbleBurst
     /// <summary>
     /// Bubble Pop: aim and shoot; groups of 3 or more of one colour pop and whatever hangs loose falls.
     ///
-    /// Levels (60 at launch, 1 to 3 stars): clear the board within the level's shot limit. Grey stone
-    /// bubbles on the side edges (level 3 on) never match: they only fall when cut loose. A clear calls
-    /// "PERFECT CLEAR!", then fires every unused shot upward for a bonus, then shows the level card.
-    /// Stars come from the star bar: one for the clear, two and three for scores past the bar's marks.
-    /// 2 stars pay 1 diamond, 3 stars pay 2 (the round's own win, <see cref="MiniGameBase.OwnWin"/>). The way in is a
-    /// map of the levels that keeps the best stars; a level played again pays only for new stars (<see cref="LevelProgress"/>).
-    /// Out of shots ends the level (one revive: +5 shots).
-    ///
-    /// Endless: a new row is pushed in every 6 shots; a bubble past the danger line ends the round.
-    /// Diamonds at 600 and 1,500 points.
-    ///
-    /// Boosters (look pass, Dec 2026), a tray of three, never sold: Bomb (clears a radius; the second
-    /// one earned becomes a bigger hazard bomb), Rainbow (matches any colour), FireBall (burns straight
-    /// through to the top). One of each per round; every third combo step earns another, marked FREE.
+    /// Every round is a new random level (<see cref="LevelPlan"/>), and the game opens straight into it: clear the board
+    /// within the shot limit. Grey stone bubbles on the side edges never match: they only fall when cut loose. A clear
+    /// calls "PERFECT CLEAR!", then fires every unused shot upward for a bonus, then shows the level card. Stars come from
+    /// the star bar: one for the clear, two and three for scores past the bar's marks. 2 stars pay 1 diamond, 3 stars
+    /// pay 2 (the round's own win, <see cref="MiniGameBase.OwnWin"/>). Out of shots ends the level (one revive: +5 shots).
     ///
     /// Score: 10 per popped bubble, 20 per dropped one; a level clear adds 500 plus 100 per unused shot.
     /// </summary>
     [MiniGame("bubble_burst", "Bubble Pop", Kind = "Arcade", Colour = "F24CB8", Order = 2, DiamondLimit = 5, Target1 = 600, Target2 = 1500,
-        Variants = "Levels,Endless", MaxScorePerSecond = 200f, ScoreBase = 2500f, MinDuration = 5f, MissionScore = 600)]
+        MaxScorePerSecond = 200f, ScoreBase = 2500f, MinDuration = 5f, MissionScore = 600)]
     public class BubbleBurstGame : MiniGameBase
     {
         /// <summary>Bubble colours from the Bubbles skin: same six hues, restyled.</summary>
@@ -41,25 +32,22 @@ namespace Tapzy.Games.BubbleBurst
         const float RowH = 87f;
         const float CeilY = 700f;
         const float DangerY = -515f;
-        const float ShooterY = -690f;
-        const float AimMinY = -610f;
-        const float TrayY = -865f;
+        const float ShooterY = -790f;
+        const float AimMinY = -710f;
         const float Speed = 2400f;
         const float WallX = 540f - R;
-        const int ShotsPerDrop = 6;        // Endless: a new row every 6 shots
-        const int AimDots = 34;
+        const int AimDots = 36;
         const float PopGap = 0.035f;
         const int ClearBonus = LevelPlan.ClearBonus, ShotBonus = LevelPlan.ShotBonus, ReviveShots = 5;
         const float MeterWidth = 560f;
         static readonly Vector2 ShooterPos = new Vector2(0f, ShooterY);
         static readonly Vector2 PreviewPos = new Vector2(170f, ShooterY - 20f);
         static readonly Vector2 PillPos = new Vector2(-200f, ShooterY - 20f);
-        static readonly float[] SlotX = { -250f, 0f, 250f };
 
-        const int Bomb = -2, Rainbow = -3, FireBall = -4, Stone = LevelPlan.Stone; // special "colours"
-        static readonly int[] BoosterKinds = { Bomb, Rainbow, FireBall };
-        static readonly string[] BoosterNames = { "Bomb", "Rainbow", "FireBall" };
+        const int Stone = LevelPlan.Stone;
         static readonly Color Sand = Theme.Hex("F3CB8E");
+        /// <summary>Beach, hills, snow, clouds and space: a level is played on one of them.</summary>
+        static readonly Color[] Grounds = { Sand, Theme.Hex("BFE0A0"), Theme.Hex("B9DDF0"), Theme.Hex("A9C6F5"), Theme.Hex("C3B5EE") };
         static readonly Color Pill = Theme.Hex("2F5FD0");
         static readonly Color Orange = Theme.Hex("FF8A1F");
         static readonly Color SwapPink = Theme.Hex("FF5FA8");
@@ -97,34 +85,16 @@ namespace Tapzy.Games.BubbleBurst
         readonly List<PendingPop> popQueue = new List<PendingPop>();
         readonly List<Rocket> rockets = new List<Rocket>();
         readonly List<Image> dots = new List<Image>();
-        readonly List<int> colours = new List<int>();        // palette indices used this round
+        readonly List<int> colours = new List<int>();        // palette indices used this level
 
-        bool levels;
-        int level, par, shotLimit;
-        int chosen;                  // the level picked on the map; 0 for the furthest one
-        int hadStars;                // the level's best before this round
-        int parity;                  // flips every time a row is pushed in at the top, keeps the zig-zag stable
-        int shots, shotsSinceDrop, current, next, combo;
-        float slide, reload = 1f, dangerFlash, heartLeft;
+        int shotLimit, shots, current, next, combo;
+        float reload = 1f, dangerFlash, heartLeft;
         bool swapPress;
         int stars;
         Image shooter, preview, dangerLine, targetRing, arrow;
-        RectTransform ceiling;
-        Text pillCount, pillCaption, levelLabel;
+        Text pillCount;
 
-        // boosters
-        readonly int[] charges = { 1, 1, 1 };
-        readonly int[] freeCharges = new int[3];
-        readonly Image[] slotIcons = new Image[3];
-        readonly Text[] slotBadges = new Text[3];
-        readonly Image[] slotBadgeDiscs = new Image[3];
-        readonly Text[] slotFree = new Text[3];
-        readonly Image[] slotFrames = new Image[3];
-        int loadedBooster = -1, stash, earned;
-        bool bombUpgraded;
-        float[] slotPunch = new float[3];
-
-        // the star bar (Levels): score marks for 1, 2 and 3 stars
+        // the star bar: score marks for 1, 2 and 3 stars
         readonly int[] marks = new int[3];
         readonly Image[] meterStars = new Image[3];
         Image meterFill;
@@ -141,26 +111,25 @@ namespace Tapzy.Games.BubbleBurst
         Image flightImg;
         Vector2 flightPos, flightDir;
         int flightColor;
-        readonly List<Vector2Int> burned = new List<Vector2Int>();
 
         Vector2 devAim; // screenshot tool only: keep the aim line drawn
 
         protected override string Hint => "Drag to aim, release. Tap to swap.";
         protected override Color Background => Sand;
         protected override bool AllowContinue => true;
+        protected override bool StartsAtOnce => true;
 
         // ----- grid maths -----
 
-        bool Shifted(int r) => ((r + parity) & 1) == 1;
-        int ColsIn(int r) => Shifted(r) ? Cols - 1 : Cols;
-        float Top => CeilY;
+        static bool Shifted(int r) => (r & 1) == 1;
+        static int ColsIn(int r) => LevelPlan.ColsIn(r);
 
-        Vector2 CellPos(int r, int c) => new Vector2((Shifted(r) ? -400f : -450f) + c * D, Top - R - r * RowH);
+        static Vector2 CellPos(int r, int c) => new Vector2((Shifted(r) ? -400f : -450f) + c * D, CeilY - R - r * RowH);
 
         Bubble Get(int r, int c) => r < 0 || r >= rows.Count || c < 0 || c >= ColsIn(r) ? null : rows[r][c];
 
         // Row r shifted right sits between columns c and c + 1 of its neighbours; otherwise between c - 1 and c.
-        Vector2Int[] Neighbours(int r, int c)
+        static Vector2Int[] Neighbours(int r, int c)
         {
             var a = Shifted(r) ? 0 : -1;
             return new[]
@@ -194,7 +163,7 @@ namespace Tapzy.Games.BubbleBurst
         {
             for (var r = 0; r < rows.Count; r++)
             for (var c = 0; c < ColsIn(r); c++)
-                if (rows[r][c] != null) rows[r][c].img.SetPos(CellPos(r, c) + new Vector2(0f, slide));
+                if (rows[r][c] != null) rows[r][c].img.SetPos(CellPos(r, c));
         }
 
         int BubbleCount()
@@ -210,18 +179,6 @@ namespace Tapzy.Games.BubbleBurst
 
         // ----- setup -----
 
-        /// <summary>The way in is the map of the levels (<see cref="BubbleMap"/>).</summary>
-        protected override bool DrawStart(RectTransform root)
-        {
-            WearSkin();
-            BubbleMap.Open(root, Decorate, n =>
-            {
-                chosen = n;
-                StartRound(n > 0 ? 0 : 1);
-            }, Quit);
-            return true;
-        }
-
         /// <summary>Bubble skins restyle the six colours but keep each hue in its place, so colour matching never changes.</summary>
         void WearSkin()
         {
@@ -232,13 +189,8 @@ namespace Tapzy.Games.BubbleBurst
         protected override void OnStart()
         {
             WearSkin();
-            levels = Variant == 0;
-            OwnWin = levels;
-            if (levels)
-            {
-                level = chosen > 0 ? chosen : LevelProgress.Next;
-                Wash().color = BubbleMap.WorldOf(level).ground; // each world of the map has its own ground
-            }
+            OwnWin = true;
+            Wash().color = Grounds[Rand(0, Grounds.Length)];
 
             DrawBackdrop();
             dangerLine = Box(new Vector2(0f, DangerY), new Vector2(1080f, 6f), Theme.Bad.Alpha(0.3f), false);
@@ -257,15 +209,8 @@ namespace Tapzy.Games.BubbleBurst
             tip.SetRot(45f);
             arrow.Show(false);
 
-            if (levels) BuildLevel(level);
-            else
-            {
-                LevelPlan.Pick(colours, 5, palette.Length, Rng);
-                SpawnRows(6);
-            }
-
+            BuildLevel(new LevelPlan(Rng));
             BuildShooter();
-            BuildTray();
             BuildMeter();
             current = PickColour();
             next = PickColour();
@@ -287,7 +232,7 @@ namespace Tapzy.Games.BubbleBurst
                     ray.SetRot(k * 22.5f);
                 }
             }
-            ceiling = Ui.Node(Field, "Ceiling", new Vector2(0f, CeilY + 8f), new Vector2(1080f, 8f));
+            var ceiling = Ui.Node(Field, "Ceiling", new Vector2(0f, CeilY + 8f), new Vector2(1080f, 8f));
             for (var x = -520f; x <= 520f; x += 44f) Ui.Box(ceiling, Color.white.Alpha(0.85f), new Vector2(x, 0f), new Vector2(26f, 7f), null, false);
         }
 
@@ -305,36 +250,15 @@ namespace Tapzy.Games.BubbleBurst
                 arc.fillAmount = 0.28f;
                 arc.SetRot(i == 0 ? 40f : 220f);
             }
-            // shots left (Levels) or shots to the next row (Endless) in a blue pill
+            // shots left in a blue pill
             var pill = Box(PillPos, new Vector2(120f, 96f), Pill);
             pillCount = Ui.Label(pill.transform, "", 56, Theme.Text, new Vector2(0f, 8f), new Vector2(120f, 70f), bold: true);
-            pillCaption = Ui.Label(pill.transform, levels ? "SHOTS" : "NEW ROW", 20, Theme.Text.Alpha(0.85f), new Vector2(0f, -32f), new Vector2(120f, 26f), bold: true);
-            if (levels) levelLabel = Ui.Label(HudRoot, "Level " + level, 40, Theme.Text, new Vector2(-330f, -110f), new Vector2(260f, 60f), TextAnchor.MiddleLeft, Ui.Top, true);
+            Ui.Label(pill.transform, "SHOTS", 20, Theme.Text.Alpha(0.85f), new Vector2(0f, -32f), new Vector2(120f, 26f), bold: true);
         }
 
-        void BuildTray()
-        {
-            Box(new Vector2(0f, TrayY), new Vector2(780f, 150f), Theme.Hex("CFE4FF").Alpha(0.85f));
-            for (var i = 0; i < 3; i++)
-            {
-                var index = i;
-                var frame = Box(new Vector2(SlotX[i], TrayY), new Vector2(124f, 124f), Theme.Hex("9CC6F7"));
-                slotFrames[i] = frame;
-                slotIcons[i] = Ui.Disc(frame.transform, Color.white, Vector2.zero, 92f);
-                Decorate(slotIcons[i], BoosterKinds[i]);
-                slotBadgeDiscs[i] = Ui.Disc(frame.transform, Theme.Hex("E53935"), new Vector2(48f, -48f), 46f);
-                slotBadges[i] = Ui.Label(slotBadgeDiscs[i].transform, "1", 30, Theme.Text, Vector2.zero, new Vector2(46f, 46f), bold: true);
-                slotFree[i] = Ui.Label(frame.transform, "FREE", 34, Theme.Text, new Vector2(0f, -40f), new Vector2(124f, 44f), bold: true);
-                frame.raycastTarget = true;
-                Kit.Tap(frame.transform, () => TapBooster(index));
-            }
-            RefreshTray();
-        }
-
-        /// <summary>Levels: a bar under the score that fills with the score, with a star at each mark.</summary>
+        /// <summary>A bar under the score that fills with the score, with a star at each mark.</summary>
         void BuildMeter()
         {
-            if (!levels) return;
             var y = -235f;
             Ui.Box(HudRoot, Theme.Hex("1B1640").Alpha(0.55f), new Vector2(0f, y), new Vector2(MeterWidth + 16f, 34f), Ui.Top);
             meterFill = Ui.Box(HudRoot, Theme.Coin, new Vector2(-MeterWidth * 0.5f, y), new Vector2(0f, 22f), Ui.Top);
@@ -348,10 +272,9 @@ namespace Tapzy.Games.BubbleBurst
             }
         }
 
-        /// <summary>Hangs up level n's board, the same one every time (<see cref="LevelPlan"/>).</summary>
-        void BuildLevel(int n)
+        /// <summary>Hangs up a level's board.</summary>
+        void BuildLevel(LevelPlan plan)
         {
-            var plan = new LevelPlan(n);
             colours.Clear();
             colours.AddRange(plan.colours);
             foreach (var cells in plan.rows)
@@ -361,21 +284,9 @@ namespace Tapzy.Games.BubbleBurst
                     if (cells[c] != LevelPlan.Empty) row[c] = MakeBubble(cells[c], Vector2.zero);
                 rows.Add(row);
             }
-            par = plan.par;
             shotLimit = plan.shotLimit;
             plan.marks.CopyTo(marks, 0);
             Refresh();
-        }
-
-        Bubble[] NewRow(int r)
-        {
-            var row = new Bubble[Cols];
-            for (var c = 0; c < ColsIn(r); c++)
-            {
-                var edge = c == 0 || c == ColsIn(r) - 1;
-                row[c] = MakeBubble(edge && Rng.NextDouble() < 0.2 ? Stone : colours[Rand(0, colours.Count)], Vector2.zero);
-            }
-            return row;
         }
 
         Bubble MakeBubble(int colour, Vector2 pos)
@@ -385,73 +296,26 @@ namespace Tapzy.Games.BubbleBurst
             return b;
         }
 
-        /// <summary>Colours a bubble image (a glossy ball), and marks specials so they read at a glance.</summary>
+        /// <summary>Colours a bubble image (a glossy ball), and cracks the stones.</summary>
         void Decorate(Image img, int colour)
         {
             for (var i = img.transform.childCount - 1; i >= 0; i--) Destroy(img.transform.GetChild(i).gameObject);
             img.sprite = Tapzy.UI.Shapes.Ball;
-            var size = img.rectTransform.sizeDelta.x / (D - 4f); // details scale with the bubble (tray icons, the preview)
-            switch (colour)
+            var size = img.rectTransform.sizeDelta.x / (D - 4f); // details scale with the bubble (the preview)
+            if (colour == Stone)
             {
-                case Bomb:
-                    img.color = Theme.Hex("3A3A44");
-                    if (bombUpgraded)
-                    {
-                        // the hazard bomb: yellow and black stripes and a gold rim
-                        img.color = Theme.Hex("FFC233");
-                        for (var s = -2; s <= 2; s++)
-                            Ui.Box(img.transform, Theme.Hex("222222"), new Vector2(s * 22f * size, 0f), new Vector2(11f * size, 92f * size), null, false).SetRot(35f);
-                        Ui.Disc(img.transform, Theme.Hex("222222"), Vector2.zero, 44f * size);
-                        Ui.Disc(img.transform, Color.white, new Vector2(-8f, 4f) * size, 12f * size);
-                        Ui.Disc(img.transform, Color.white, new Vector2(8f, 4f) * size, 12f * size);
-                    }
-                    Ui.Box(img.transform, Theme.Hex("8A6A3A"), new Vector2(20f, 40f) * size, new Vector2(10f, 24f) * size, null, false).SetRot(-30f); // fuse
-                    Ui.Disc(img.transform, Theme.Flame, new Vector2(27f, 52f) * size, 18f * size);
-                    break;
-                case Rainbow:
-                    img.color = Color.white;
-                    for (var i = 0; i < 6; i++)
-                    {
-                        var a = i * Mathf.PI / 3f;
-                        Ui.Disc(img.transform, palette[i], new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 24f * size, 28f * size);
-                    }
-                    break;
-                case FireBall:
-                    // a glowing lava orb
-                    img.color = Theme.Hex("FF6A1A");
-                    Ui.Disc(img.transform, Theme.Hex("FFC233"), new Vector2(4f, -4f) * size, 54f * size);
-                    Ui.Disc(img.transform, Theme.Hex("C2260F"), new Vector2(-18f, -14f) * size, 18f * size);
-                    Ui.Disc(img.transform, Theme.Hex("C2260F"), new Vector2(16f, 18f) * size, 14f * size);
-                    break;
-                case Stone:
-                    img.color = Theme.Hex("8C9099");
-                    Ui.Box(img.transform, Theme.Hex("5E626B"), new Vector2(-6f, 4f) * size, new Vector2(30f, 5f) * size, null, false).SetRot(30f);
-                    Ui.Box(img.transform, Theme.Hex("5E626B"), new Vector2(10f, -12f) * size, new Vector2(22f, 5f) * size, null, false).SetRot(-40f);
-                    break;
-                default:
-                    img.color = palette[colour];
-                    Looks.BubbleRim(bubbleLook, img.transform, (D - 4f) * size);
-                    break;
+                img.color = Theme.Hex("8C9099");
+                Ui.Box(img.transform, Theme.Hex("5E626B"), new Vector2(-6f, 4f) * size, new Vector2(30f, 5f) * size, null, false).SetRot(30f);
+                Ui.Box(img.transform, Theme.Hex("5E626B"), new Vector2(10f, -12f) * size, new Vector2(22f, 5f) * size, null, false).SetRot(-40f);
             }
-            if (colour >= 0 || colour == Stone)
+            else
             {
-                // the gloss: untinted white highlights on top (a tint can only darken the ball sprite)
-                Kit.Dot(img.transform, Color.white.Alpha(0.4f), new Vector2(-17f, 19f) * size, 36f * size).raycastTarget = false;
-                Kit.Dot(img.transform, Color.white.Alpha(0.85f), new Vector2(-21f, 24f) * size, 14f * size).raycastTarget = false;
+                img.color = palette[colour];
+                Looks.BubbleRim(bubbleLook, img.transform, (D - 4f) * size);
             }
-        }
-
-        static bool Special(int colour) => colour < 0;
-
-        void SpawnRows(int count)
-        {
-            // rows are inserted at the top, so the layout stays parity-correct after each insert
-            for (var i = 0; i < count; i++)
-            {
-                parity ^= 1;
-                rows.Insert(0, NewRow(0));
-            }
-            Refresh();
+            // the gloss: untinted white highlights on top (a tint can only darken the ball sprite)
+            Kit.Dot(img.transform, Color.white.Alpha(0.4f), new Vector2(-17f, 19f) * size, 36f * size).raycastTarget = false;
+            Kit.Dot(img.transform, Color.white.Alpha(0.85f), new Vector2(-21f, 24f) * size, 14f * size).raycastTarget = false;
         }
 
         int PickColour()
@@ -459,13 +323,12 @@ namespace Tapzy.Games.BubbleBurst
             var present = new List<int>();
             foreach (var row in rows)
                 foreach (var b in row)
-                    if (b != null && !Special(b.color) && !present.Contains(b.color)) present.Add(b.color);
+                    if (b != null && b.color != Stone && !present.Contains(b.color)) present.Add(b.color);
             return present.Count > 0 ? present[Rand(0, present.Count)] : colours[Rand(0, colours.Count)];
         }
 
         bool InGrid(int colour)
         {
-            if (Special(colour)) return true;
             foreach (var row in rows)
                 foreach (var b in row)
                     if (b != null && b.color == colour) return true;
@@ -480,21 +343,8 @@ namespace Tapzy.Games.BubbleBurst
 
         void ShowInfo()
         {
-            pillCount.text = levels ? ShotsLeft.ToString() : (ShotsPerDrop - shotsSinceDrop).ToString();
-            pillCount.color = levels && ShotsLeft <= 3 ? Theme.Hex("FFD54A") : Theme.Text;
-        }
-
-        void RefreshTray()
-        {
-            for (var i = 0; i < 3; i++)
-            {
-                var has = charges[i] > 0;
-                slotIcons[i].color = slotIcons[i].color.Alpha(has ? 1f : 0.35f);
-                slotFree[i].Show(freeCharges[i] > 0);
-                slotBadgeDiscs[i].Show(freeCharges[i] == 0);
-                slotBadges[i].text = charges[i].ToString();
-                slotFrames[i].color = loadedBooster == i ? Theme.Coin : freeCharges[i] > 0 ? Theme.Hex("FFD54A") : Theme.Hex("9CC6F7");
-            }
+            pillCount.text = ShotsLeft.ToString();
+            pillCount.color = ShotsLeft <= 3 ? Theme.Hex("FFD54A") : Theme.Text;
         }
 
         // ----- tick -----
@@ -505,12 +355,6 @@ namespace Tapzy.Games.BubbleBurst
             TickFalling(dt);
             TickRockets(dt);
             TickDangerLine(dt);
-            TickTray(dt);
-            if (slide > 0f)
-            {
-                slide = Mathf.Max(0f, slide - RowH * 6f * dt);
-                Refresh();
-            }
             reload = Mathf.Min(1f, reload + dt * 6f);
             shooter.SetScale(Mathf.Lerp(0.4f, 1f, reload));
 
@@ -527,8 +371,8 @@ namespace Tapzy.Games.BubbleBurst
                 return;
             }
 
-            // a tap on the shooter or the next bubble swaps them (not while a booster is loaded)
-            if (PointerDown && loadedBooster < 0 && (Vector2.Distance(PointerDownPos, PreviewPos) < 90f || Vector2.Distance(PointerDownPos, ShooterPos) < 90f))
+            // a tap on the shooter or the next bubble swaps them
+            if (PointerDown && (Vector2.Distance(PointerDownPos, PreviewPos) < 90f || Vector2.Distance(PointerDownPos, ShooterPos) < 90f))
             {
                 swapPress = true;
                 (current, next) = (next, current);
@@ -562,7 +406,7 @@ namespace Tapzy.Games.BubbleBurst
                 move = HandMove.Drag, from = ShooterPos + new Vector2(150f, 230f), to = ShooterPos + new Vector2(-190f, 560f),
                 line = "Drag to aim, let go to shoot", at = ShooterPos + new Vector2(0f, 670f)
             };
-            return ending == Ending.None && !flying && reload >= 1f && loadedBooster < 0;
+            return ending == Ending.None && !flying && reload >= 1f;
         }
 
         static Vector2 AimDir(Vector2 pointer)
@@ -582,7 +426,7 @@ namespace Tapzy.Games.BubbleBurst
             var d = dir;
             var stopped = false;
             var bounces = 0;
-            var tint = current >= 0 ? palette[current] : current == FireBall ? Orange : Color.white;
+            var tint = palette[current];
             var end = p;
             for (var i = 0; i < AimDots; i++)
             {
@@ -596,7 +440,7 @@ namespace Tapzy.Games.BubbleBurst
                         p.x = Mathf.Sign(p.x) * (2f * WallX - Mathf.Abs(p.x));
                         d.x = -d.x;
                     }
-                    if (p.y >= Top - R || (current != FireBall && Touches(p))) stopped = true;
+                    if (p.y >= CeilY - R || Touches(p)) stopped = true;
                     if (!stopped) end = p;
                 }
                 dots[i].Show(!stopped && i > 0);
@@ -604,9 +448,9 @@ namespace Tapzy.Games.BubbleBurst
                 dots[i].color = Color.Lerp(tint, Color.white, 0.15f).Alpha(0.95f - 0.45f * i / AimDots);
             }
 
-            var cell = bounces <= 1 && current != FireBall ? FreeCellNear(p) : new Vector2Int(-1, -1);
+            var cell = bounces <= 1 ? FreeCellNear(p) : new Vector2Int(-1, -1);
             targetRing.Show(cell.x >= 0);
-            if (cell.x >= 0) targetRing.SetPos(CellPos(cell.x, cell.y) + new Vector2(0f, slide));
+            if (cell.x >= 0) targetRing.SetPos(CellPos(cell.x, cell.y));
 
             arrow.Show(true);
             arrow.SetRot(Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f);
@@ -619,72 +463,6 @@ namespace Tapzy.Games.BubbleBurst
             arrow.Show(false);
         }
 
-        // ----- boosters -----
-
-        void TapBooster(int i)
-        {
-            if (!Playing || ending != Ending.None || flying) return;
-            if (loadedBooster == i)
-            {
-                // tapped again: put it back
-                current = stash;
-                loadedBooster = -1;
-                Sfx.Play(Cue.Swish, 0.4f, 0.9f);
-            }
-            else
-            {
-                if (charges[i] <= 0)
-                {
-                    Sfx.Play(Cue.Error, 0.4f);
-                    return;
-                }
-                if (loadedBooster < 0) stash = current;
-                loadedBooster = i;
-                current = BoosterKinds[i];
-                shooter.SetScale(0.5f);
-                Sfx.Play(Cue.PowerUp, 0.55f, 1.3f);
-                Haptics.Tick();
-            }
-            slotPunch[i] = 1f;
-            ShowShooter();
-            RefreshTray();
-        }
-
-        /// <summary>Every third combo step earns a booster: Bomb, then the hazard Bomb, then FireBall, then Rainbow, round again.</summary>
-        void EarnBooster()
-        {
-            var order = new[] { 0, 0, 2, 1 };
-            var i = order[earned % order.Length];
-            var upgrade = i == 0 && earned % order.Length == 1 && !bombUpgraded;
-            earned++;
-            charges[i]++;
-            freeCharges[i]++;
-            if (upgrade)
-            {
-                bombUpgraded = true;
-                Decorate(slotIcons[0], Bomb);
-                if (current == Bomb) Decorate(shooter, Bomb);
-            }
-            slotPunch[i] = 1.4f;
-            var label = upgrade ? "Mega Bomb: FREE!" : BoosterNames[i] + ": FREE!";
-            Pop(label, new Vector2(SlotX[i] * 0.4f, TrayY + 230f), Theme.Hex("FFD54A"), 64, 1.2f);
-            Burst(new Vector2(SlotX[i], TrayY), Theme.Coin, 14, 520f, 20f, 0.6f);
-            Praise(Mathf.Min(1 + earned / 2, 4), new Vector2(0f, 160f));
-            Sfx.Play(Cue.PowerUp, 0.8f);
-            Haptics.Double();
-            RefreshTray();
-        }
-
-        void TickTray(float dt)
-        {
-            for (var i = 0; i < 3; i++)
-            {
-                slotPunch[i] = Mathf.Max(0f, slotPunch[i] - dt * 3f);
-                var glow = freeCharges[i] > 0 ? 0.04f * Mathf.Sin(Elapsed * 6f + i) : 0f;
-                slotFrames[i].SetScale(1f + 0.18f * slotPunch[i] + glow);
-            }
-        }
-
         // ----- shooting -----
 
         void Fire(Vector2 dir)
@@ -695,25 +473,12 @@ namespace Tapzy.Games.BubbleBurst
             flightPos = ShooterPos;
             flightImg = Disc(flightPos, D - 4f, Color.white);
             Decorate(flightImg, flightColor);
-            burned.Clear();
-            Sfx.Play(Cue.Whoosh, 0.5f, flightColor == FireBall ? 0.8f : 1.5f);
+            Sfx.Play(Cue.Whoosh, 0.5f, 1.5f);
             Haptics.Light();
             devAim = Vector2.zero;
 
-            if (loadedBooster >= 0)
-            {
-                // a booster shot: its charge is spent, and the bubble that was loaded comes back
-                charges[loadedBooster]--;
-                if (freeCharges[loadedBooster] > 0) freeCharges[loadedBooster]--;
-                loadedBooster = -1;
-                current = stash;
-                RefreshTray();
-            }
-            else
-            {
-                current = next;
-                next = PickColour();
-            }
+            current = next;
+            next = PickColour();
             reload = 0f;
             ShowShooter();
         }
@@ -728,44 +493,9 @@ namespace Tapzy.Games.BubbleBurst
                 flightPos += flightDir * s;
                 if (flightPos.x > WallX) { flightPos.x = 2f * WallX - flightPos.x; flightDir.x = -flightDir.x; Sfx.Play(Cue.Tick, 0.4f, 1.6f); Haptics.Tick(); }
                 else if (flightPos.x < -WallX) { flightPos.x = -2f * WallX - flightPos.x; flightDir.x = -flightDir.x; Sfx.Play(Cue.Tick, 0.4f, 1.6f); Haptics.Tick(); }
-                if (flightColor == FireBall)
-                {
-                    Burn();
-                    if (flightPos.y >= Top - R) FireBallDone();
-                }
-                else if (flightPos.y >= Top - R || Touches(flightPos)) Land();
+                if (flightPos.y >= CeilY - R || Touches(flightPos)) Land();
             }
             if (flying) flightImg.SetPos(flightPos);
-        }
-
-        /// <summary>The FireBall burns every bubble it passes, leaving a trail of sparks.</summary>
-        void Burn()
-        {
-            var limit = D * 0.85f * D * 0.85f;
-            for (var r = 0; r < rows.Count; r++)
-            for (var c = 0; c < ColsIn(r); c++)
-            {
-                var b = rows[r][c];
-                if (b == null || (b.img.GetPos() - flightPos).sqrMagnitude > limit) continue;
-                var cell = new Vector2Int(r, c);
-                if (burned.Contains(cell)) continue;
-                burned.Add(cell);
-                b.img.color = Color.Lerp(b.img.color, Orange, 0.6f);
-                Burst(b.img.GetPos(), Orange, 6, 360f, 18f, 0.4f);
-                Sfx.Play(Cue.Hiss, 0.3f, 1.4f);
-            }
-        }
-
-        void FireBallDone()
-        {
-            flying = false;
-            Burst(flightPos, Orange, 16, 700f, 24f, 0.6f);
-            Destroy(flightImg.gameObject);
-            Shake(10f, 0.25f);
-            Haptics.Medium();
-            var any = burned.Count > 0;
-            if (any) PopCells(new List<Vector2Int>(burned), flightPos);
-            AfterShot(any);
         }
 
         bool Touches(Vector2 p)
@@ -780,15 +510,14 @@ namespace Tapzy.Games.BubbleBurst
         /// <summary>The free cell, touching the ceiling or a bubble, nearest to where a shot stops. (-1,-1) if none.</summary>
         Vector2Int FreeCellNear(Vector2 at)
         {
-            var landed = at - new Vector2(0f, slide);
-            var r0 = Mathf.RoundToInt((Top - R - landed.y) / RowH);
+            var r0 = Mathf.RoundToInt((CeilY - R - at.y) / RowH);
             var best = new Vector2Int(-1, -1);
             var bestD = float.MaxValue;
             for (var r = Mathf.Max(0, r0 - 2); r <= r0 + 2; r++)
             for (var c = 0; c < ColsIn(r); c++)
             {
                 if (Get(r, c) != null || !Attached(r, c)) continue;
-                var d = (CellPos(r, c) - landed).sqrMagnitude;
+                var d = (CellPos(r, c) - at).sqrMagnitude;
                 if (d < bestD) { bestD = d; best = new Vector2Int(r, c); }
             }
             return best;
@@ -807,55 +536,15 @@ namespace Tapzy.Games.BubbleBurst
 
             EnsureRow(best.x);
             rows[best.x][best.y] = new Bubble { img = flightImg, color = flightColor };
-            flightImg.SetPos(CellPos(best.x, best.y) + new Vector2(0f, slide));
+            flightImg.SetPos(CellPos(best.x, best.y));
             Resolve(best.x, best.y);
         }
 
         void Resolve(int r, int c)
         {
-            var colour = rows[r][c].color;
-            var at = CellPos(r, c);
-            var popped = new List<Vector2Int>();
-
-            if (colour == Bomb)
-            {
-                var radius = D * (bombUpgraded ? 2.6f : 1.75f);
-                for (var rr = 0; rr < rows.Count; rr++)
-                for (var cc = 0; cc < ColsIn(rr); cc++)
-                    if (rows[rr][cc] != null && (CellPos(rr, cc) - at).sqrMagnitude <= radius * radius)
-                        popped.Add(new Vector2Int(rr, cc));
-                Say("BOOM!", at + new Vector2(0f, 60f), Theme.Flame, bombUpgraded ? 110 : 84);
-                Sfx.Play(Cue.Boom, 0.8f);
-                Flash(Theme.Flame, 0.3f);
-                Shake(bombUpgraded ? 26f : 18f, 0.3f);
-                Haptics.Strong();
-            }
-            else if (colour == Rainbow)
-            {
-                // the rainbow joins every neighbouring colour; each group of 3+ that includes it pops
-                var seen = new HashSet<int>();
-                foreach (var n in Neighbours(r, c))
-                {
-                    var b = Get(n.x, n.y);
-                    if (b == null || Special(b.color) || !seen.Add(b.color)) continue;
-                    var group = Group(n.x, n.y, b.color);
-                    if (group.Count + 1 >= 3) popped.AddRange(group);
-                }
-                if (popped.Count > 0) popped.Add(new Vector2Int(r, c));
-                else
-                {
-                    rows[r][c].color = PickColour(); // nothing to join: it settles as a plain bubble
-                    Decorate(rows[r][c].img, rows[r][c].color);
-                }
-            }
-            else
-            {
-                var group = Group(r, c, colour);
-                if (group.Count >= 3) popped.AddRange(group);
-            }
-
-            var any = popped.Count > 0;
-            if (any) PopCells(popped, at);
+            var group = Group(r, c, rows[r][c].color);
+            var any = group.Count >= 3;
+            if (any) PopCells(group, CellPos(r, c));
             AfterShot(any);
         }
 
@@ -863,14 +552,12 @@ namespace Tapzy.Games.BubbleBurst
         void PopCells(List<Vector2Int> popped, Vector2 at)
         {
             popped.Sort((a, b) => (CellPos(a.x, a.y) - at).sqrMagnitude.CompareTo((CellPos(b.x, b.y) - at).sqrMagnitude));
-            var unique = new HashSet<Vector2Int>();
             var step = 0;
             foreach (var g in popped)
             {
-                if (!unique.Add(g) || Get(g.x, g.y) == null) continue;
                 var b = rows[g.x][g.y];
                 rows[g.x][g.y] = null;
-                popQueue.Add(new PendingPop { img = b.img, delay = step * PopGap, step = step, color = b.color >= 0 ? palette[b.color] : b.color == Stone ? Theme.Hex("8C9099") : Color.white });
+                popQueue.Add(new PendingPop { img = b.img, delay = step * PopGap, step = step, color = palette[b.color] });
                 step++;
             }
             Score += step * 10;
@@ -906,7 +593,6 @@ namespace Tapzy.Games.BubbleBurst
         void AfterShot(bool popped)
         {
             shots++;
-            shotsSinceDrop++;
 
             if (popped)
             {
@@ -916,7 +602,6 @@ namespace Tapzy.Games.BubbleBurst
                     ShowCombo(combo, "COMBO ");
                     Haptics.Ramp(combo);
                 }
-                if (combo % 3 == 0) EarnBooster();
             }
             else
             {
@@ -928,27 +613,19 @@ namespace Tapzy.Games.BubbleBurst
 
             if (rows.Count == 0)
             {
-                if (levels)
-                {
-                    LevelCleared();
-                    return;
-                }
-                Score += 200;
-                Banner("CLEARED!", BannerKind.Gold, "+200", 200f);
-                parity = 0;
-                SpawnRows(5);
+                LevelCleared();
+                return;
             }
 
-            if (!levels && shotsSinceDrop >= ShotsPerDrop) PushRow();
             ShowInfo();
             if (CheckDanger()) return;
-            if (levels && ShotsLeft <= 0)
+            if (ShotsLeft <= 0)
             {
                 Say("Out of shots!", new Vector2(0f, 100f), Theme.Bad, 96, 1.1f, true);
                 EndRound();
                 return;
             }
-            if (levels && ShotsLeft == 3) Toast("3 shots left!", -470f, 1.4f);
+            if (ShotsLeft == 3) Toast("3 shots left!", -470f, 1.4f);
             if (!InGrid(current)) current = PickColour();
             if (!InGrid(next)) next = PickColour();
             ShowShooter();
@@ -1028,20 +705,6 @@ namespace Tapzy.Games.BubbleBurst
 
         // ----- pressure -----
 
-        /// <summary>Endless, every 6 shots: a new row is pushed in at the top.</summary>
-        void PushRow()
-        {
-            shotsSinceDrop = 0;
-            parity ^= 1; // old rows move down one row and must keep their horizontal shift
-            rows.Insert(0, NewRow(0));
-            slide = RowH;
-            Refresh();
-            Shake(10f, 0.2f);
-            Sfx.Play(Cue.Rumble, 0.6f);
-            Sfx.Play(Cue.Thunk, 0.7f, 0.6f);
-            Haptics.Medium();
-        }
-
         int LowestRow()
         {
             for (var r = rows.Count - 1; r >= 0; r--)
@@ -1073,7 +736,7 @@ namespace Tapzy.Games.BubbleBurst
             return true;
         }
 
-        /// <summary>The revive: the lowest three rows fall away if they are near the line, and Levels get five more shots.</summary>
+        /// <summary>The revive: the lowest three rows fall away if they are near the line, and five more shots.</summary>
         protected override void OnContinue()
         {
             if (LowestRow() >= DangerRow - 3)
@@ -1095,23 +758,19 @@ namespace Tapzy.Games.BubbleBurst
                 }
                 TrimRows();
             }
-            if (levels)
-            {
-                shotLimit += ReviveShots;
-                Pop("+" + ReviveShots + " shots", PillPos + new Vector2(0f, 120f), Theme.Good, 64, 1.2f);
-            }
+            shotLimit += ReviveShots;
+            Pop("+" + ReviveShots + " shots", PillPos + new Vector2(0f, 120f), Theme.Good, 64, 1.2f);
             ShowInfo();
             if (!InGrid(current)) current = PickColour();
             if (!InGrid(next)) next = PickColour();
             ShowShooter();
-            if (rows.Count == 0 && levels) LevelCleared();
+            if (rows.Count == 0) LevelCleared();
         }
 
         // ----- the star bar -----
 
         void UpdateMeter()
         {
-            if (meterFill == null) return;
             var top = marks[2] * 1.12f;
             meterFill.SetSize(MeterWidth * Mathf.Clamp01(Score / top), 22f);
             while (meterLit < 3 && Score >= marks[meterLit])
@@ -1150,8 +809,6 @@ namespace Tapzy.Games.BubbleBurst
             HideAim();
             Score += ClearBonus;
             UpdateMeter();
-            hadStars = LevelProgress.Stars(level);
-            LevelProgress.Cleared(level, 1, 0); // safe already; the card adds the other stars
             Banner("PERFECT CLEAR!", BannerKind.Gold, "+" + ClearBonus, 160f, 1.0f);
             var star = Box(new Vector2(0f, 420f), new Vector2(260f, 260f), Theme.Coin, false);
             star.sprite = Tapzy.UI.Shapes.Star;
@@ -1214,7 +871,6 @@ namespace Tapzy.Games.BubbleBurst
                     break;
                 case Ending.Card:
                     if (endTimer > 0f && !(PointerDown && endTimer < 1.6f)) return;
-                    LevelProgress.Cleared(level, stars, Continued ? 0 : Mathf.Min(Tier, Round.DiamondsLeft));
                     EndRound(true);
                     break;
             }
@@ -1253,7 +909,7 @@ namespace Tapzy.Games.BubbleBurst
             }
         }
 
-        /// <summary>The level card: level number, the stars earned, the score.</summary>
+        /// <summary>The level card: the stars earned and the score.</summary>
         void ShowCard()
         {
             ending = Ending.Card;
@@ -1261,8 +917,7 @@ namespace Tapzy.Games.BubbleBurst
             stars = meterLit;
             for (var i = 0; i < 3; i++) if (Score >= marks[i]) stars = Mathf.Max(stars, i + 1);
             stars = Mathf.Clamp(stars, 1, 3);
-            Tier = LevelProgress.Owed(level, stars); // a level played again pays only for stars it did not have
-            LevelProgress.Cleared(level, stars, 0);
+            Tier = stars - 1;
 
             // on its own layer over the Field: the Field is 1920 high and would leave bright bands on taller phones
             var layer = Ui.Fill(Field.parent, "LevelCard");
@@ -1272,17 +927,16 @@ namespace Tapzy.Games.BubbleBurst
             dim.raycastTarget = false;
             var card = Ui.Box(Ui.Node(layer, "Card", Vector2.zero, new Vector2(Ui.W, Ui.H)), Theme.Hex("FFF4DE"), new Vector2(0f, 160f), new Vector2(820f, 640f));
             Ui.Box(card.transform, Theme.Hex("2F5FD0"), new Vector2(0f, 250f), new Vector2(820f, 140f));
-            Ui.Label(card.transform, "Level " + level, 84, Theme.Text, new Vector2(0f, 250f), new Vector2(800f, 120f), bold: true);
+            Ui.Label(card.transform, "Level clear!", 84, Theme.Text, new Vector2(0f, 250f), new Vector2(800f, 120f), bold: true);
             for (var i = 0; i < 3; i++)
             {
-                var star = BubbleMap.Star(card.transform, new Vector2(-220f + i * 220f, i == 1 ? 70f : 40f), 190f, i < stars ? Theme.Coin : Theme.Hex("D8CDB8"));
+                var star = Ui.Box(card.transform, i < stars ? Theme.Coin : Theme.Hex("D8CDB8"), new Vector2(-220f + i * 220f, i == 1 ? 70f : 40f), Vector2.one * 190f, null, false);
+                star.sprite = Art.Get("bubble_star") ?? Tapzy.UI.Shapes.Star;
                 star.SetScale(0f);
                 StartCoroutine(StarIn(star, 0.25f + i * 0.3f, i < stars ? i : -1));
             }
             Ui.Label(card.transform, "Score: " + Score.ToString("N0"), 64, Theme.Hex("3A2A1A"), new Vector2(0f, -110f), new Vector2(800f, 90f), bold: true);
-            var nextText = hadStars > 0 && stars > hadStars ? "New best!" : hadStars > 0 ? "Your best: " + hadStars + (hadStars == 1 ? " star" : " stars")
-                : level >= LevelPlan.Count ? "All levels cleared!" : "Next: Level " + (level + 1);
-            Ui.Label(card.transform, nextText, 44, Theme.Hex("7A6A55"), new Vector2(0f, -210f), new Vector2(800f, 70f));
+            Ui.Label(card.transform, stars == 3 ? "All three stars!" : "Save more shots for more stars", 44, Theme.Hex("7A6A55"), new Vector2(0f, -210f), new Vector2(800f, 70f));
             Sfx.Play(Cue.Jingle, 0.85f);
             Haptics.Celebrate();
         }
@@ -1311,7 +965,6 @@ namespace Tapzy.Games.BubbleBurst
         /// <summary>Screenshot tool only (DevCapture): the board vanishes with shots to spare, so the level ending plays.</summary>
         void DevFinish()
         {
-            if (!levels) return;
             foreach (var row in rows)
                 foreach (var b in row)
                     if (b != null) Destroy(b.img.gameObject);
@@ -1321,13 +974,10 @@ namespace Tapzy.Games.BubbleBurst
             LevelCleared();
         }
 
-        /// <summary>Screenshot tool only (DevCapture): an aim line drawn and a FREE booster in the tray.</summary>
+        /// <summary>Screenshot tool only (DevCapture): an aim line drawn.</summary>
         void DevShowcase()
         {
             devAim = new Vector2(0.45f, 0.89f).normalized;
-            charges[0]++;
-            freeCharges[0]++;
-            RefreshTray();
         }
     }
 }

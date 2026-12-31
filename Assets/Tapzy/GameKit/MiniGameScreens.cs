@@ -49,8 +49,12 @@ namespace Tapzy.GameKit
                 ShowIntro();
                 return;
             }
+            if (StartsAtOnce && built)
+            {
+                BeginPlay();
+                return;
+            }
             var root = OpenOverlay(0.72f);
-            if (!built && DrawStart(root)) return;
             var info = GetType().GetCustomAttribute<MiniGameAttribute>();
             var hero = Art.Get("hero_" + (info != null ? info.Id : ""));
             if (hero != null)
@@ -88,11 +92,8 @@ namespace Tapzy.GameKit
 
         string VariantKey => "tapzy_variant_" + (GetType().GetCustomAttribute<MiniGameAttribute>()?.Id ?? name);
 
-        /// <summary>
-        /// A solo game with modes can draw its own way in instead of the usual start screen (Bubble Pop's level map): it fills
-        /// root, returns true, and calls <see cref="StartRound"/> once the player has picked, or <see cref="Quit"/>.
-        /// </summary>
-        protected virtual bool DrawStart(RectTransform root) => false;
+        /// <summary>True for a solo game without modes that skips the start screen: the round runs as soon as the game opens (Bubble Pop).</summary>
+        protected virtual bool StartsAtOnce => false;
 
         /// <summary>From a start screen that asks something: builds the round in the chosen mode and starts it.</summary>
         protected void StartRound(int variant)

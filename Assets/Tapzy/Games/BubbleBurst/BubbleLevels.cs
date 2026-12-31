@@ -4,17 +4,18 @@ using UnityEngine;
 namespace Tapzy.Games.BubbleBurst
 {
     /// <summary>
-    /// One of the 60 levels on paper: its bubbles, how many shots it gives and the scores that light its stars. It comes
-    /// from the level number alone (not the round seed), so level 12 is the same board every time and for everyone, and the
-    /// map can show it before it is played. Each of the 60 has its own mix of a shape (15) and a colour pattern (4). Harder
-    /// levels have more rows, more colours, stone edges, tighter pars and colours that keep to their pattern less.
+    /// A random level on paper: its bubbles, how many shots it gives and the scores that light its stars. Each one mixes a
+    /// shape (15), a colour pattern (4) and a difficulty. Harder levels have more rows, more colours, more stone edges,
+    /// tighter pars and colours that keep to their pattern less.
     /// </summary>
     public sealed class LevelPlan
     {
-        public const int Count = 60, Cols = 10;
+        public const int Cols = 10;
         public const int Empty = -1, Stone = -5;
         public const int ClearBonus = 500, ShotBonus = 100;
-        const int Layouts = 15, Patterns = 4; // 15 x 4 = 60: no two levels share both
+        public const int Layouts = 15, Patterns = 4;
+        /// <summary>The difficulties a random level is drawn from. In simulation a player who aims well clears about 9 in 10 of the easiest and 7 in 10 of the hardest.</summary>
+        public const int Easiest = 1, Hardest = 30;
         const int Palette = 6;
 
         /// <summary>From the ceiling down. Odd rows sit half a bubble to the right and hold one less. A palette index, Stone or Empty.</summary>
@@ -25,12 +26,12 @@ namespace Tapzy.Games.BubbleBurst
         public readonly int[] marks = new int[3];
         public readonly int par, shotLimit;
 
-        public LevelPlan(int n)
+        public LevelPlan(System.Random rng) : this(rng, rng.Next(Easiest, Hardest + 1), rng.Next(Layouts), rng.Next(Patterns)) { }
+
+        /// <summary>A random level of this difficulty (n), shape and colour pattern.</summary>
+        public LevelPlan(System.Random rng, int n, int layout, int pattern)
         {
-            var rng = new System.Random(n * 7919 + 13);
             Pick(colours, Mathf.Min(6, 3 + n / 12), Palette, rng);
-            var layout = (n - 1) % Layouts;
-            var pattern = (n - 1) % Patterns;
             var rowCount = Mathf.Max(LayoutRows[layout], Mathf.Min(layout == 4 ? 8 : 10, 4 + n / 6));
             var tidy = 0.94 - n * 0.0065;
             var stoneOdds = n < 3 ? 0.0 : Mathf.Min(0.7f, 0.35f + n * 0.01f);
@@ -152,71 +153,6 @@ namespace Tapzy.Games.BubbleBurst
         {
             var a = Mathf.Abs(u);
             return pattern == 1 ? (r + (int)a) / 2 : pattern == 2 ? (int)(u + 5f + r * 0.5f) / 2 : (int)(a + 0.5f) / 2 + r / 3;
-        }
-    }
-
-    /// <summary>
-    /// What this phone remembers about the levels: how far the player got, the best stars of each level and how many diamonds
-    /// each has already paid. A level pays 1 diamond for its second star and 1 for its third, each of them once, so playing an
-    /// easy level again pays only for stars it did not have. The last level is the exception: with nothing after it, it pays every time.
-    /// </summary>
-    public static class LevelProgress
-    {
-        const string NextKey = "tapzy_bubble_level", StarsKey = "tapzy_bubble_stars", PaidKey = "tapzy_bubble_paid", ShownKey = "tapzy_bubble_shown";
-
-        /// <summary>The furthest open level.</summary>
-        public static int Next => Mathf.Clamp(PlayerPrefs.GetInt(NextKey, 1), 1, LevelPlan.Count);
-
-        /// <summary>The level the map last showed the player standing on.</summary>
-        public static int Shown
-        {
-            get => Mathf.Clamp(PlayerPrefs.GetInt(ShownKey, Next), 1, Next);
-            set => PlayerPrefs.SetInt(ShownKey, value);
-        }
-
-        /// <summary>The best stars of a level, 0 if it was never cleared.</summary>
-        public static int Stars(int n)
-        {
-            var stars = Mathf.Min(3, Digit(StarsKey, n));
-            return stars == 0 && n < Next ? 1 : stars; // cleared before the stars were kept
-        }
-
-        public static int TotalStars(int from = 1, int to = LevelPlan.Count)
-        {
-            var total = 0;
-            for (var n = from; n <= to; n++) total += Stars(n);
-            return total;
-        }
-
-        /// <summary>Diamonds a level pays in all for this many stars.</summary>
-        public static int Worth(int stars) => Mathf.Clamp(stars - 1, 0, 2);
-
-        /// <summary>Diamonds a level has already paid.</summary>
-        public static int Paid(int n) => n >= LevelPlan.Count ? 0 : Digit(PaidKey, n);
-
-        /// <summary>Diamonds a clear with this many stars pays now.</summary>
-        public static int Owed(int n, int stars) => Mathf.Max(0, Worth(stars) - Paid(n));
-
-        /// <summary>A level was cleared: opens the next one and keeps the better stars. Diamonds are what the round could really still pay.</summary>
-        public static void Cleared(int n, int stars, int diamonds)
-        {
-            if (n + 1 > Next && n < LevelPlan.Count) PlayerPrefs.SetInt(NextKey, n + 1);
-            if (stars > Digit(StarsKey, n)) SetDigit(StarsKey, n, stars);
-            if (diamonds > 0 && n < LevelPlan.Count) SetDigit(PaidKey, n, Mathf.Min(2, Paid(n) + diamonds));
-            PlayerPrefs.Save();
-        }
-
-        static int Digit(string key, int n)
-        {
-            var all = PlayerPrefs.GetString(key, "");
-            return n >= 1 && n <= all.Length && all[n - 1] >= '0' && all[n - 1] <= '9' ? all[n - 1] - '0' : 0;
-        }
-
-        static void SetDigit(string key, int n, int value)
-        {
-            var all = PlayerPrefs.GetString(key, "").PadRight(LevelPlan.Count, '0').ToCharArray();
-            all[n - 1] = (char)('0' + value);
-            PlayerPrefs.SetString(key, new string(all));
         }
     }
 }
